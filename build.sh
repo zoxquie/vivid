@@ -32,3 +32,12 @@ $CSC -nologo -noconfig -nostdlib -unsafe+ -langversion:latest -optimize+ -warn:4
   "${RES[@]}" src/*.cs
 
 echo "Built bin/Vivid.exe (Fjord Vision)"
+
+# Installer (bin/Fjord-Vision-Setup.exe): needs NSIS (apt install nsis). Skipped if it isn't installed.
+if command -v makensis >/dev/null; then
+  VERSION=$(grep -oP 'public const string Version = "\K[0-9]+\.[0-9]+\.[0-9]+' src/AppInfo.cs)
+  makensis -V2 -DVERSION="$VERSION" installer/FjordVision.nsi
+  echo "Built bin/Fjord-Vision-Setup.exe"
+else
+  echo "makensis not found: skipped the installer (apt install nsis)"
+fi

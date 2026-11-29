@@ -498,10 +498,15 @@ namespace Vivid
             Changed?.Invoke();
         }
 
-        /// <summary>Keeps the Run entry pointing at this exe if the user moved it.</summary>
+        /// <summary>
+        /// Keeps the Run entry pointing at this exe if the user moved it. A Run entry the installer
+        /// added ("Start with Windows" in setup) also turns the setting on, so the toggle matches.
+        /// </summary>
         public void SyncStartupEntry()
         {
-            if (Settings.StartWithWindows) SetStartWithWindows(true);
+            bool entry = false;
+            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) entry = k?.GetValue("Vivid") != null; } catch { }
+            if (Settings.StartWithWindows || entry) SetStartWithWindows(true);
         }
 
         public void UnlockGammaRange()
