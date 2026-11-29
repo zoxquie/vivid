@@ -112,6 +112,7 @@ namespace Vivid
                 ctl.Start();
                 Updater.Start(settings);
                 ctl.SyncStartupEntry();
+                SyncInstalledVersion();
                 try { Application.Run(form); }
                 finally
                 {
@@ -119,6 +120,25 @@ namespace Vivid
                 }
             }
             return 0;
+        }
+
+        /// <summary>
+        /// When this copy came from Fjord-Vision-Setup.exe, keeps the version shown in
+        /// Settings > Apps current after the updater swaps in a new exe.
+        /// </summary>
+        static void SyncInstalledVersion()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FjordVision", true))
+                {
+                    var dir = k?.GetValue("InstallLocation") as string;
+                    if (string.IsNullOrEmpty(dir)) return;
+                    if (!string.Equals(Path.GetFullPath(dir).TrimEnd('\\'), Path.GetDirectoryName(Path.GetFullPath(Application.ExecutablePath)).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+                    if (k.GetValue("DisplayVersion") as string != AppInfo.Version) k.SetValue("DisplayVersion", AppInfo.Version);
+                }
+            }
+            catch { }
         }
 
         static string InstanceFile => Path.Combine(Storage.Folder, "running.txt");

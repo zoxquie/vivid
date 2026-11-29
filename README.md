@@ -10,8 +10,8 @@ Fjord Vision only changes colors at the display level. It never opens, reads or 
 
 ## Running it
 
-1. Download `Fjord-Vision.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and double-click it. There's nothing to install. It needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows). Keep it in a folder you own, like Downloads or Documents, so it can update itself.
-2. The exe isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+1. Download `Fjord-Vision-Setup.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and run it. It installs for your account only (no admin prompt) and adds Fjord Vision to the Start menu, plus a desktop shortcut and **Start with Windows** if you leave those ticked. After that, open it from the Start menu or the desktop like any other app, or pin it to the taskbar. Uninstall it from **Settings → Apps**. Prefer no install? `Fjord-Vision.exe` in the same release runs on its own; keep it in a folder you own, like Downloads or Documents, so it can update itself. Either way it needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows).
+2. The installer and exe aren't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. Pick a preset on the left or move the sliders on the right. Changes show in the big preview in the middle first: **Before** is the picture with no filter, **After** is the preset or edits you're looking at (drag the line to compare). Press **Apply** to put them on screen and save them, or **Discard** to drop them. Turn on **Apply instantly** to skip that step. Hotkeys and the tray menu always apply straight away.
 
 Closing the window keeps Fjord Vision running in the tray so your filters stay on. To quit, right-click the tray icon and choose **Quit**. Quitting always puts your screen back to normal.
@@ -106,7 +106,7 @@ Releases are built by GitHub Actions, and every copy of Fjord Vision (and of Viv
 1. Raise `Version` in `src/AppInfo.cs` (for example `1.5.0` → `1.5.1`).
 2. Commit and push to `main`.
 
-The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v1.5.1` with two copies of the exe: `Fjord-Vision.exe` for new downloads and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
+The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v1.5.1` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
 
 ## Branding
 
