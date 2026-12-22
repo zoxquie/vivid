@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyDescription("Screen color filters, presets, hotkeys and auto night mode for games. By fjord.wtf")]
+[assembly: AssemblyDescription("Screen color filters, crosshairs and PC boost for games. By fjord.wtf")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Vivid
@@ -361,6 +361,20 @@ namespace Vivid
             s.SelectedProfileId = "builtin.summer";
             Ui.Hover = null;
             Shot("filters-custom", () => { s.SelectedProfileId = s.UserProfiles[1].Id; });
+            {
+                var page = (CrosshairPage)form.PageOf(PageId.Crosshair);
+                Shot("cross-first", () => form.ShowPage(PageId.Crosshair));
+                foreach (int i in new[] { 1, 6, 9, 33 }) ctl.Cross.ToggleSaved(SightCatalog.All[i]);
+                ctl.Cross.AddMade(CrosshairPage.RandomSight(new Random(4)), "Rust main");
+                ctl.Cross.Use(SightCatalog.All[23].Sight, SightCatalog.All[23].Name, SightCatalog.All[23].Id);
+                Shot("cross-browse");
+                Shot("cross-search", () => page.DemoSearch("sakura"));
+                Shot("cross-mine", () => { page.DemoSearch(""); page.Demo(1); page.DemoOld(); });
+                Shot("cross-design", () => page.Demo(2, 1));
+                Shot("cross-shape", () => page.Demo(2, 4));
+                Shot("cross-anim", () => page.Demo(2, 7));
+                page.Demo(0);
+            }
             Shot("auto-off", () => form.ShowPage(PageId.Auto));
             Shot("auto-on", () =>
             {
@@ -411,6 +425,8 @@ namespace Vivid
                 form.ShowPage(PageId.Filters);
             });
             Shot("small-auto", () => form.ShowPage(PageId.Auto));
+            Shot("small-cross", () => { form.ShowPage(PageId.Crosshair); });
+            Shot("small-cross-design", () => ((CrosshairPage)form.PageOf(PageId.Crosshair)).Demo(2, 0));
             Shot("small-boost", () => form.ShowPage(PageId.Boost));
             Shot("small-editing", () => { form.ShowPage(PageId.Filters); ctl.Select(ctl.Find("builtin.night")); ctl.SetValue(FilterParam.NightVision, 2.2); });
             ctl.Discard();

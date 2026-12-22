@@ -18,6 +18,7 @@ namespace Vivid
         public NightDetector Night { get; } = new NightDetector();
         public OsdToast Osd { get; private set; }
         public Booster Boost { get; }
+        public Crosshairs Cross { get; }
 
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
@@ -49,10 +50,11 @@ namespace Vivid
             saveTimer = new Timer { Interval = 600 };
             saveTimer.Tick += (o, e) => { saveTimer.Stop(); Storage.Save(Settings); };
             watchdogTimer = new Timer { Interval = 2000 };
-            watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); };
+            watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); Cross.KeepOnTop(); };
             nightTimer = new Timer { Interval = 2000 };
             nightTimer.Tick += (o, e) => ReadScreen();
             Boost = new Booster(s, Native.IsWindows ? new WindowsBoostSystem() : (IBoostSystem)new PretendSystem(), SaveNow);
+            Cross = new Crosshairs(this);
             powerTimer = new Timer { Interval = 20000 };
             powerTimer.Tick += (o, e) => { powerTimer.Stop(); if (!GameInFront) { Boost.RestorePower(); Changed?.Invoke(); } };
             ColorMath.SetAssist(s.ColorVision, s.ColorVisionStrength / 100.0);
@@ -139,6 +141,7 @@ namespace Vivid
         {
             SyncNight();
             SyncPower();
+            if (Settings.Crosshair.OnlyInGame) Cross.Sync(); else Cross.KeepOnTop();
             if (Settings.OnlyInGame || Settings.AutoNight) ApplyNow(FadeMs);
             else Changed?.Invoke();
         }
@@ -162,7 +165,7 @@ namespace Vivid
             AutoChanged();
         }
 
-        void AutoChanged() { SyncNight(); SyncPower(); ApplyNow(FadeMs); SaveSoon(); }
+        void AutoChanged() { SyncNight(); SyncPower(); Cross.Sync(); ApplyNow(FadeMs); SaveSoon(); }
 
         public void SetColorVision(ColorVision mode, int strength)
         {
@@ -183,6 +186,7 @@ namespace Vivid
         public void Start()
         {
             ui = System.Threading.SynchronizationContext.Current;
+            ImportFjordSight();
             Engine.Init(Settings, SaveNow); // recovery flags must hit the disk before the display changes
             Hotkeys = new HotkeyManager();
             Osd = new OsdToast();
@@ -192,6 +196,7 @@ namespace Vivid
             Games.Changed += OnFrontChanged;
             SyncNight();
             SyncPower();
+            ui?.Post(_ => Cross.Sync(), null); // once the app is up and running
             ApplyNow();
             watchdogTimer.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
@@ -209,7 +214,25 @@ namespace Vivid
         {
             if (!OnUiThread(() => OnDisplaysChanged(sender, e))) return;
             Engine.OnDisplaysChanged(ValuesOf(OnScreen), Settings.FiltersOn && !Waiting);
+            Cross.Sync(); // the middle of the screen may have moved
             Changed?.Invoke();
+        }
+
+        /// <summary>The first run after the two apps became one: brings your Fjord Sight crosshairs over.</summary>
+        void ImportFjordSight()
+        {
+            var c = Settings.Crosshair;
+            if (c.Imported) return;
+            c.Imported = true;
+            try
+            {
+                int n = OldFjordSight.Import(Settings, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Theme.Scale);
+                if (n < 0) return;
+                if (OldFjordSight.Running) c.On = false; // it's still drawing its own; two would sit on top of each other
+                if (n > 0) Toast?.Invoke(n == 1 ? "Your Fjord Sight crosshair is here now" : "Your " + n + " Fjord Sight crosshairs are here now");
+            }
+            catch (Exception ex) { Program.Log(ex, quiet: true); }
+            SaveSoon();
         }
 
         void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -512,6 +535,9 @@ namespace Vivid
                 case "filters": Settings.ToggleFiltersKey = key; break;
                 case "next": Settings.NextProfileKey = key; break;
                 case "window": Settings.ShowWindowKey = key; break;
+                case "crosshair": Settings.Crosshair.ToggleKey = key; break;
+                case "crosshair-next": Settings.Crosshair.NextKey = key; break;
+                case "crosshair-prev": Settings.Crosshair.PrevKey = key; break;
             }
             RegisterHotkeys();
             SaveSoon();
@@ -525,6 +551,10 @@ namespace Vivid
             if (Settings.ToggleFiltersKey.SameAs(key)) Settings.ToggleFiltersKey = new Hotkey();
             if (Settings.NextProfileKey.SameAs(key)) Settings.NextProfileKey = new Hotkey();
             if (Settings.ShowWindowKey.SameAs(key)) Settings.ShowWindowKey = new Hotkey();
+            var c = Settings.Crosshair;
+            if (c.ToggleKey.SameAs(key)) c.ToggleKey = new Hotkey();
+            if (c.NextKey.SameAs(key)) c.NextKey = new Hotkey();
+            if (c.PrevKey.SameAs(key)) c.PrevKey = new Hotkey();
         }
 
         public Action ShowWindowRequested;
@@ -537,6 +567,13 @@ namespace Vivid
             Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!Settings.FiltersOn, true));
             Hotkeys.Add(Settings.NextProfileKey, "Next profile", NextProfile);
             Hotkeys.Add(Settings.ShowWindowKey, "Show window", () => ShowWindowRequested?.Invoke());
+            if (Settings.Crosshair.Picked)
+            {
+                var c = Settings.Crosshair;
+                Hotkeys.Add(c.ToggleKey, "Crosshair", () => { Cross.SetOn(!c.On); ShowOsd(c.On ? "Crosshair on" : "Crosshair off", c.On ? c.Name : "", c.On ? Theme.Green : Theme.TextMuted); });
+                Hotkeys.Add(c.NextKey, "Next crosshair", () => ShowOsd(Cross.Step(1), "crosshair", Theme.Green));
+                Hotkeys.Add(c.PrevKey, "Previous crosshair", () => ShowOsd(Cross.Step(-1), "crosshair", Theme.Green));
+            }
             foreach (var pk in Settings.ProfileKeys)
             {
                 var id = pk.ProfileId;
@@ -645,6 +682,7 @@ namespace Vivid
         }
 
         public void RaiseToast(string s) => Toast?.Invoke(s);
+        public void RaiseChanged() => Changed?.Invoke();
 
         public void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }
 
@@ -659,6 +697,7 @@ namespace Vivid
             Boost.RestorePower();
             Games.Dispose();
             sampler.Dispose();
+            Cross.Dispose();
             Hotkeys?.Dispose();
             Osd?.Dispose();
             Engine.Shutdown();

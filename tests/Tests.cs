@@ -30,6 +30,7 @@ public static class VividTests
         EditingStageTests();
         UpdateTests();
         BoostTests();
+        CrosshairTests();
         BrandTests();
         Console.WriteLine($"{passes} passed, {fails} failed");
         return fails == 0 ? 0 : 1;
@@ -552,6 +553,88 @@ public static class VividTests
         if (linked) File.Delete(Path.Combine(dir, "link"));
         Directory.Delete(dir); Directory.Delete(outside, true);
         Check(TempFiles.Size(1536L << 20) == "1.5 GB" && TempFiles.Size(5L << 20) == "5 MB" && TempFiles.Size(0) == "0 KB", "sizes read well");
+    }
+
+    static void CrosshairTests()
+    {
+        // the catalog is Fjord Sight's, down to the ids and share codes
+        var all = SightCatalog.All;
+        Check(all.Count == 13463 && SightCatalog.Categories.Length == 18, "all of Fjord Sight's crosshairs are built in");
+        Check(all[0].Id == "p001" && all[0].Name == "Standard Issue" && all[0].Sight.SameAs(new Sight()), "the first one is the default design");
+        Check(SightCatalog.Find("p100").Sight.ToCode("Prismatic") == "XHS1-eyJuIjoiUHJpc21hdGljIiwiYyI6eyJjb2xvciI6IiNmZjMzNDciLCJkb3QiOnsib24iOnRydWUsImNvbG9yIjoiI2ZmZTYwMCJ9LCJyaW5nIjp7Im9uIjp0cnVlLCJyYWRpdXMiOjEzLCJzZWdtZW50cyI6NCwiZ2FwIjo0MCwiY29sb3IiOiIjMDBlNWZmIn0sImV4dHJhIjp7InR5cGUiOiJicmFja2V0cyIsInNpemUiOjMsImNvbG9yIjoiI2ZmM2RmMiJ9LCJhbmltIjp7InR5cGUiOiJyZ2IiLCJzcGVlZCI6MC4zNX19fQ", "share codes match Fjord Sight's");
+        int bad = 0;
+        foreach (var p in all) if (!Sight.TryCode(p.Sight.ToCode(p.Name), out var s, out var n) || !s.SameAs(p.Sight) || n != p.Name || p.Animated != (s.Anim != SightAnim.None) || p.Sight.IsEmpty) bad++;
+        Check(bad == 0, "every crosshair survives a share code");
+        Check(!Sight.TryCode("XHS1-!!", out _, out _) && !Sight.TryCode("hello", out _, out _) && !Sight.TryCode(null, out _, out _) && !Sight.TryCode("XHS1-AAAA", out _, out _), "bad codes are refused");
+        Check(Sight.TryCode(new Sight().ToCode("Quote \" and \\ and é"), out _, out var q) && q == "Quote \" and \\ and é", "odd names survive a share code");
+        var clamp = new Sight(); clamp[SF.LinesLen] = 999; clamp[SF.Opacity] = double.NaN; clamp[SF.RingSegments] = 3.6;
+        Check(clamp[SF.LinesLen] == 60 && clamp[SF.Opacity] == 1 && clamp[SF.RingSegments] == 4, "values are kept in range");
+
+        // drawing: exact pixels, symmetric, in the middle
+        using (var b = SightDraw.Render(new Sight(), 1))
+        {
+            int w = b.Width, c = w / 2;
+            Color g = Color.FromArgb(255, 0x3d, 0xff, 0x7a);
+            Check(b.GetPixel(c, c - 5).ToArgb() == g.ToArgb() && b.GetPixel(c - 1, c - 5).ToArgb() == g.ToArgb() && b.GetPixel(c, c - 11).ToArgb() == g.ToArgb(), "lines are solid");
+            Check(b.GetPixel(c - 2, c - 5).ToArgb() == Color.Black.ToArgb() && b.GetPixel(c, c - 12).ToArgb() == Color.Black.ToArgb() && b.GetPixel(c, c - 13).A == 0 && b.GetPixel(c, c).A == 0, "the outline is one pixel and the middle is clear");
+            bool even = true;
+            for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) if (b.GetPixel(x, y) != b.GetPixel(w - 1 - x, y) || b.GetPixel(x, y) != b.GetPixel(y, x)) even = false;
+            Check(even, "a cross is the same on every side");
+        }
+        using (var b = SightDraw.Render(new Sight().With(SF.LinesThick, 1), 1)) Check(b.Width % 2 == 1 && b.GetPixel(b.Width / 2, b.Width / 2 - 6).A == 255, "a 1 px line sits on the middle pixel");
+        foreach (SightAnim a in Enum.GetValues(typeof(SightAnim)))
+            using (var f = SightDraw.Prepare(new Sight().With(SF.AnimType, (int)a).With(SF.AnimSpeed, 2), 1))
+                Check(f.Frames.Length == (a == SightAnim.None ? 1 : 15) && f.Frames[0].GetPixel(f.Size / 2, f.Size / 2 - 6).A > 200, a + " plays");
+        using (var f = SightDraw.Prepare(new Sight().With(SF.AnimType, (int)SightAnim.Rgb), 1)) Check(f.Frames[f.Frames.Length / 2].GetPixel(f.Size / 2, f.Size / 2 - 6).G < 200, "RGB changes the color");
+        Check(SightDraw.Prepare(new Sight().With(SF.AnimType, 1), 1, () => true) == null, "a cancelled animation stops");
+        Check(SightOverlay.Place(new Rectangle(0, 0, 2560, 1440), 26, 0, 0) == new Point(1267, 707) && SightOverlay.Place(new Rectangle(-1920, 0, 1920, 1080), 26, 5, -3) == new Point(-968, 524), "it sits in the middle of its monitor");
+
+        // picking, saving, next and previous
+        var st = new AppSettings(); st.Sanitize();
+        var ctl = new AppController(st); var x1 = ctl.Cross;
+        Check(!x1.OnScreen && !st.Crosshair.On, "no crosshair until you pick one");
+        x1.Use(all[4].Sight, all[4].Name, all[4].Id);
+        Check(x1.OnScreen && x1.Current.SameAs(all[4].Sight), "picking one puts it on screen");
+        x1.Step(1); Check(st.Crosshair.From == "p006", "next goes through the hand-made ones when you have none");
+        x1.ToggleSaved(all[8]); x1.ToggleSaved(all[9]);
+        var made = x1.AddMade(new Sight().With(SF.LinesLen, 20), "  Mine  ");
+        Check(made.Name == "Mine" && x1.Lineup().Count == 3 && x1.Lineup()[0].id == made.Id, "yours come first");
+        Check(x1.Step(1) == "Mine" && st.Crosshair.From == made.Id, "next goes through yours once you have some");
+        x1.Update(made, new Sight().With(SF.LinesLen, 9), "Mine 2");
+        Check(x1.Current[SF.LinesLen] == 9 && st.Crosshair.Name == "Mine 2", "editing the one on screen updates it");
+        x1.ToggleSaved(all[8]); Check(!x1.IsSaved(all[8].Id) && x1.IsSaved(all[9].Id), "unsaving takes one out");
+        x1.Set(c => c.OnlyInGame = true);
+        Check(!x1.OnScreen, "only in game hides it on the desktop");
+        typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "RustClient" });
+        Check(x1.OnScreen, "and shows it in game");
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var back = js.Deserialize<AppSettings>(js.Serialize(st)); back.Sanitize();
+        Check(back.Crosshair.Library.Count == st.Crosshair.Library.Count && back.Crosshair.Data == st.Crosshair.Data && back.Crosshair.ToggleKey.ToString() == "Ctrl+Alt+X", "crosshairs survive the settings file");
+        ctl.SetGlobalKey("next", new Hotkey(Keys.X, Native.MOD_CONTROL | Native.MOD_ALT));
+        Check(st.Crosshair.ToggleKey.IsEmpty, "one key does one thing");
+        int before = st.Crosshair.Library.Count;
+        Check(x1.Import(all[50].Sight.ToCode("A") + "\n" + all[51].Sight.ToCode("B")) == 2 && x1.Import(all[50].Sight.ToCode("A")) == 0 && st.Crosshair.Library.Count == before + 2, "importing codes, without doubles");
+
+        // moving in from Fjord Sight
+        string dir = Path.Combine(Path.GetTempPath(), "vivid-sight-" + Guid.NewGuid().ToString("N")), fs = Path.Combine(dir, "Fjord Sight");
+        var s0 = new AppSettings(); s0.Sanitize();
+        Check(OldFjordSight.Import(s0, dir, 1) == -1 && !s0.Crosshair.Picked, "nothing to bring over is fine");
+        Directory.CreateDirectory(fs);
+        File.WriteAllText(Path.Combine(fs, "library.json"), "[{\"id\":\"abc\",\"kind\":\"created\",\"name\":\"My AK\",\"cfg\":{\"color\":\"#FF0000\",\"lines\":{\"len\":9.5,\"top\":false}},\"presetId\":null,\"created\":1762900000000,\"updated\":1762900000001},{\"id\":\"def\",\"kind\":\"saved\",\"name\":\"Tight Cross\",\"cfg\":{\"color\":\"#00e5ff\"},\"presetId\":\"p002\",\"created\":5,\"updated\":5},{\"broken\":1}]");
+        File.WriteAllText(Path.Combine(fs, "settings.json"), "{\"equipped\":{\"name\":\"My AK\",\"cfg\":{\"color\":\"#ff0000\"},\"ref\":{\"kind\":\"item\",\"id\":\"abc\"}},\"overlay\":{\"visible\":true,\"offsetX\":3,\"offsetY\":-7,\"scale\":1.5,\"match\":true},\"hotkeys\":{\"toggle\":\"F6\",\"next\":\"F9\",\"prev\":\"\"}}");
+        Check(OldFjordSight.Import(s0, dir, 1) == 2, "library comes over");
+        var cs = s0.Crosshair; var ak = cs.Library.Find(x => x.Id == "abc");
+        Check(ak.Made && ak.Name == "My AK" && ak.Sight[SF.Color] == 0xff0000 && ak.Sight[SF.LinesLen] == 9.5 && !ak.Sight.Is(SF.LinesTop) && ak.Created == 1762900000000, "a crosshair you made keeps its design");
+        Check(!cs.Library.Find(x => x.Id == "def").Made && cs.Library.Find(x => x.Id == "def").PresetId == "p002", "a saved one stays saved");
+        Check(cs.On && cs.Picked && cs.From == "abc" && cs.X == 3 && cs.Y == -7 && cs.Size == 1.5, "the one in use, its size and place come over");
+        Check(cs.ToggleKey.ToString() == "F6" && cs.NextKey.IsEmpty && cs.PrevKey.IsEmpty, "keys come over, unless Fjord Vision uses them");
+        Check(OldFjordSight.Import(s0, dir, 1) == 0 && cs.Library.Count == 2, "importing twice adds nothing");
+        File.WriteAllText(Path.Combine(fs, "library.json"), "{oops");
+        Check(OldFjordSight.Import(new AppSettings(), dir, 1) == 0, "a broken file doesn't stop it");
+        Directory.Delete(dir, true);
+        Check(OldFjordSight.ParseKey("Control+Alt+X").ToString() == "Ctrl+Alt+X" && OldFjordSight.ParseKey("Shift+1").ToString() == "Shift+1" && OldFjordSight.ParseKey("num5").Key == (int)Keys.NumPad5 && OldFjordSight.ParseKey("Alt+Bogus9x") == null, "Fjord Sight's key names are understood");
+        for (int i = 0; i < 200; i++) if (CrosshairPage.RandomSight(new Random(i)).IsEmpty) { Check(false, "random crosshair " + i + " is empty"); break; }
+        ctl.Dispose();
     }
 
     static void BrandTests()

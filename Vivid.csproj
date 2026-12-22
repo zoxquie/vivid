@@ -41,5 +41,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="assets\brand\window.ico" LogicalName="brand.icon.ico" />
     <EmbeddedResource Include="assets\brand\mark.png" LogicalName="brand.mark.png" />
+    <EmbeddedResource Include="assets\crosshairs.gz" LogicalName="crosshairs.gz" />
   </ItemGroup>
 </Project>

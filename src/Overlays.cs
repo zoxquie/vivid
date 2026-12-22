@@ -36,6 +36,27 @@ namespace Vivid
             base.WndProc(ref m);
         }
 
+        /// <summary>Shows a premultiplied 32-bit GDI bitmap. The caller keeps owning it.</summary>
+        public void SetHandle(IntPtr hBmp, int w, int h, int x, int y)
+        {
+            if (!Native.IsWindows || !IsHandleCreated || hBmp == IntPtr.Zero) return;
+            IntPtr screenDc = Native.GetDC(IntPtr.Zero), memDc = Native.CreateCompatibleDC(screenDc), old = Native.SelectObject(memDc, hBmp);
+            try
+            {
+                var size = new Native.SIZE(w, h);
+                var src = new Native.POINT(0, 0);
+                var dst = new Native.POINT(x, y);
+                var blend = new Native.BLENDFUNCTION { BlendOp = Native.AC_SRC_OVER, SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
+                Native.UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, Native.ULW_ALPHA);
+            }
+            finally
+            {
+                Native.SelectObject(memDc, old);
+                Native.DeleteDC(memDc);
+                Native.ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+
         public void SetBitmap(Bitmap bmp, int x, int y, byte opacity = 255)
         {
             if (!Native.IsWindows || !IsHandleCreated) return;

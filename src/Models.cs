@@ -291,6 +291,9 @@ namespace Vivid
         public ColorVision ColorVision { get; set; } = ColorVision.Off;
         public int ColorVisionStrength { get; set; } = 100;
 
+        // ---- Crosshair page
+        public CrosshairSettings Crosshair { get; set; } = new CrosshairSettings();
+
         // ---- Boost page
         /// <summary>High performance power plan while a game is in front.</summary>
         public bool BoostPower { get; set; } = false;
@@ -300,6 +303,9 @@ namespace Vivid
         public Dictionary<string, string> BoostSaved { get; set; } = new Dictionary<string, string>();
 
         public RecoveryState Recovery { get; set; } = new RecoveryState();
+
+        /// <summary>Something in the app already uses this key.</summary>
+        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k));
 
         public void Sanitize()
         {
@@ -320,6 +326,8 @@ namespace Vivid
             if (NextProfileKey == null) NextProfileKey = new Hotkey();
             if (ShowWindowKey == null) ShowWindowKey = new Hotkey();
             if (Recovery == null) Recovery = new RecoveryState();
+            if (Crosshair == null) Crosshair = new CrosshairSettings();
+            Crosshair.Sanitize();
             if (BoostSaved == null) BoostSaved = new Dictionary<string, string>();
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));

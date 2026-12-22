@@ -1,10 +1,10 @@
 <p align="center"><img src="assets/brand/mark.png" width="96" alt="Fjord Vision logo"></p>
 
-# Fjord Vision — screen color filters for games
+# Fjord Vision — screen color filters and crosshairs for games
 
-By [fjord.wtf](https://fjord.wtf). Formerly called Vivid.
+By [fjord.wtf](https://fjord.wtf). Formerly called Vivid. Includes Fjord Sight, which used to be a separate crosshair app.
 
-Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, and a Boost page that sets Windows up for games.
+Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, a crosshair with 13,463 built-in designs and a designer, and a Boost page that sets Windows up for games.
 
 Filters change colors at the display level and Boost changes ordinary Windows settings. Fjord Vision never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
 
@@ -29,6 +29,12 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   Each profile can also have its own key. Pressing that key a second time turns filters off, so it's easy to compare with and without filters.
 - **Auto night mode (Auto tab):** Switches to your night profile when the game gets dark and back when it's light again, with a slow fade. It has to stay dark for a few seconds, so doorways and torches don't set it off. Drag the marker on the brightness bar to switch earlier or later. Pick a profile yourself with a hotkey and it leaves you alone until morning.
 - **Filters only in game (Auto tab):** Your desktop keeps its normal colors and filters come on when a game from your list is in front. Rust is on the list already.
+- **Crosshair (Crosshair tab):** A crosshair in the middle of your screen. It's a small click-through window on top, so it works in borderless, windowed and most fullscreen games; if a game hides it, set that game to borderless.
+  - **Browse** 13,463 designs in 18 categories, 2,346 of them animated. Click one to use it, press the heart to keep it.
+  - **Design** your own from lines, a dot, a circle, 12 shapes, an outline, a glow and 11 animations. **Live on screen** shows your edits over the game as you make them.
+  - **Size, place and monitor**, and **Only while you play** to hide it on the desktop.
+  - **Hotkeys:** `Ctrl+Alt+X` show/hide, `Ctrl+Alt+N` next, `Ctrl+Alt+B` previous. They're only taken once you've picked a crosshair.
+  - **Coming from Fjord Sight or Crosshair Studio?** The first start copies your crosshairs, the one in use, its size and place, and your hotkeys. Share codes (`XHS1-…`) and backups from there work here too. A card on the page then offers to remove the old app.
 - **Boost (Boost tab):** One button sets Windows up for games, and **Undo everything** puts each setting back exactly as it was. No admin needed. Expect steadier frames rather than a much higher FPS number.
   - **Windows Game Mode** on, **Game Bar recording** off, **transparency effects** off.
   - **Full power while you play:** switches to the High performance plan while a game from your list is in front, and back about 20 seconds after you leave it. It doesn't replace a plan you picked yourself, stays off on battery, and isn't offered on 12 and 16-core X3D Ryzens, which need the Balanced plan.
@@ -91,7 +97,7 @@ sudo apt install dotnet-sdk-8.0 mono-devel
 ./build.sh
 ```
 
-This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes, fades, color vision correction, the auto night and only-in-game rules, and Boost and its undo.
+This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes, fades, color vision correction, the auto night and only-in-game rules, Boost and its undo, and the crosshairs, down to single pixels.
 
 Code layout:
 
@@ -102,6 +108,10 @@ Code layout:
 | `src/NvVibrance.cs` | NVIDIA Digital Vibrance through `nvapi64.dll` |
 | `src/AutoNight.cs` | Auto night mode: reading how bright the screen is and deciding day or night |
 | `src/GameWatch.cs` | Which program is in front |
+| `src/Sight.cs`, `src/SightDraw.cs` | What a crosshair is, its share codes, and drawing it |
+| `src/Crosshairs.cs` | The crosshair on screen, My crosshairs, and moving in from Fjord Sight |
+| `src/CrosshairPage.cs`, `src/CrosshairParts.cs` | The Crosshair page |
+| `tools/crosshairs` | Writes the built-in list, `assets/crosshairs.gz` (`node tools/crosshairs/make.js`) |
 | `src/Boost.cs` | The Boost settings, their undo, and cleaning old temporary files |
 | `src/BoostWindows.cs`, `src/BoostPage.cs` | The Windows calls behind Boost, and its page |
 | `src/Overlays.cs` | The click-through overlay window and the on-screen messages |
@@ -113,10 +123,10 @@ Code layout:
 
 Releases are built by GitHub Actions, and every copy of Fjord Vision (and of Vivid 1.3 and later) updates itself from the latest one.
 
-1. Raise `Version` in `src/AppInfo.cs` (for example `2.1.0` → `2.1.1`).
+1. Raise `Version` in `src/AppInfo.cs` (for example `2.2.0` → `2.2.1`).
 2. Commit and push to `main`.
 
-The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.1.1` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
+The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.2.1` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
 
 ## Branding
 

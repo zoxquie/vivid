@@ -76,6 +76,9 @@ namespace Vivid
             return nv;
         }
 
+        /// <summary>Goes straight to a value.</summary>
+        public static void Snap(object owner, string name, float v) { vals[(owner, name)] = (v, frame); moving.Remove((owner, name)); }
+
         public static float EaseOut(float t) => 1 - (1 - t) * (1 - t);
     }
 }

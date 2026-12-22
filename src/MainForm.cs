@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Filters, Auto, Boost, Settings }
+    public enum PageId { Filters, Crosshair, Auto, Boost, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed class MainForm : Form
@@ -22,7 +22,7 @@ namespace Vivid
         Dialog dialog;
 
         readonly TextBox edit;
-        Action<string> editCommit;
+        Action<string> editCommit, editChanged;
         RectangleF editRect;
         bool editPersistent;
 
@@ -77,11 +77,13 @@ namespace Vivid
             edit = new TextBox { Visible = false, BorderStyle = BorderStyle.None, BackColor = Theme.Surface3, ForeColor = Theme.Text };
             BackColor = Theme.Bg;
             edit.KeyDown += Edit_KeyDown;
+            edit.TextChanged += (s, e) => editChanged?.Invoke(edit.Text);
             edit.Leave += (s, e) => { if (!editPersistent) EndTextEdit(true); };
             Controls.Add(edit);
 
             topBar = new TopBar();
             pages[PageId.Filters] = new FiltersPage();
+            pages[PageId.Crosshair] = new CrosshairPage();
             pages[PageId.Auto] = new AutoPage();
             pages[PageId.Boost] = new BoostPage();
             pages[PageId.Settings] = new SettingsPage();
@@ -575,7 +577,7 @@ namespace Vivid
         void UpdateHover(Point p)
         {
             var h = HitTest(p);
-            if (h is Segmented seg) seg.TrackHover(p);
+            h?.MouseHover(p);
             if (h != Ui.Hover)
             {
                 Ui.Hover = h;
@@ -690,9 +692,10 @@ namespace Vivid
 
         public string EditText => edit.Text;
 
-        public void BeginTextEdit(RectangleF r, string text, Action<string> commit, bool center = false, bool persistent = false)
+        public void BeginTextEdit(RectangleF r, string text, Action<string> commit, bool center = false, bool persistent = false, Action<string> changed = null)
         {
             EndTextEdit(true);
+            editChanged = null;
             float S = Theme.Scale;
             editRect = r;
             editCommit = commit;
@@ -703,6 +706,7 @@ namespace Vivid
             int h = edit.PreferredHeight;
             edit.Bounds = new Rectangle((int)(r.X + 10 * S), (int)(r.Y + (r.Height - h) / 2), (int)(r.Width - 20 * S), h);
             edit.Text = text ?? "";
+            editChanged = changed;
             edit.Visible = true;
             edit.Focus();
             edit.SelectAll();
@@ -715,6 +719,7 @@ namespace Vivid
             var cb = editCommit;
             string t = edit.Text;
             editCommit = null;
+            editChanged = null;
             edit.Visible = false;
             editPersistent = false;
             if (commit) cb?.Invoke(t);
@@ -1017,6 +1022,7 @@ namespace Vivid
                 m.Items.Add(new ToolStripSeparator());
                 var f = new ToolStripMenuItem("Filters on", null, (a, b) => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn)) { Checked = Ctl.Settings.FiltersOn };
                 m.Items.Add(f);
+                m.Items.Add(new ToolStripMenuItem("Crosshair", null, (a, b) => Ctl.Cross.SetOn(!Ctl.Settings.Crosshair.On)) { Checked = Ctl.Settings.Crosshair.On });
                 m.Items.Add(new ToolStripMenuItem("Auto night mode", null, (a, b) => Ctl.SetAutoNight(!Ctl.Settings.AutoNight)) { Checked = Ctl.Settings.AutoNight });
                 m.Items.Add(new ToolStripMenuItem("Filters only in game", null, (a, b) => Ctl.SetOnlyInGame(!Ctl.Settings.OnlyInGame)) { Checked = Ctl.Settings.OnlyInGame });
                 var prof = new ToolStripMenuItem("Profile");

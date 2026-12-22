@@ -132,6 +132,7 @@ namespace Vivid
 
         /// <summary>True when running on real Windows (false under Mono/Linux preview builds).</summary>
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         public const int VK_RBUTTON = 0x02, SW_HIDE = 0, SW_SHOWNOACTIVATE = 4;
 

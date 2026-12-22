@@ -316,7 +316,7 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button tabFilters, tabAuto, tabBoost, settings, power, wMin, wMax, wClose, update;
+        Button tabFilters, tabCross, tabAuto, tabBoost, settings, power, wMin, wMax, wClose, update;
         Panel tabsBg, pill;
         static AppController Ctl => Ui.Form.Ctl;
 
@@ -328,6 +328,7 @@ namespace Vivid
                 Painter = (g, r) => { Theme.Card(g, r, 14); }
             });
             tabFilters = Add(new Button { Text = "Filters", Icon = Icons.Sliders, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Filters, OnClick = () => Ui.Form.ShowPage(PageId.Filters) });
+            tabCross = Add(new Button { Text = "Crosshair", Icon = Icons.Crosshair, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Crosshair, OnClick = () => Ui.Form.ShowPage(PageId.Crosshair) });
             tabAuto = Add(new Button { Text = "Auto", Icon = Icons.Moon, Style = BtnStyle.Tab, IconSize = 16, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Auto, OnClick = () => Ui.Form.ShowPage(PageId.Auto) });
 
             tabBoost = Add(new Button { Text = "Boost", Icon = Icons.Gauge, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Boost, OnClick = () => Ui.Form.ShowPage(PageId.Boost) });
@@ -382,14 +383,15 @@ namespace Vivid
             float cy = r.Y + r.Height / 2;
             float x = 24 * S;
             float tabsX = 64 * S + Theme.Measure(AppInfo.Name, Theme.F(20, semibold: true)).Width + 26 * S;
-            float tw1 = Theme.Measure("Filters", Theme.F(13.5f, true)).Width + 62 * S;
-            float tw2 = Theme.Measure("Auto", Theme.F(13.5f, true)).Width + 62 * S;
-            float tw3 = Theme.Measure("Boost", Theme.F(13.5f, true)).Width + 62 * S;
-            tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tw1 + tw2 + tw3 + 12 * S, 44 * S);
-            tabFilters.Bounds = new RectangleF(tabsX + 4 * S, cy - 18 * S, tw1, 36 * S);
-            tabAuto.Bounds = new RectangleF(tabFilters.Bounds.Right + 2 * S, cy - 18 * S, tw2, 36 * S);
-            tabBoost.Bounds = new RectangleF(tabAuto.Bounds.Right + 2 * S, cy - 18 * S, tw3, 36 * S);
-            tabFilters.Radius = tabAuto.Radius = tabBoost.Radius = 10;
+            float tx = tabsX + 4 * S;
+            foreach (var (b, name) in new[] { (tabFilters, "Filters"), (tabCross, "Crosshair"), (tabAuto, "Auto"), (tabBoost, "Boost") })
+            {
+                float tw = Theme.Measure(name, Theme.F(13.5f, true)).Width + 52 * S;
+                b.Bounds = new RectangleF(tx, cy - 18 * S, tw, 36 * S);
+                b.Radius = 10;
+                tx += tw + 2 * S;
+            }
+            tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tx + 2 * S - tabsX, 44 * S);
 
             float right = r.Right - 14 * S;
             float bw = 44 * S, bh = 34 * S;

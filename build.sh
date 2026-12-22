@@ -16,7 +16,7 @@ mkdir -p bin
 
 # Optional: screenshots in assets/presets (grass.jpg, winter.jpg, desert.jpg, night-vision.jpg,
 # custom.jpg, preview.jpg) are built into the exe as default card / preview images.
-RES=("-resource:assets/brand/window.ico,brand.icon.ico" "-resource:assets/brand/mark.png,brand.mark.png")
+RES=("-resource:assets/brand/window.ico,brand.icon.ico" "-resource:assets/brand/mark.png,brand.mark.png" "-resource:assets/crosshairs.gz,crosshairs.gz")
 if [ -d assets/presets ]; then
   for f in assets/presets/*; do
     case "${f,,}" in *.jpg|*.jpeg|*.png|*.bmp) RES+=("-resource:$f,preset.$(basename "$f")");; esac

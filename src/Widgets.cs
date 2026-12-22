@@ -75,6 +75,8 @@ namespace Vivid
         public virtual void MouseDrag(PointF p) { }
         public virtual void MouseUp(PointF p, bool inside, MouseButtons b) { if (inside && Enabled && b == MouseButtons.Left) Click(); }
         public virtual void Click() { }
+        /// <summary>The mouse moved over this widget (no button held).</summary>
+        public virtual void MouseHover(PointF p) { }
         public virtual void DoubleClick(PointF p) { }
         public virtual void RightClick(PointF p) { }
         public virtual bool Wheel(int delta) => false;
@@ -544,7 +546,7 @@ namespace Vivid
 
         public override void MouseUp(PointF p, bool inside, MouseButtons b) { }
 
-        public void TrackHover(PointF p) { int i = IndexAt(p); if (i != hoverIndex) { hoverIndex = i; Ui.Invalidate(); } }
+        public override void MouseHover(PointF p) { int i = IndexAt(p); if (i != hoverIndex) { hoverIndex = i; Ui.Invalidate(); } }
 
         protected override void PaintSelf(Graphics g)
         {
@@ -693,11 +695,28 @@ namespace Vivid
             return true;
         }
 
+        bool bar; // dragging the scrollbar
+        const float BarZone = 9;
+
+        public void ToTop() { target = Offset = 0; Anim.Snap(this, "scroll", 0); }
+
+        void DragTo(float y)
+        {
+            float trackH = Bounds.Height - 8 * S, h = Math.Max(30 * S, trackH * Bounds.Height / ContentHeight);
+            target = Offset = Math.Max(0, Math.Min(MaxOffset, (y - Bounds.Y - 4 * S - h / 2) / Math.Max(1, trackH - h) * MaxOffset));
+            Anim.Snap(this, "scroll", target);
+            Relayout?.Invoke();
+        }
+        public override void MouseDown(PointF p, MouseButtons b) { if (b == MouseButtons.Left && MaxOffset > 1 && p.X > Bounds.Right - BarZone * S) { bar = true; DragTo(p.Y); } }
+        public override void MouseDrag(PointF p) { if (bar) DragTo(p.Y); }
+        public override void MouseUp(PointF p, bool inside, MouseButtons b) { bar = false; }
+
         public void ClampOffset() { Offset = Math.Max(0, Math.Min(MaxOffset, Offset)); target = Math.Max(0, Math.Min(MaxOffset, target)); }
 
         public override Widget HitTest(PointF p)
         {
             if (!Visible || !Bounds.Contains(p)) return null;
+            if (MaxOffset > 1 && p.X > Bounds.Right - BarZone * S) return this; // the scrollbar
             for (int i = Children.Count - 1; i >= 0; i--)
             {
                 var h = Children[i].HitTest(p);
@@ -724,7 +743,7 @@ namespace Vivid
                 float trackH = Bounds.Height - 8 * S;
                 float h = Math.Max(30 * S, trackH * Bounds.Height / ContentHeight);
                 float y = Bounds.Y + 4 * S + (trackH - h) * (MaxOffset <= 0 ? 0 : Offset / MaxOffset);
-                Theme.FillRound(g, new RectangleF(Bounds.Right - 3.5f * S, y, 3 * S, h), 1.5f * S, Theme.White(IsHover ? 70 : 40));
+                Theme.FillRound(g, new RectangleF(Bounds.Right - (bar ? 5 : 3.5f) * S, y, (bar ? 5 : 3) * S, h), 1.5f * S, bar ? Theme.WithAlpha(Theme.Accent, 200) : Theme.White(IsHover ? 80 : 40));
             }
         }
     }

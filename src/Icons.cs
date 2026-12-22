@@ -267,6 +267,38 @@ namespace Vivid
             using (var p = MakePen(r, c)) Poly(g, p, r, 13, 3, 5.5f, 13.5f, 11.5f, 13.5f, 10.5f, 21, 18.5f, 10, 12.5f, 10, 13, 3);
         }
 
+        static GraphicsPath HeartPath(RectangleF r)
+        {
+            var p = new GraphicsPath();
+            p.AddBezier(P(r, 12, 20.5f), P(r, 8.5f, 17.5f), P(r, 2.5f, 13), P(r, 3, 8.2f));
+            p.AddBezier(P(r, 3, 8.2f), P(r, 3.4f, 3.8f), P(r, 9.6f, 2.6f), P(r, 12, 7));
+            p.AddBezier(P(r, 12, 7), P(r, 14.4f, 2.6f), P(r, 20.6f, 3.8f), P(r, 21, 8.2f));
+            p.AddBezier(P(r, 21, 8.2f), P(r, 21.5f, 13), P(r, 15.5f, 17.5f), P(r, 12, 20.5f));
+            p.CloseFigure();
+            return p;
+        }
+        public static void Heart(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c, 2f)) using (var h = HeartPath(r)) g.DrawPath(p, h); }
+        public static void HeartFull(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(c)) using (var h = HeartPath(r)) g.FillPath(b, h); }
+        public static void Play(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(c)) g.FillPolygon(b, new[] { P(r, 6, 4), P(r, 20, 12), P(r, 6, 20) }); }
+        public static void Search(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c, 2f)) { g.DrawEllipse(p, Circle(r, 10.5f, 10.5f, 6.5f)); Line(g, p, r, 15.5f, 15.5f, 20.5f, 20.5f); } }
+        public static void Redo(Graphics g, RectangleF r, Color c)
+        {
+            // Reset, seen in a mirror
+            var st = g.Save();
+            g.TranslateTransform(2 * r.X + r.Width, 0);
+            g.ScaleTransform(-1, 1);
+            Reset(g, r, c);
+            g.Restore(st);
+        }
+        public static void Dice(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) using (var path = Theme.Round(new RectangleF(P(r, 4, 4).X, P(r, 4, 4).Y, 16 * U(r), 16 * U(r)), 3.5f * U(r)))
+            {
+                g.DrawPath(p, path);
+                foreach (var q in new[] { (8.5f, 8.5f), (15.5f, 15.5f), (12f, 12f), (15.5f, 8.5f), (8.5f, 15.5f) }) g.FillEllipse(b, Circle(r, q.Item1, q.Item2, 1.35f));
+            }
+        }
+
         public static void Gauge(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c))
