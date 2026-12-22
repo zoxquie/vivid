@@ -14,16 +14,18 @@ namespace Vivid
         public AppSettings Settings { get; }
         public ColorEngine Engine { get; } = new ColorEngine();
         public HotkeyManager Hotkeys { get; private set; }
-        public HoloOverlay Holo { get; private set; }
+        public GameWatch Games { get; } = new GameWatch();
+        public NightDetector Night { get; } = new NightDetector();
         public OsdToast Osd { get; private set; }
 
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
         public event Action<string> Toast;    // short in-app message
 
-        readonly Timer applyTimer, saveTimer, watchdogTimer;
+        readonly Timer applyTimer, saveTimer, watchdogTimer, nightTimer;
+        readonly ScreenSampler sampler = new ScreenSampler();
+        readonly Stopwatch clock = Stopwatch.StartNew();
         bool applyPending;
-        FilterValues applied;
 
         /// <summary>
         /// The editing stage: slider and preset changes land here first and only reach the screen
@@ -47,20 +49,114 @@ namespace Vivid
             saveTimer.Tick += (o, e) => { saveTimer.Stop(); Storage.Save(Settings); };
             watchdogTimer = new Timer { Interval = 2000 };
             watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); };
+            nightTimer = new Timer { Interval = 2000 };
+            nightTimer.Tick += (o, e) => ReadScreen();
+            ColorMath.SetAssist(s.ColorVision, s.ColorVisionStrength / 100.0);
         }
 
         System.Threading.SynchronizationContext ui;
+
+        // ---------------- auto ----------------
+
+        /// <summary>One of your games is the window in front.</summary>
+        public bool GameInFront => GameWatch.Matches(Settings.Games, Games.Front);
+
+        /// <summary>Filters are switched on but waiting for a game to come to the front.</summary>
+        public bool Waiting => Settings.FiltersOn && Settings.OnlyInGame && !GameInFront;
+
+        /// <summary>Auto night mode has the night profile on screen right now.</summary>
+        public bool NightOnScreen => Settings.AutoNight && Night.IsNight && GameInFront && NightProfile.Id != Settings.SelectedProfileId;
+
+        public Profile NightProfile => Find(Settings.NightProfileId) ?? Presets.All.First(p => p.Id == "builtin.night");
+
+        /// <summary>The profile that's really on screen: yours, or the night one while auto night mode has switched.</summary>
+        public Profile OnScreen => NightOnScreen ? NightProfile : Selected;
+
+        /// <summary>Starts or stops the brightness check. It only ever runs while a game is in front.</summary>
+        void SyncNight()
+        {
+            bool run = Settings.AutoNight && Settings.FiltersOn && GameInFront;
+            if (!Settings.AutoNight) Night.Reset();
+            if (run == nightTimer.Enabled) return;
+            nightTimer.Enabled = run;
+            if (run) Night.Resume();
+        }
+
+        void ReadScreen()
+        {
+            if (ui == null || !GameInFront) return;
+            Rectangle scr;
+            try { scr = Screen.FromHandle(Games.FrontWindow).Bounds; } catch { return; }
+            sampler.Read(scr, v => ui.Post(_ => OnBrightness(v), null));
+        }
+
+        void OnBrightness(double level)
+        {
+            if (!Settings.AutoNight || !GameInFront) return;
+            if (Night.Feed(level, Settings.NightSensitivity, clock.ElapsedMilliseconds))
+            {
+                ApplyNow(NightFadeMs);
+                if (NightProfile.Id != Settings.SelectedProfileId)
+                    ShowOsd(OnScreen.Name, Night.IsNight ? "it got dark" : "it's light again", Night.IsNight ? Theme.Blue : Theme.Amber);
+            }
+            else Changed?.Invoke(); // the meter on the Auto page
+        }
+
+        void OnFrontChanged()
+        {
+            SyncNight();
+            if (Settings.OnlyInGame || Settings.AutoNight) ApplyNow(FadeMs);
+            else Changed?.Invoke();
+        }
+
+        public void SetOnlyInGame(bool on) { Settings.OnlyInGame = on; AutoChanged(); }
+        public void SetAutoNight(bool on) { Settings.AutoNight = on; Night.Reset(); AutoChanged(); }
+        public void SetNightProfile(string id) { Settings.NightProfileId = id; AutoChanged(); }
+        public void SetNightSensitivity(int v) { Settings.NightSensitivity = v; SaveSoon(); Changed?.Invoke(); }
+
+        public void AddGame(string program)
+        {
+            program = GameWatch.CleanName(program);
+            if (program.Length == 0 || GameWatch.Matches(Settings.Games, program)) return;
+            Settings.Games.Add(program);
+            AutoChanged();
+        }
+
+        public void RemoveGame(string program)
+        {
+            Settings.Games.RemoveAll(g => string.Equals(g, program, StringComparison.OrdinalIgnoreCase));
+            AutoChanged();
+        }
+
+        void AutoChanged() { SyncNight(); ApplyNow(FadeMs); SaveSoon(); }
+
+        public void SetColorVision(ColorVision mode, int strength)
+        {
+            Settings.ColorVision = mode;
+            Settings.ColorVisionStrength = strength;
+            ColorMath.SetAssist(mode, strength / 100.0);
+            ApplyNow();
+            SaveSoon();
+        }
+
+        bool capturing;
+        /// <summary>Filters off for a moment while the app takes a picture for the preview.</summary>
+        public void CapturePause(bool on) { capturing = on; ApplyNow(); }
+
+        const int FadeLength = 240, NightFadeMs = 1500;
+        int FadeMs => Settings.SmoothChanges ? FadeLength : 0;
 
         public void Start()
         {
             ui = System.Threading.SynchronizationContext.Current;
             Engine.Init(Settings, SaveNow); // recovery flags must hit the disk before the display changes
             Hotkeys = new HotkeyManager();
-            Holo = new HoloOverlay();
             Osd = new OsdToast();
             RegisterHotkeys();
+            Games.Start();
+            Games.Changed += OnFrontChanged;
+            SyncNight();
             ApplyNow();
-            Holo.Update(Settings.Holo);
             watchdogTimer.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
             SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -76,8 +172,7 @@ namespace Vivid
         void OnDisplaysChanged(object sender, EventArgs e)
         {
             if (!OnUiThread(() => OnDisplaysChanged(sender, e))) return;
-            Engine.OnDisplaysChanged(AppliedValues, Settings.FiltersOn);
-            Holo?.Update(Settings.Holo);
+            Engine.OnDisplaysChanged(ValuesOf(OnScreen), Settings.FiltersOn && !Waiting);
             Changed?.Invoke();
         }
 
@@ -85,7 +180,7 @@ namespace Vivid
         {
             if (!OnUiThread(() => OnSessionSwitch(sender, e))) return;
             if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.ConsoleConnect || e.Reason == SessionSwitchReason.RemoteConnect)
-                Engine.OnDisplaysChanged(AppliedValues, Settings.FiltersOn);
+                Engine.OnDisplaysChanged(ValuesOf(OnScreen), Settings.FiltersOn && !Waiting);
         }
 
         // ---------------- profiles ----------------
@@ -102,10 +197,10 @@ namespace Vivid
 
         public Profile Find(string id) => AllProfiles().FirstOrDefault(p => p.Id == id);
 
-        /// <summary>The profile that's on screen.</summary>
+        /// <summary>The profile you picked.</summary>
         public Profile Selected => Find(Settings.SelectedProfileId) ?? CustomProfile;
 
-        /// <summary>The values that are on screen (when filters are on).</summary>
+        /// <summary>The picked profile's values.</summary>
         public FilterValues AppliedValues => ValuesOf(Selected);
 
         /// <summary>The profile the editor is showing: the one you're editing, otherwise the one on screen.</summary>
@@ -138,8 +233,9 @@ namespace Vivid
             if (fromHotkey)
             {
                 draft = null;
+                Night.Hold();
                 Settings.SelectedProfileId = p.Id;
-                RequestApply(immediate: true);
+                ApplyNow(FadeMs);
                 SaveSoon();
                 Changed?.Invoke();
                 return;
@@ -186,7 +282,9 @@ namespace Vivid
             else if (d.V.SameAs(p.Values)) Settings.SelectedProfileId = p.Id;
             else { Settings.Custom = d.V.Clone(); Settings.SelectedProfileId = Presets.CustomId; }
             if (!quiet) Settings.FiltersOn = true; // pressing Apply means "show me this"
-            RequestApply(immediate);
+            Night.Hold();
+            SyncNight();
+            if (immediate) ApplyNow(FadeMs); else RequestApply();
             SaveSoon();
             if (!quiet) Toast?.Invoke("Applied " + Selected.Name);
             Changed?.Invoke();
@@ -244,6 +342,7 @@ namespace Vivid
                 Settings.Custom = p.Values.Clone();
                 Settings.SelectedProfileId = Presets.CustomId;
             }
+            if (Settings.NightProfileId == p.Id) Settings.NightProfileId = "builtin.night";
             RegisterHotkeys();
             SaveSoon();
             StructureChanged?.Invoke();
@@ -281,19 +380,21 @@ namespace Vivid
             else if (!applyTimer.Enabled) applyTimer.Start();
         }
 
-        /// <summary>Sends what's applied to the screen. Draft edits are never sent here; Commit them first.</summary>
-        public void ApplyNow()
+        /// <summary>
+        /// Sends what's applied to the screen, fading over fadeMs. Draft edits are never sent here; Commit them first.
+        /// </summary>
+        public void ApplyNow(int fadeMs = 0)
         {
             applyPending = false;
-            applied = AppliedValues.Clone();
-            Engine.Apply(applied, Settings.FiltersOn);
+            Engine.ApplySmooth(ValuesOf(OnScreen).Clone(), Settings.FiltersOn && !Waiting && !capturing, capturing || !Settings.SmoothChanges ? 0 : fadeMs);
             Changed?.Invoke();
         }
 
         public void SetFiltersOn(bool on, bool fromHotkey = false)
         {
             Settings.FiltersOn = on;
-            ApplyNow();
+            SyncNight();
+            ApplyNow(FadeMs);
             SaveSoon();
             if (fromHotkey) ShowOsd(on ? "Filters on" : "Filters off", on ? Selected.Name : "", on ? Theme.Green : Theme.TextMuted);
             Changed?.Invoke();
@@ -330,15 +431,22 @@ namespace Vivid
             {
                 if (PendingChanges) return "Only in the preview";
                 if (!Settings.FiltersOn) return "Filters are off";
+                if (Waiting) return "Waiting for " + GameNames;
+                if (NightOnScreen) return "Night: " + NightProfile.Name + " applied";
                 var p = Selected;
                 if (p.Id == Presets.CustomId) return AppliedValues.IsNeutral ? "Neutral, no change to the screen" : "Custom values applied";
                 return (p.BuiltIn ? "Preset " : "Profile ") + p.Name + " applied";
             }
         }
 
+        /// <summary>"Rust", "Rust or cs2", "one of your games".</summary>
+        public string GameNames => Settings.Games.Count == 0 ? "a game" : Settings.Games.Count > 2 ? "one of your games" :
+            string.Join(" or ", Settings.Games.Select(GameWatch.Pretty));
+
         public Color StatusColor =>
             PendingChanges ? Theme.Amber :
             !Settings.FiltersOn ? Theme.TextDim :
+            Waiting ? Theme.Blue :
             Engine.Health == EngineHealth.Error ? Theme.Red :
             Engine.Health == EngineHealth.Warning ? Theme.Amber : Theme.Green;
 
@@ -367,7 +475,6 @@ namespace Vivid
             {
                 case "filters": Settings.ToggleFiltersKey = key; break;
                 case "next": Settings.NextProfileKey = key; break;
-                case "holo": Settings.ToggleHoloKey = key; break;
                 case "window": Settings.ShowWindowKey = key; break;
             }
             RegisterHotkeys();
@@ -381,7 +488,6 @@ namespace Vivid
             Settings.ProfileKeys.RemoveAll(k => k.Key.SameAs(key));
             if (Settings.ToggleFiltersKey.SameAs(key)) Settings.ToggleFiltersKey = new Hotkey();
             if (Settings.NextProfileKey.SameAs(key)) Settings.NextProfileKey = new Hotkey();
-            if (Settings.ToggleHoloKey.SameAs(key)) Settings.ToggleHoloKey = new Hotkey();
             if (Settings.ShowWindowKey.SameAs(key)) Settings.ShowWindowKey = new Hotkey();
         }
 
@@ -394,7 +500,6 @@ namespace Vivid
             if (Hotkeys.Suspended) return;
             Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!Settings.FiltersOn, true));
             Hotkeys.Add(Settings.NextProfileKey, "Next profile", NextProfile);
-            Hotkeys.Add(Settings.ToggleHoloKey, "Toggle black holo", () => SetHoloEnabled(!Settings.Holo.Enabled, true));
             Hotkeys.Add(Settings.ShowWindowKey, "Show window", () => ShowWindowRequested?.Invoke());
             foreach (var pk in Settings.ProfileKeys)
             {
@@ -425,9 +530,11 @@ namespace Vivid
                 return;
             }
             draft = null;
+            Night.Hold();
             Settings.SelectedProfileId = id;
             Settings.FiltersOn = true;
-            ApplyNow();
+            SyncNight();
+            ApplyNow(FadeMs);
             SaveSoon();
             ShowOsd(p.Name, "applied", Theme.Green);
             Changed?.Invoke();
@@ -439,9 +546,11 @@ namespace Vivid
             int i = list.FindIndex(p => p.Id == Settings.SelectedProfileId);
             var next = list[(i + 1 + list.Count) % list.Count];
             draft = null;
+            Night.Hold();
             Settings.SelectedProfileId = next.Id;
             Settings.FiltersOn = true;
-            ApplyNow();
+            SyncNight();
+            ApplyNow(FadeMs);
             SaveSoon();
             ShowOsd(next.Name, "applied", Theme.Green);
             Changed?.Invoke();
@@ -452,30 +561,6 @@ namespace Vivid
             if (!Settings.ShowOsd || Osd == null) return;
             if (Form.ActiveForm is MainForm) return; // the app itself is in front, the UI already shows it
             Osd.Show(title, detail, dot);
-        }
-
-        // ---------------- black holo ----------------
-
-        public void HoloChanged()
-        {
-            Settings.Holo.Sanitize();
-            Holo?.Update(Settings.Holo);
-            SaveSoon();
-            Changed?.Invoke();
-        }
-
-        public void SetHoloEnabled(bool on, bool fromHotkey = false)
-        {
-            Settings.Holo.Enabled = on;
-            HoloChanged();
-            if (fromHotkey) ShowOsd(on ? "Black holo on" : "Black holo off", "", on ? Theme.Green : Theme.TextMuted);
-        }
-
-        public void ResetHolo()
-        {
-            var h = Settings.Holo;
-            Settings.Holo = new HoloSettings { Enabled = h.Enabled, Display = h.Display };
-            HoloChanged();
         }
 
         // ---------------- system ----------------
@@ -533,9 +618,10 @@ namespace Vivid
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
-            applyTimer.Stop(); watchdogTimer.Stop();
+            applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop();
+            Games.Dispose();
+            sampler.Dispose();
             Hotkeys?.Dispose();
-            Holo?.Dispose();
             Osd?.Dispose();
             Engine.Shutdown();
             SaveNow();

@@ -78,6 +78,13 @@ namespace Vivid
         public static void Set(Profile p, string file) => Save(p.Id, file, 1280);
         public static void Clear(Profile p) => Remove(p.Id);
         public static void SetPreview(string file) { Save(PreviewKey, file, 1600); Scene.PreviewChanged(); }
+        public static void SetPreview(Bitmap picture)
+        {
+            Directory.CreateDirectory(Folder);
+            using (var b = Downscale(picture, 1600)) b.Save(UserFile(PreviewKey), ImageFormat.Png);
+            Forget(PreviewKey);
+            Scene.PreviewChanged();
+        }
         public static void ClearPreview() { Remove(PreviewKey); Scene.PreviewChanged(); }
 
         static void Save(string id, string file, int maxW)

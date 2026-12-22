@@ -7,6 +7,28 @@ namespace Vivid
 {
     public enum EngineHealth { Off, Ok, Warning, Error }
 
+    /// <summary>Moves from one set of values to another over time. No Windows calls, so it can be tested.</summary>
+    public sealed class Fade
+    {
+        FilterValues from = new FilterValues(), to = new FilterValues();
+        long start; int length = 1;
+        public FilterValues EndValues { get; private set; } = new FilterValues();
+        public bool EndOn { get; private set; }
+
+        public void Start(FilterValues a, FilterValues b, int ms, long now, FilterValues endValues, bool endOn)
+        {
+            from = a.Clone(); to = b.Clone(); length = Math.Max(1, ms); start = now;
+            EndValues = endValues; EndOn = endOn;
+        }
+
+        public FilterValues At(long now, out bool done)
+        {
+            double t = Math.Max(0, Math.Min(1, (now - start) / (double)length));
+            done = t >= 1;
+            return FilterValues.Lerp(from, to, t * t * (3 - 2 * t)); // ease in and out
+        }
+    }
+
     /// <summary>
     /// Applies filters to the whole screen. Two back ends:
     ///  * Screen matrix: Windows' full-screen color matrix (the same mechanism as the built-in
@@ -119,9 +141,55 @@ namespace Vivid
             Apply(v, on);
         }
 
+        // ---------------- fades ----------------
+
+        readonly Fade fade = new Fade();
+        Timer fadeTimer;
+        FilterValues shown = new FilterValues(); // what's on the display right now (neutral when off)
+
+        /// <summary>Applies over <paramref name="ms"/> milliseconds instead of at once.</summary>
+        public void ApplySmooth(FilterValues v, bool on, int ms)
+        {
+            if (disabled) return;
+            var target = on ? v : new FilterValues();
+            if (ms <= 0 || shown.SameAs(target)) { Apply(v, on); return; }
+            if (fadeTimer == null)
+            {
+                fadeTimer = new Timer { Interval = 15 };
+                fadeTimer.Tick += (s, e) => FadeStep();
+            }
+            fade.Start(shown, target, ms, fadeClock.ElapsedMilliseconds, v.Clone(), on);
+            fadeTimer.Start();
+        }
+
+        readonly System.Diagnostics.Stopwatch fadeClock = System.Diagnostics.Stopwatch.StartNew();
+
+        void FadeStep()
+        {
+            var v = fade.At(fadeClock.ElapsedMilliseconds, out bool done);
+            // the last step goes through the full path: exact values, status text, vibrance and limits
+            if (done) { Apply(fade.EndValues, fade.EndOn); return; }
+            shown = v;
+            bool tone = settings.Engine == EngineMode.GammaRamp;
+            if (!tone) SetMatrix(ColorMath.BuildMagMatrix(v));
+            if (!ColorMath.RampIsIdentity(v, tone) || NeedsWatchdog)
+            {
+                MarkGammaDirty(true);
+                var ours = ColorMath.BuildRamp(v, tone, 1.0);
+                foreach (var d in displays)
+                {
+                    var t = Compose(d.Original, ours);
+                    // refused = past what Windows allows: leave it for the last step, which finds the limit
+                    if (TrySetRamp(d.Device, t)) { d.Expected = t; d.Requested = null; }
+                }
+            }
+        }
+
         public void Apply(FilterValues v, bool on)
         {
             if (disabled) return;
+            fadeTimer?.Stop();
+            shown = on ? v.Clone() : new FilterValues();
             if (!on)
             {
                 ResetDisplay();
@@ -409,6 +477,7 @@ namespace Vivid
         public void Shutdown()
         {
             if (disabled) return;
+            fadeTimer?.Stop();
             try { ResetDisplay(); } catch { }
             try { if (magReady) { Native.MagUninitialize(); magReady = false; magTried = false; } } catch { }
         }

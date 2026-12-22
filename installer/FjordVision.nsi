@@ -1,5 +1,5 @@
 ; Fjord Vision installer (NSIS 3). Built by build.sh / the release workflow:
-;   makensis -DVERSION=1.7.1 installer/FjordVision.nsi      -> bin/Fjord-Vision-Setup.exe
+;   makensis -DVERSION=2.0.1 installer/FjordVision.nsi      -> bin/Fjord-Vision-Setup.exe
 ;
 ; Installs for the current user only (no admin prompt) into %LOCALAPPDATA%\Programs\Fjord Vision,
 ; so the built-in updater can still swap the exe in place. Adds Start menu and desktop shortcuts,
@@ -31,6 +31,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "fjord.wtf"
 
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 !define MUI_ICON   "..\assets\fjord-vision.ico"
 !define MUI_UNICON "..\assets\fjord-vision.ico"
 !define MUI_ABORTWARNING
@@ -50,7 +51,21 @@ VIAddVersionKey "LegalCopyright" "fjord.wtf"
 !macro QuitRunningCopy
   System::Call 'user32::RegisterWindowMessageW(w "Vivid.Quit") i .r0'
   System::Call 'user32::PostMessageW(p 0xFFFF, i r0, p 0, p 0)'
-  Sleep 1500
+  ; A running exe can't be opened for writing: wait until it can (up to 10 s).
+  StrCpy $1 0
+  ${Do}
+    Sleep 500
+    IntOp $1 $1 + 1
+    ${IfNot} ${FileExists} "$INSTDIR\${EXENAME}"
+      ${ExitDo}
+    ${EndIf}
+    ClearErrors
+    FileOpen $2 "$INSTDIR\${EXENAME}" a
+    ${IfNot} ${Errors}
+      FileClose $2
+      ${ExitDo}
+    ${EndIf}
+  ${LoopUntil} $1 >= 20
 !macroend
 
 Section "${APPNAME} (required)" SecApp
@@ -85,6 +100,21 @@ SectionEnd
 Section "Start with Windows (in the tray)" SecStartup
   WriteRegStr HKCU "${RUNKEY}" "Vivid" '"$INSTDIR\${EXENAME}" --tray'
 SectionEnd
+
+; Installing over an existing copy keeps your choices: if you removed the desktop shortcut or
+; turned Start with Windows off, those boxes start unticked.
+Function .onInit
+  ReadRegStr $0 HKCU "${UNINSTKEY}" "InstallLocation"
+  ${If} $0 != ""
+    ${IfNot} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+      !insertmacro UnselectSection ${SecDesktop}
+    ${EndIf}
+    ReadRegStr $0 HKCU "${RUNKEY}" "Vivid"
+    ${If} $0 == ""
+      !insertmacro UnselectSection ${SecStartup}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
 Section "Uninstall"
   !insertmacro QuitRunningCopy

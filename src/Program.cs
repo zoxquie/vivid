@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyDescription("Screen color filters, presets, hotkeys and a black holo for Rust. By fjord.wtf")]
+[assembly: AssemblyDescription("Screen color filters, presets, hotkeys and auto night mode for games. By fjord.wtf")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Vivid
@@ -313,7 +313,6 @@ namespace Vivid
             s.UserProfiles.Add(new Profile { Name = "Rust day", Values = FilterValues.Make(0.02, 1.12, 1.45, 0, 1.05) });
             s.UserProfiles.Add(new Profile { Name = "Monument night", Values = FilterValues.Make(0.04, 1.05, 1.25, -6, 2.10) });
             s.ProfileKeys.Add(new ProfileKey { ProfileId = "builtin.night", Key = new Hotkey(Keys.F5) });
-            s.Holo.Enabled = true;
             ctl = new AppController(s);
             ctl.Engine.Init(s, null);
 
@@ -349,11 +348,22 @@ namespace Vivid
                 Ui.Hover = Find(form.CurrentPage);
             });
             Shot("select-night", () => { Ui.Hover = null; s.SelectedProfileId = "builtin.night"; });
+            Shot("select-winter", () => { s.SelectedProfileId = "builtin.winter"; });
             Shot("select-desert", () => { s.SelectedProfileId = "builtin.desert"; });
             s.SelectedProfileId = "builtin.summer";
             Ui.Hover = null;
             Shot("filters-custom", () => { s.SelectedProfileId = s.UserProfiles[1].Id; });
-            Shot("holo", () => form.ShowPage(PageId.Holo));
+            Shot("auto-off", () => form.ShowPage(PageId.Auto));
+            Shot("auto-on", () =>
+            {
+                s.AutoNight = s.OnlyInGame = true; s.Games.Add("cs2");
+                typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "RustClient" });
+                for (int i = 0; i < 4; i++) ctl.Night.Feed(0.045, s.NightSensitivity, i * 2000);
+                form.RebuildAll();
+            });
+            Shot("filters-night", () => form.ShowPage(PageId.Filters));
+            Shot("waiting", () => typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "chrome" }));
+            s.AutoNight = s.OnlyInGame = false; s.Games.Remove("cs2"); form.RebuildAll();
             var normal = size;
             Shot("settings-tall", () => { size = new Size(normal.Width, (int)(2000 * scale)); form.ClientSize = size; form.ShowPage(PageId.Settings); });
             size = normal; form.ClientSize = size;
@@ -375,7 +385,7 @@ namespace Vivid
                 form.RebuildAll();
                 form.ShowPage(PageId.Filters);
             });
-            Shot("small-holo", () => form.ShowPage(PageId.Holo));
+            Shot("small-auto", () => form.ShowPage(PageId.Auto));
             Shot("small-editing", () => { form.ShowPage(PageId.Filters); ctl.Select(ctl.Find("builtin.night")); ctl.SetValue(FilterParam.NightVision, 2.2); });
             ctl.Discard();
             return 0;

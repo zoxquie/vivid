@@ -267,6 +267,21 @@ namespace Vivid
             using (var p = MakePen(r, c)) Poly(g, p, r, 13, 3, 5.5f, 13.5f, 11.5f, 13.5f, 10.5f, 21, 18.5f, 10, 12.5f, 10, 13, 3);
         }
 
+        public static void Camera(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            {
+                Poly(g, p, r, 9, 6, 4, 6, 4, 19, 20, 19, 20, 6, 15, 6, 13.6f, 3.8f, 10.4f, 3.8f, 9, 6);
+                float k = r.Width / 24f;
+                g.DrawEllipse(p, r.X + 8.6f * k, r.Y + 8.8f * k, 6.8f * k, 6.8f * k);
+            }
+        }
+
+        public static void Chevron(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) Poly(g, p, r, 6, 9.5f, 12, 15.5f, 18, 9.5f);
+        }
+
         /// <summary>Opens-in-browser arrow.</summary>
         public static void Link(Graphics g, RectangleF r, Color c)
         {
