@@ -202,7 +202,16 @@ namespace Vivid
         public event Action LibraryChanged;
 
         public Sight Current => S.Picked ? Sight.Unpack(S.Data) : null;
-        public bool OnScreen => live != null || (S.On && S.Picked && (!S.OnlyInGame || ctl.GameInFront));
+
+        /// <summary>The design behind a built-in's or a saved crosshair's id.</summary>
+        public Sight ById(string id) => string.IsNullOrEmpty(id) ? null : Find(id)?.Sight ?? SightCatalog.Find(id)?.Sight;
+        public string NameById(string id) => Find(id)?.Name ?? SightCatalog.Find(id)?.Name ?? "Removed crosshair";
+        /// <summary>What belongs on screen: the game's own crosshair if it has one, otherwise yours.</summary>
+        Sight Showing => live ?? (ctl.Runs?.Crosshair is string g && g.Length > 0 ? (g == "off" ? null : ById(g) ?? Mine) : Mine);
+        Sight Mine => S.On && S.Picked && (!S.OnlyInGame || ctl.GameInFront) ? Current : null;
+        /// <summary>The design last put on screen, or empty for none.</summary>
+        public string Shown { get; private set; } = "";
+        public bool OnScreen => live != null || (ctl.Runs?.Crosshair is string g && g.Length > 0 ? g != "off" : S.On && S.Picked && (!S.OnlyInGame || ctl.GameInFront));
 
         static long Now => (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
         static string NewId() => "c" + Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -210,8 +219,10 @@ namespace Vivid
         /// <summary>Puts what should be on screen on screen.</summary>
         public void Sync()
         {
-            if (!OnScreen) { overlay.Hide(); return; }
-            try { overlay.Show(live ?? Current, S.Size, MonitorBounds, S.X, S.Y); }
+            var s = OnScreen ? Showing : null;
+            Shown = s?.Pack() ?? "";
+            if (s == null) { overlay.Hide(); return; }
+            try { overlay.Show(s, S.Size, MonitorBounds, S.X, S.Y); }
             catch (Exception ex) { Program.Log(ex, quiet: true); }
         }
 
@@ -227,6 +238,7 @@ namespace Vivid
             bool first = !S.Picked;
             S.Data = s.Pack(); S.Name = Sight.CleanName(name); S.From = from ?? ""; S.Picked = true;
             if (turnOn) S.On = true;
+            if (ctl.Runs.Running.Length > 0) ctl.Runs.CrosshairHeld = true; // your pick wins until the game closes
             if (first) ctl.RegisterHotkeys(); // its keys are only taken once there's a crosshair to use them on
             Changed();
         }
@@ -235,6 +247,7 @@ namespace Vivid
         {
             if (on && !S.Picked) { var p = SightCatalog.All.FirstOrDefault(); if (p != null) { Use(p.Sight, p.Name, p.Id); return; } }
             S.On = on;
+            if (ctl.Runs.Running.Length > 0) ctl.Runs.CrosshairHeld = true;
             Changed();
         }
 

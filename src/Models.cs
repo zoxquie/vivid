@@ -294,6 +294,17 @@ namespace Vivid
         // ---- Crosshair page
         public CrosshairSettings Crosshair { get; set; } = new CrosshairSettings();
 
+        /// <summary>How the app looks.</summary>
+        public LookSettings Look { get; set; } = new LookSettings();
+
+        // ---- game setups, stats, sound, Rust
+        public List<GameSetup> Setups { get; set; } = new List<GameSetup>();
+        /// <summary>The monitor whose resolution is changed right now, so it's put back even after a crash.</summary>
+        public string ScreenChanged { get; set; } = "";
+        public StatsSettings Stats { get; set; } = new StatsSettings();
+        public SoundSettings Sound { get; set; } = new SoundSettings();
+        public RustSettings Rust { get; set; } = new RustSettings();
+
         // ---- Boost page
         /// <summary>High performance power plan while a game is in front.</summary>
         public bool BoostPower { get; set; } = false;
@@ -305,7 +316,7 @@ namespace Vivid
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
         /// <summary>Something in the app already uses this key.</summary>
-        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k));
+        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k);
 
         public void Sanitize()
         {
@@ -326,9 +337,18 @@ namespace Vivid
             if (NextProfileKey == null) NextProfileKey = new Hotkey();
             if (ShowWindowKey == null) ShowWindowKey = new Hotkey();
             if (Recovery == null) Recovery = new RecoveryState();
+            if (Look == null) Look = new LookSettings();
+            Look.Sanitize();
             if (Crosshair == null) Crosshair = new CrosshairSettings();
             Crosshair.Sanitize();
             if (BoostSaved == null) BoostSaved = new Dictionary<string, string>();
+            Setups = (Setups ?? new List<GameSetup>()).Where(g => g != null).ToList();
+            foreach (var g in Setups) g.Sanitize();
+            Setups = Setups.Where(g => g.Program.Length > 0).GroupBy(g => g.Program, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+            ScreenChanged = ScreenChanged ?? "";
+            Stats = Stats ?? new StatsSettings(); Stats.Sanitize();
+            Sound = Sound ?? new SoundSettings(); Sound.Sanitize();
+            Rust = Rust ?? new RustSettings(); Rust.Sanitize();
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
             ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));

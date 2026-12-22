@@ -61,10 +61,13 @@ namespace Vivid
             timer.Tick += (s, e) => Tick();
             settle = new System.Windows.Forms.Timer { Interval = 350 };
             settle.Tick += (s, e) => Commit();
-            Cross.LibraryChanged += () => { if (view == View.Mine) Fill(); };
+            Cross.LibraryChanged += Library;
             var draft = Set.Draft;
             Load(draft.Length > 0 ? Sight.Unpack(draft) : new Sight(), Set.DraftName, Set.DraftOf);
         }
+
+        void Library() { if (view == View.Mine) Fill(); }
+        public override void Release() { if (settle.Enabled) Commit(); Cross.ShowLive(null); Cross.LibraryChanged -= Library; timer.Dispose(); settle.Dispose(); }
 
         static bool Showing => Ui.Form.Current == PageId.Crosshair && Ui.Form.Visible && Ui.Form.WindowState != FormWindowState.Minimized;
 

@@ -27,6 +27,8 @@ namespace Vivid
         public static bool IsBundled(Profile p) => bundled.Contains(p.Id);
         static readonly string[] Exts = { ".jpg", ".jpeg", ".png", ".bmp" };
 
+        public static void Unload() { foreach (var b in cache.Values) b?.Dispose(); cache.Clear(); missing.Clear(); bundled.Clear(); }
+
         public static string Folder => Path.Combine(Storage.Folder, "images");
         public static string ExeFolder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "images");
         public const string PreviewKey = "preview";

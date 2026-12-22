@@ -100,7 +100,7 @@ namespace Vivid
             Layout(Bounds);
             var r = Bounds;
             bool sel = Ctl.EditSelected.Id == P.Id;
-            bool live = Ctl.Settings.FiltersOn && !Ctl.Waiting && Ctl.OnScreen.Id == P.Id && !sel;
+            bool live = Ctl.FilterShowing && Ctl.OnScreen.Id == P.Id && !sel;
             bool hov = Ui.Hover == this || (more != null && Ui.Hover == more);
             float h = Q(Anim.To(this, "hover", hov ? 1 : 0, 16f));
             float selT = Q(Anim.To(this, "sel", sel ? 1 : 0, 12f));
@@ -541,7 +541,7 @@ namespace Vivid
             protected override void PaintSelf(Graphics g)
             {
                 var p = Night ? Ctl.NightProfile : Ctl.Selected;
-                bool on = Ctl.Settings.FiltersOn && !Ctl.Waiting && Ctl.NightOnScreen == Night;
+                bool on = Ctl.FilterShowing && Ctl.NightOnScreen == Night;
                 bool usable = !Night || Ctl.Settings.AutoNight;
                 float t = Anim.To(this, "lit", usable ? (on ? 1f : 0.72f) : 0.25f, 9f);
                 var img = new RectangleF((float)Math.Round(Bounds.X), (float)Math.Round(Bounds.Y), (float)Math.Round(Bounds.Width), (float)Math.Round(Bounds.Height));
@@ -696,7 +696,7 @@ namespace Vivid
 
         public override void Paint(Graphics g)
         {
-            PaintHeader(g, "Auto", "Set it once: the right filter at the right time, without touching a key.");
+            PaintHeader(g, "Day & night", "The right filter at the right time, without touching a key.");
             base.Paint(g);
         }
     }
@@ -709,13 +709,19 @@ namespace Vivid
         readonly List<Section> sections = new List<Section>();
         static bool gammaUnlocked;
 
+        static int tab;
+        Segmented tabs;
+        public void Demo(int t) { tab = t; Build(); Relayout(); }
+
         public override void Build()
         {
             Children.Clear();
             sections.Clear();
             gammaUnlocked = ColorEngine.GammaRangeUnlocked;
             scroll = Add(new ScrollPanel { Relayout = LayoutScroll });
+            tabs = Add(new Segmented { Options = new[] { "Look", "General" }, Get = () => tab, Set = i => { if (tab == i) return; tab = i; Build(); Relayout(); Ui.Invalidate(); } });
             var s = Ctl.Settings;
+            if (tab == 0) { BuildLook(); return; }
 
             var eng = new Section("Display", "Filter engine", Icons.Bolt, Theme.Accent);
             eng.AddRow(new ControlRow("Method",
@@ -735,6 +741,9 @@ namespace Vivid
             keys.AddRow(KeyRow("Filters on / off", "Turns every filter off and back on.", () => s.ToggleFiltersKey, "filters"));
             keys.AddRow(KeyRow("Next profile", "Cycles through Custom, the built-in presets and your profiles.", () => s.NextProfileKey, "next"));
             keys.AddRow(KeyRow("Show / hide " + AppInfo.Name, "Brings this window up from the tray.", () => s.ShowWindowKey, "window"));
+            keys.AddRow(KeyRow("Crosshair on / off", "Works once you've picked a crosshair.", () => s.Crosshair.ToggleKey, "crosshair"));
+            keys.AddRow(KeyRow("Stats overlay", "Works once you've switched it on.", () => s.Stats.ToggleKey, "stats"));
+            keys.AddRow(KeyRow("Turn other apps down", "Works once you've used it on the Sound page.", () => s.Sound.QuietKey, "quiet"));
             keys.FooterNote = () => "Hotkeys work while you play. A key bound here is reserved for " + AppInfo.Name + ", so pick keys your game doesn't use. Each profile can also get its own key from its ⋯ menu." +
                 (Ctl.HotkeyFailures.Count > 0 ? "  Already used by another app: " + string.Join(", ", Ctl.HotkeyFailures) + "." : "");
             sections.Add(scroll.Add(keys));
@@ -755,8 +764,6 @@ namespace Vivid
                 new Toggle { Get = () => s.StartMinimized, Set = v => { s.StartMinimized = v; Ctl.SaveSoon(); } }, 44, 24));
             beh.AddRow(new ControlRow("Keep running in the tray", () => "The close button hides " + AppInfo.Name + " so your filters stay on. Quit from the tray menu.",
                 new Toggle { Get = () => s.CloseToTray, Set = v => { s.CloseToTray = v; Ctl.SaveSoon(); Ui.Form.Invalidate(); } }, 44, 24));
-            beh.AddRow(new ControlRow("On-screen messages", () => "Show a short message at the top of the screen when a hotkey changes something.",
-                new Toggle { Get = () => s.ShowOsd, Set = v => { s.ShowOsd = v; Ctl.SaveSoon(); } }, 44, 24));
             beh.AddRow(new ControlRow("Smooth changes", () => "Fade between profiles instead of snapping.",
                 new Toggle { Get = () => s.SmoothChanges, Set = v => { s.SmoothChanges = v; Ctl.SaveSoon(); } }, 44, 24));
             sections.Add(scroll.Add(beh));
@@ -767,6 +774,7 @@ namespace Vivid
             maint.AddRow(new ControlRow("Preview screenshot",
                 () => "Use one of your own game screenshots for the before/after preview. " + (CardArt.HasCustomPreview ? "Currently: your screenshot." : "Currently: each preset's picture."),
                 new Button { Text = "Choose…", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.PickPreviewImage() }, 110, 38));
+            maint.AddRow(new ControlRow("What " + AppInfo.Name + " uses", Usage, new Label(), 1, 1));
             maint.AddRow(new ControlRow("Settings folder", () => Storage.Folder,
                 new Button { Text = "Open", Style = BtnStyle.Secondary, Icon = Icons.Folder, IconSize = 16, OnClick = OpenFolder }, 110, 38));
             maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ", made by fjord. Filters change colors at the display level, and Boost only changes Windows settings. It never reads or modifies game files or game memory.",
@@ -787,6 +795,112 @@ namespace Vivid
                     OnClick = () => { if (Updater.Status == Updater.State.Ready) Updater.RestartNow(); else Updater.CheckAsync(); }
                 }, 120, 38));
             sections.Add(scroll.Add(upd));
+        }
+
+        // ---------------- look ----------------
+
+        void LookEdit(Action<LookSettings> change) { change(Ctl.Settings.Look); Ctl.Settings.Look.Sanitize(); Ui.Form.LookChanged(); }
+
+        /// <summary>For sliders: the page isn't rebuilt under your mouse.</summary>
+        void LookSlide(Action<LookSettings> change) { change(Ctl.Settings.Look); Ui.Form.BackgroundChanged(); Ctl.SaveSoon(); }
+
+        sealed class AccentRow : Row
+        {
+            readonly List<Swatch> dots = new List<Swatch>();
+            public AccentRow(Action<Action<LookSettings>> edit)
+            {
+                var l = Ctl.Settings.Look;
+                foreach (var a in Looks.Accents) { var id = a.Id; dots.Add(Add(new Swatch { Color = a.Color, Hint = a.Name, SelectedWhen = () => l.Accent == id, OnClick = () => edit(x => x.Accent = id) })); }
+                var own = Add(new Swatch { IsCustom = true, Color = Color.FromArgb(255, Color.FromArgb(l.CustomAccent)), SelectedWhen = () => l.Accent == "custom" });
+                own.OnClick = () =>
+                {
+                    using (var d = new ColorDialog { FullOpen = true, Color = Color.FromArgb(255, Color.FromArgb(l.CustomAccent)) })
+                        if (d.ShowDialog(Ui.Form) == DialogResult.OK) edit(x => { x.Accent = "custom"; x.CustomAccent = d.Color.ToArgb() & 0xFFFFFF; });
+                };
+                dots.Add(own); H = 82;
+            }
+            public override void Layout(RectangleF r)
+            {
+                Bounds = r; float d = Math.Min(38 * S, r.Width / dots.Count);
+                for (int i = 0; i < dots.Count; i++) dots[i].Bounds = new RectangleF(r.X - 4 * S + i * d, r.Y + 32 * S, d, d);
+            }
+            protected override void PaintSelf(Graphics g) => Theme.Txt(g, "Main color", Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(Bounds.X, Bounds.Y + 6 * S, Bounds.Width, 22 * S));
+        }
+
+        void BuildLook()
+        {
+            var l = Ctl.Settings.Look;
+            var col = new Section("Colors", "Theme", Icons.Brush, Theme.Accent);
+            col.AddRow(new AccentRow(LookEdit));
+            col.AddRow(new ChoiceRow("Background", 5, 58, Looks.Backs.Length, i => Looks.Backs[i].Name, i => l.Back == Looks.Backs[i].Id, i => LookEdit(x => x.Back = Looks.Backs[i].Id), (i, g, r, c) =>
+            {
+                var b = Looks.Backs[i]; var box = new RectangleF(r.X + r.Width / 2 - 19 * S, r.Y + 5 * S, 38 * S, r.Height - 6 * S);
+                Theme.FillRound(g, box, 5 * S, b.Bg); Theme.StrokeRound(g, box, 5 * S, b.EdgeStrong, Math.Max(1, S));
+                Theme.FillRound(g, new RectangleF(box.X + 5 * S, box.Y + 5 * S, box.Width - 10 * S, box.Height - 10 * S), 3 * S, b.Raised);
+            }));
+            col.AddRow(new SliderRow("Glow", 0, 100, 100, 5, () => l.Glow, v => LookSlide(x => x.Glow = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
+            col.AddRow(new ControlRow("Your own picture", () => l.Picture.Length == 0 ? "A screenshot or wallpaper behind everything." : System.IO.Path.GetFileName(l.Picture),
+                new Button { Text = l.Picture.Length == 0 ? "Choose…" : "Remove", Style = BtnStyle.Secondary, OnClick = () => { if (l.Picture.Length > 0) { LookEdit(x => x.Picture = ""); return; } string f = Ui.Form.PickPicture("Pick a background"); if (f != null) LookEdit(x => x.Picture = f); } }, 110, 38));
+            if (l.Picture.Length > 0) col.AddRow(new SliderRow("Darken it", 20, 95, 70, 5, () => l.PictureDim, v => LookSlide(x => x.PictureDim = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
+            sections.Add(scroll.Add(col));
+
+            var shape = new Section("Shape", "Size and style", Icons.Stretch, Theme.Blue);
+            shape.AddRow(new ChoiceRow("Corners", 3, 34, 3, i => new[] { "Sharp", "Normal", "Extra round" }[i], i => l.Corners == i, i => LookEdit(x => x.Corners = i)));
+            var sizes = new[] { 85, 90, 100, 110, 125 };
+            shape.AddRow(new ChoiceRow("Size of everything", 5, 34, sizes.Length, i => sizes[i] + "%", i => l.Size == sizes[i], i => LookEdit(x => x.Size = sizes[i])));
+            var fonts = Looks.Fonts();
+            if (fonts.Count > 1) shape.AddRow(new ChoiceRow("Font", 3, 34, fonts.Count, i => fonts[i], i => (l.Font.Length == 0 ? "Segoe UI" : l.Font) == fonts[i], i => LookEdit(x => x.Font = fonts[i])));
+            shape.AddRow(new ControlRow("Animations", () => "Fades and sliding switches in this window. Off uses a little less power.", new Toggle { Get = () => l.Motion, Set = v => LookEdit(x => x.Motion = v) }, 44, 24));
+            sections.Add(scroll.Add(shape));
+
+            var bar = new Section("Layout", "Side bar and pages", Icons.Sliders, Theme.Green);
+            bar.AddRow(new ControlRow("Page names", () => "Off shows only icons and leaves more room.", new Toggle { Get = () => l.SideNames, Set = v => LookEdit(x => x.SideNames = v) }, 44, 24));
+            Button start = null;
+            start = new Button { TextFn = () => SideBar.All.First(i => i.Id.ToString() == l.StartPage).Name, Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary };
+            start.OnClick = () =>
+            {
+                var m = Ui.Form.NewMenu(); m.ShowCheckMargin = true;
+                foreach (var i in SideBar.All.Where(x => x.Id != PageId.Settings && !l.Hidden.Contains(x.Id.ToString()))) { var id = i.Id.ToString(); m.Items.Add(new ToolStripMenuItem(i.Name, null, (a, b) => { l.StartPage = id; Ctl.SaveSoon(); Ui.Invalidate(); }) { Checked = l.StartPage == id }); }
+                Ui.Form.ShowMenu(m, new PointF(start.Bounds.X, start.Bounds.Bottom + 4 * S));
+            };
+            bar.AddRow(new ControlRow("Open on", () => "The page you see first.", start, 160, 38));
+            var pages = SideBar.All.Where(i => i.Id != PageId.Home && i.Id != PageId.Settings).ToArray();
+            bar.AddRow(new ChoiceRow("Pages in the side bar", 4, 34, pages.Length, i => pages[i].Name, i => !l.Hidden.Contains(pages[i].Id.ToString()), i => LookEdit(x => { string id = pages[i].Id.ToString(); if (!x.Hidden.Remove(id)) x.Hidden.Add(id); })));
+            bar.FooterNote = () => "A hidden page only leaves the side bar. What you set there keeps working.";
+            sections.Add(scroll.Add(bar));
+
+            var msg = new Section("Messages", "On your screen", Icons.Info, Theme.Amber);
+            msg.AddRow(new ControlRow("On-screen messages", () => "A short note when a hotkey changes something.", new Toggle { Get = () => Ctl.Settings.ShowOsd, Set = v => { Ctl.Settings.ShowOsd = v; Ctl.SaveSoon(); } }, 44, 24));
+            msg.AddRow(new ChoiceRow("Where", 2, 34, 2, i => i == 0 ? "Top" : "Bottom", i => l.MessagesLow == (i == 1), i => LookEdit(x => x.MessagesLow = i == 1)));
+            msg.AddRow(new ControlRow("Back to the original look", () => "Mint on navy, everything at its normal size.", new Button { Text = "Reset", Style = BtnStyle.Secondary, OnClick = () => { Ctl.Settings.Look = new LookSettings(); Ui.Form.LookChanged(); } }, 110, 38));
+            sections.Add(scroll.Add(msg));
+        }
+
+        static DateTime usageAt; static TimeSpan usageCpu; static string usage = "Measuring…";
+        static readonly System.Windows.Forms.Timer usageTimer = MakeUsageTimer();
+        static System.Windows.Forms.Timer MakeUsageTimer()
+        {
+            var t = new System.Windows.Forms.Timer { Interval = 2000 };
+            t.Tick += (s, e) => { if (Ui.Form.Current != PageId.Settings || tab != 1 || !Ui.Form.Visible) { t.Stop(); usageAt = default(DateTime); return; } Measure(); Ui.Form.DoLayout(); Ui.Invalidate(); };
+            return t;
+        }
+        static void Measure()
+        {
+            try
+            {
+                using (var p = Process.GetCurrentProcess())
+                {
+                    var now = DateTime.UtcNow; var cpu = p.TotalProcessorTime;
+                    if (usageAt != default(DateTime)) usage = (p.PrivateMemorySize64 / 1048576) + " MB of memory and " + ((cpu - usageCpu).TotalSeconds / (now - usageAt).TotalSeconds / Environment.ProcessorCount * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% of the processor with this window open. Closed to the tray it drops everything it doesn't need.";
+                    usageAt = now; usageCpu = cpu;
+                }
+            }
+            catch { }
+        }
+        static string Usage()
+        {
+            if (Native.IsWindows && !usageTimer.Enabled) { Measure(); usageTimer.Start(); }
+            return usage;
         }
 
         public static string ColorVisionName(ColorVision c)
@@ -818,6 +932,7 @@ namespace Vivid
         {
             Area = area;
             float top = area.Y + HeaderH * S;
+            tabs.Bounds = new RectangleF(area.Right - 220 * S, area.Y + 6 * S, 220 * S, 38 * S);
             scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
             LayoutScroll();
         }
@@ -827,7 +942,7 @@ namespace Vivid
             var r = scroll.Bounds;
             float gap = 16 * S, w = Area.Width, top = r.Y - scroll.Offset;
             // Two columns when there's room; each section goes to the shorter one.
-            int cols = w >= 960 * S ? 2 : 1;
+            int cols = w >= 860 * S ? 2 : 1;
             float cw = (w - gap * (cols - 1)) / cols;
             var y = new float[cols];
             foreach (var s in sections)
@@ -843,7 +958,7 @@ namespace Vivid
 
         public override void Paint(Graphics g)
         {
-            PaintHeader(g, "Settings", "How " + AppInfo.Name + " applies filters, your hotkeys and startup behavior.");
+            PaintHeader(g, "Settings", tab == 0 ? "Make " + AppInfo.Name + " look the way you like." : "How filters are applied, your hotkeys and startup.");
             base.Paint(g);
         }
     }

@@ -136,6 +136,27 @@ namespace Vivid
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         public const int VK_RBUTTON = 0x02, SW_HIDE = 0, SW_SHOWNOACTIVATE = 4;
 
+        [StructLayout(LayoutKind.Sequential)] struct POWER_THROTTLING { public uint Version, ControlMask, StateMask; }
+        [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr process, int kind, ref POWER_THROTTLING info, int size);
+        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+        /// <summary>
+        /// Windows' efficiency mode for this app, for while its window is hidden. Also hands back memory the closed
+        /// window was using. Windows versions without it just say no.
+        /// </summary>
+        public static void SetEco(bool on)
+        {
+            if (!IsWindows) return;
+            try
+            {
+                var p = new POWER_THROTTLING { Version = 1, ControlMask = 1, StateMask = on ? 1u : 0u };
+                SetProcessInformation(GetCurrentProcess(), 4, ref p, 12);
+                if (on) SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+            }
+            catch { }
+        }
+
         public static bool IsWindows => Environment.OSVersion.Platform == PlatformID.Win32NT;
     }
 }

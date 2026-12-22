@@ -11,26 +11,33 @@ namespace Vivid
     {
         public static float Scale = 1f;
 
-        // Base (matches the fjord.wtf palette)
-        public static readonly Color Bg = Hex("#070F17");
-        public static readonly Color Surface = Color.FromArgb(232, 13, 27, 39);   // glass card #0D1B27
-        public static readonly Color Surface2 = Hex("#122230");                    // inputs, inner tiles
-        public static readonly Color Surface3 = Hex("#1A2D3B");
-        public static readonly Color Border = Hex("#263E4B");
-        public static readonly Color BorderStrong = Hex("#335363");
-        public static readonly Color Text = Hex("#F1F9F7");
-        public static readonly Color TextMuted = Hex("#A8BCC6");
-        public static readonly Color TextDim = Hex("#5F7885");
+        /// <summary>The screen's own scale, without the app's size setting.</summary>
+        public static float Dpi = 1f;
+
+        // Base: the fjord.wtf palette until a look is applied
+        public static Color Bg = Hex("#070F17");
+        public static Color Surface = Color.FromArgb(232, 13, 27, 39);   // glass card
+        public static Color Solid = Hex("#0D1B27");                      // dialogs and messages
+        public static Color Surface2 = Hex("#122230");                   // inputs, inner tiles
+        public static Color Surface3 = Hex("#1A2D3B");
+        public static Color Border = Hex("#263E4B");
+        public static Color BorderStrong = Hex("#335363");
+        public static Color Text = Hex("#F1F9F7");
+        public static Color TextMuted = Hex("#A8BCC6");
+        public static Color TextDim = Hex("#5F7885");
+        static Color keyEdge = Hex("#03080C");
 
         // Accents
-        public static readonly Color Accent = Hex("#65E4C4");      // mint
-        public static readonly Color AccentLight = Hex("#B0FFE0");
-        public static readonly Color AccentEnd = Hex("#38BDBB");   // teal
-        public static readonly Color AccentMid = Hex("#4FD3C0");
-        public static readonly Color AccentHover = Hex("#78E9D0");
-        public static readonly Color AccentSoft = Hex("#0F2E2C");
-        public static readonly Color OnAccent = Hex("#08221C");    // text on mint buttons
-        public static readonly Color Cyan = Hex("#207C87");        // deep teal glow
+        public static Color Accent = Hex("#65E4C4");      // mint
+        public static Color AccentLight = Hex("#B0FFE0");
+        public static Color AccentEnd = Hex("#38BDBB");   // teal
+        public static Color AccentMid = Hex("#4FD3C0");
+        public static Color AccentHover = Hex("#78E9D0");
+        public static Color AccentSoft = Hex("#0F2E2C");
+        public static Color OnAccent = Hex("#08221C");    // text on accent buttons
+        public static Color Cyan = Hex("#207C87");        // deep glow
+        public static Color SwitchA = Hex("#00A877"), SwitchB = Hex("#00D294"); // switches that are on
+        public static Color SliderEnd = Hex("#5CC8FF");
         public static readonly Color Green = Hex("#00D294");
         public static readonly Color GreenDeep = Hex("#00A877");
         public static readonly Color GreenSoft = Hex("#0B2A22");
@@ -38,6 +45,39 @@ namespace Vivid
         public static readonly Color Blue = Hex("#5CC8FF");
         public static readonly Color Red = Hex("#FF6568");
         public static readonly Color RedSoft = Hex("#3A161B");
+
+        /// <summary>How round corners are: 1 is normal.</summary>
+        public static float Corner = 1f;
+
+        /// <summary>Switches every color, the corners, the font and the size over to a look.</summary>
+        public static void Apply(LookSettings l)
+        {
+            var b = System.Linq.Enumerable.First(Looks.Backs, x => x.Id == l.Back);
+            Bg = b.Bg; Solid = b.Card; Surface = WithAlpha(b.Card, 232); Surface2 = b.Inner; Surface3 = b.Raised;
+            Border = b.Edge; BorderStrong = b.EdgeStrong; TextMuted = b.Muted; TextDim = b.Dim; keyEdge = b.Key;
+            var c = Accent = Looks.AccentOf(l);
+            if (l.Accent == "mint")
+            {
+                AccentLight = Hex("#B0FFE0"); AccentEnd = Hex("#38BDBB"); AccentMid = Hex("#4FD3C0"); AccentHover = Hex("#78E9D0");
+                OnAccent = Hex("#08221C"); Cyan = Hex("#207C87"); SwitchA = GreenDeep; SwitchB = Green; SliderEnd = Blue;
+            }
+            else
+            {
+                AccentLight = Mix(c, Color.White, 0.5f); AccentEnd = Looks.Turn(c, 14, 0.82); AccentMid = Mix(c, AccentEnd, 0.45f); AccentHover = Mix(c, Color.White, 0.14f);
+                OnAccent = Mix(Color.Black, c, 0.12f); Cyan = Looks.Turn(c, 10, 0.5);
+                SwitchA = Looks.Turn(c, 6, 0.72); SwitchB = Looks.Turn(c, 0, 0.92); SliderEnd = c;
+            }
+            AccentSoft = Mix(Bg, c, 0.17f);
+            Corner = l.Corners == 0 ? 0.3f : l.Corners == 2 ? 1.45f : 1f;
+            string family = l.Font.Length > 0 && FontExists(l.Font) ? l.Font : "Segoe UI";
+            RegularFamily = family;
+            SemiboldFamily = FontExists(family + " Semibold") ? family + " Semibold" : family;
+            if (!Native.IsWindows && family == "Segoe UI") SemiboldFamily = "Segoe UI Semibold"; // previews
+            semiStyle = SemiboldFamily == family && family != "Segoe UI" ? FontStyle.Bold : FontStyle.Regular;
+            Anim.Enabled = l.Motion && !Anim.Off;
+            Init(Dpi * l.Size / 100f);
+        }
+        static FontStyle semiStyle = FontStyle.Regular;
 
         public static string RegularFamily = "Segoe UI";
         public static string SemiboldFamily = "Segoe UI Semibold";
@@ -55,7 +95,7 @@ namespace Vivid
             if (!FontExists(SemiboldFamily)) SemiboldFamily = RegularFamily;
         }
 
-        static bool FontExists(string family)
+        public static bool FontExists(string family)
         {
             try { using (var f = new Font(family, 10)) return string.Equals(f.Name, family, StringComparison.OrdinalIgnoreCase); }
             catch { return false; }
@@ -67,7 +107,7 @@ namespace Vivid
             string key = px + (semibold ? "s" : "") + (bold ? "b" : "");
             if (!fonts.TryGetValue(key, out var f))
             {
-                f = new Font(semibold ? SemiboldFamily : RegularFamily, px * Scale, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+                f = new Font(semibold ? SemiboldFamily : RegularFamily, px * Scale, bold ? FontStyle.Bold : semibold ? semiStyle : FontStyle.Regular, GraphicsUnit.Pixel);
                 fonts[key] = f;
             }
             return f;
@@ -96,6 +136,7 @@ namespace Vivid
         public static GraphicsPath Round(RectangleF r, float radius)
         {
             var p = new GraphicsPath();
+            if (Corner != 1f && radius < Math.Min(r.Width, r.Height) * 0.46f) radius *= Corner; // pills and circles stay round
             float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
             if (d <= 0.5f) { p.AddRectangle(r); return p; }
             p.AddArc(r.X, r.Y, d, d, 180, 90);
@@ -233,9 +274,9 @@ namespace Vivid
         public static void KeyCap(Graphics g, RectangleF r, string text, Font f, bool lit = false)
         {
             float rad = 6 * Scale, depth = 2.5f * Scale;
-            FillRound(g, new RectangleF(r.X, r.Y + depth, r.Width, r.Height - depth), rad, Hex("#03080C"));
+            FillRound(g, new RectangleF(r.X, r.Y + depth, r.Width, r.Height - depth), rad, keyEdge);
             var top = new RectangleF(r.X, r.Y, r.Width, r.Height - depth);
-            using (var b = Gradient(top, lit ? Hex("#1E4A47") : Hex("#22394A"), lit ? Hex("#123331") : Hex("#152633"), 90f)) FillRound(g, top, rad, b);
+            using (var b = Gradient(top, lit ? Mix(Surface3, Accent, 0.25f) : Mix(Surface3, Color.White, 0.05f), lit ? Mix(Surface2, Accent, 0.15f) : Surface2, 90f)) FillRound(g, top, rad, b);
             StrokeRound(g, top, rad, lit ? WithAlpha(Accent, 160) : White(34), Math.Max(1f, Scale));
             Txt(g, text, f, Text, top, H.Center);
         }
@@ -246,7 +287,7 @@ namespace Vivid
             using (var fam = new FontFamily(SemiboldFamily))
             using (var path = new GraphicsPath())
             {
-                path.AddString(text, fam, (int)FontStyle.Regular, px * Scale, at, StringFormat.GenericTypographic);
+                path.AddString(text, fam, (int)semiStyle, px * Scale, at, StringFormat.GenericTypographic);
                 var bounds = path.GetBounds();
                 if (bounds.Width < 1) return;
                 using (var br = Gradient(bounds, a, b, 0f)) g.FillPath(br, path);

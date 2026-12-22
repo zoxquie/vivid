@@ -217,9 +217,9 @@ namespace Vivid
         public bool PowerIsUp => !string.IsNullOrEmpty(settings.PowerBefore);
 
         /// <summary>Goes to the High performance plan. Leaves a plan you picked yourself alone.</summary>
-        public void RaisePower()
+        public void RaisePower(bool anyway = false)
         {
-            if (!settings.BoostPower || PowerIsUp || PowerBlocked != null) return;
+            if ((!settings.BoostPower && !anyway) || PowerIsUp || PowerBlocked != null) return;
             try
             {
                 if (Sys.OnBattery) return;

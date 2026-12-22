@@ -47,6 +47,83 @@ namespace Vivid
             }
         }
 
+        public static void Home(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { Poly(g, p, r, 3.5f, 11.5f, 12, 4, 20.5f, 11.5f); Poly(g, p, r, 6, 9.8f, 6, 20, 18, 20, 18, 9.8f); Poly(g, p, r, 10, 20, 10, 14, 14, 14, 14, 20); }
+        }
+
+        public static void Pad(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            using (var b = new SolidBrush(c))
+            using (var path = new GraphicsPath())
+            {
+                path.AddBezier(P(r, 7.5f, 7), P(r, 3.5f, 7), P(r, 2, 12), P(r, 2.3f, 17));
+                path.AddBezier(P(r, 2.5f, 20), P(r, 5.5f, 19.5f), P(r, 6.5f, 17), P(r, 8, 15.5f));
+                path.AddLine(P(r, 8, 15.5f), P(r, 16, 15.5f));
+                path.AddBezier(P(r, 17.5f, 17), P(r, 18.5f, 19.5f), P(r, 21.5f, 20), P(r, 21.7f, 17));
+                path.AddBezier(P(r, 22, 12), P(r, 20.5f, 7), P(r, 16.5f, 7), P(r, 16.5f, 7));
+                path.CloseFigure();
+                g.DrawPath(p, path);
+                Line(g, p, r, 6.5f, 11.2f, 10.1f, 11.2f); Line(g, p, r, 8.3f, 9.4f, 8.3f, 13);
+                g.FillEllipse(b, Circle(r, 17.3f, 10, 1.1f)); g.FillEllipse(b, Circle(r, 15, 12.4f, 1.1f));
+            }
+        }
+
+        public static void Pulse(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) Poly(g, p, r, 2.5f, 12.5f, 7, 12.5f, 10, 5, 14, 19.5f, 17, 12.5f, 21.5f, 12.5f);
+        }
+
+        public static void Speaker(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            {
+                Poly(g, p, r, 3.5f, 9.5f, 7, 9.5f, 11.5f, 5.5f, 11.5f, 18.5f, 7, 14.5f, 3.5f, 14.5f, 3.5f, 9.5f);
+                g.DrawArc(p, Circle(r, 12, 12, 4), -48, 96); g.DrawArc(p, Circle(r, 12, 12, 8), -48, 96);
+            }
+        }
+
+        public static void Mute(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { Poly(g, p, r, 3.5f, 9.5f, 7, 9.5f, 11.5f, 5.5f, 11.5f, 18.5f, 7, 14.5f, 3.5f, 14.5f, 3.5f, 9.5f); Line(g, p, r, 15.5f, 9.5f, 20.5f, 14.5f); Line(g, p, r, 20.5f, 9.5f, 15.5f, 14.5f); }
+        }
+
+        public static void Server(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            using (var b = new SolidBrush(c))
+                foreach (float y in new[] { 4.5f, 13.5f })
+                {
+                    using (var path = Theme.Round(new RectangleF(r.X + 3.5f * U(r), r.Y + y * U(r), 17 * U(r), 6 * U(r)), 2 * U(r))) g.DrawPath(p, path);
+                    g.FillEllipse(b, Circle(r, 7.2f, y + 3, 1)); Line(g, p, r, 13, y + 3, 17, y + 3);
+                }
+        }
+
+        public static void Brush(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { Poly(g, p, r, 9.5f, 12.5f, 18, 3.8f, 20.2f, 6, 11.5f, 14.5f, 9.5f, 12.5f); g.DrawBezier(p, P(r, 8.6f, 13.4f), P(r, 4.5f, 13), P(r, 6.5f, 18), P(r, 3.5f, 19.5f)); g.DrawBezier(p, P(r, 3.5f, 19.5f), P(r, 7, 21), P(r, 11.5f, 19.5f), P(r, 10.6f, 15.4f)); }
+        }
+
+        public static void Stretch(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            {
+                Line(g, p, r, 3, 5, 3, 19); Line(g, p, r, 21, 5, 21, 19); Line(g, p, r, 6.5f, 12, 17.5f, 12);
+                Poly(g, p, r, 9.5f, 9, 6.5f, 12, 9.5f, 15); Poly(g, p, r, 14.5f, 9, 17.5f, 12, 14.5f, 15);
+            }
+        }
+
+        public static void Clock(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { g.DrawEllipse(p, Circle(r, 12, 12, 8.5f)); Poly(g, p, r, 12, 7.5f, 12, 12, 15.2f, 14); }
+        }
+
+        public static void People(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { g.DrawEllipse(p, Circle(r, 9, 8, 3.5f)); g.DrawArc(p, new RectangleF(P(r, 2.5f, 14).X, P(r, 2.5f, 14).Y, 13 * U(r), 12 * U(r)), 180, 180); g.DrawArc(p, Circle(r, 16, 8.5f, 3), -110, 200); g.DrawArc(p, new RectangleF(P(r, 12, 14.4f).X, P(r, 12, 14.4f).Y, 9.5f * U(r), 11 * U(r)), -75, 75); }
+        }
+
         public static void Moon(Graphics g, RectangleF r, Color c)
         {
             // Crescent = big circle minus an offset circle, outlined.

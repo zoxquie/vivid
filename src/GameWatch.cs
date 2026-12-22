@@ -33,6 +33,8 @@ namespace Vivid
         public event Action Changed;
         public string Front { get; private set; } = "";
         public IntPtr FrontWindow { get; private set; }
+        /// <summary>Where the program in front is on disk, when Windows says.</summary>
+        public string FrontPath { get; private set; } = "";
 
         public GameWatch() { proc = (h, ev, hwnd, obj, child, thread, time) => Refresh(); }
 
@@ -51,8 +53,8 @@ namespace Vivid
             {
                 var w = GetForegroundWindow();
                 if (w == IntPtr.Zero) return; // happens for a moment while windows switch
-                string name = NameOf(w);
-                FrontWindow = w;
+                string name = NameOf(w, out string path);
+                FrontWindow = w; FrontPath = path;
                 if (string.Equals(name, Front, StringComparison.OrdinalIgnoreCase)) return;
                 Front = name;
                 Changed?.Invoke();
@@ -60,8 +62,9 @@ namespace Vivid
             catch (Exception ex) { Program.Log(ex); }
         }
 
-        static string NameOf(IntPtr hwnd)
+        static string NameOf(IntPtr hwnd, out string path)
         {
+            path = "";
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return "";
             var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
@@ -70,7 +73,7 @@ namespace Vivid
                 try
                 {
                     var sb = new StringBuilder(1024); uint n = (uint)sb.Capacity;
-                    if (QueryFullProcessImageName(h, 0, sb, ref n)) return CleanName(sb.ToString());
+                    if (QueryFullProcessImageName(h, 0, sb, ref n)) { path = sb.ToString(); return CleanName(path); }
                 }
                 finally { CloseHandle(h); }
             }

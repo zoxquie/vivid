@@ -57,6 +57,17 @@ namespace Vivid
             ClearFits();
         }
 
+        /// <summary>Lets go of every picture; they're made again when something draws them.</summary>
+        public static void Unload()
+        {
+            PreviewChanged();
+            procedural?.Dispose(); procedural = null;
+            foreach (var b in filtered) b?.Dispose();
+            filtered[0] = filtered[1] = null;
+            foreach (var b in biomes.Values) b?.Dispose();
+            biomes.Clear();
+        }
+
         // ---- display-size pictures: filtered at exactly the size they're shown, with rounded corners baked in,
         // so the preview is a plain copy each frame instead of a resample.
         sealed class Fit { public byte[] Src, Mask; public int W, H; public int[] Edge; }

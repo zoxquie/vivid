@@ -75,7 +75,7 @@ namespace Vivid
             if (args.Length > 0 && args[0] == "--undo-boost")
             {
                 // the uninstaller: put back the Windows settings the Boost page changed
-                try { var set = Storage.Load(); new Booster(set, new WindowsBoostSystem(), () => Storage.Save(set)).UndoAll(); } catch (Exception ex) { Log(ex, quiet: true); }
+                try { var set = Storage.Load(); new Booster(set, new WindowsBoostSystem(), () => Storage.Save(set)).UndoAll(); new ScreenSwitcher(set, new WindowsScreens(), () => Storage.Save(set)).Restore(); } catch (Exception ex) { Log(ex, quiet: true); }
                 return 0;
             }
 
@@ -101,15 +101,15 @@ namespace Vivid
                 AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                 {
                     Log(e.ExceptionObject as Exception);
-                    try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); } catch { }
+                    try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); ctl?.Screens.Restore(); } catch { }
                 };
-                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); ctl?.SaveNow(); } catch { } };
+                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); if (ctl?.QuietNow == true) ctl.SetQuiet(false); ctl?.SaveNow(); } catch { } };
 
                 float scale = 1f;
                 try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f; } catch { }
-                Theme.Init(Math.Max(1f, scale));
-
+                Theme.Dpi = Math.Max(1f, scale);
                 var settings = Storage.Load();
+                Theme.Apply(settings.Look);
                 ctl = new AppController(settings);
 
                 // Create the window first so a WinForms SynchronizationContext exists before
@@ -117,6 +117,7 @@ namespace Vivid
                 bool hidden = args.Contains("--tray") || settings.StartMinimized;
                 var form = new MainForm(ctl, hidden);
                 ctl.Start();
+                if (hidden) ctl.Quietly(true);
                 Updater.Start(settings);
                 ctl.SyncStartupEntry();
                 SyncInstalledVersion();
@@ -172,18 +173,20 @@ namespace Vivid
         static int Bench(string[] args)
         {
             float scale = args.Length > 1 ? float.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1.5f;
-            Theme.Init(scale);
+            Theme.Dpi = scale;
             var s = new AppSettings();
             s.Sanitize();
+            Theme.Apply(s.Look);
             s.SelectedProfileId = "builtin.summer";
             s.UserProfiles.Add(new Profile { Name = "Rust day", Values = FilterValues.Make(0.02, 1.12, 1.45, 0, 1.05) });
             s.UserProfiles.Add(new Profile { Name = "Monument night", Values = FilterValues.Make(0.04, 1.05, 1.25, -6, 2.10) });
             ctl = new AppController(s);
             ctl.Engine.Init(s, null);
             var form = new MainForm(ctl, true);
-            var size = new Size((int)(1280 * scale), (int)(830 * scale));
+            var size = new Size((int)(1340 * scale), (int)(850 * scale));
             form.MinimumSize = new Size(10, 10);
             form.ClientSize = size;
+            form.ShowPage(PageId.Filters);
             form.DoLayout();
             var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
             var sw = new System.Diagnostics.Stopwatch();
@@ -311,12 +314,11 @@ namespace Vivid
             string dir = args.Length > 1 ? args[1] : ".";
             float scale = args.Length > 2 ? float.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 1f;
             Directory.CreateDirectory(dir);
-            Anim.Enabled = false; // snapshots show the settled state
-            if (!Native.IsWindows) { Theme.RegularFamily = "Segoe UI"; Theme.SemiboldFamily = "Segoe UI Semibold"; }
-            Theme.Init(scale);
-
+            Anim.Enabled = false; Anim.Off = true; // snapshots show the settled state
+            Theme.Dpi = scale;
             var s = new AppSettings();
             s.Sanitize();
+            Theme.Apply(s.Look);
             s.SelectedProfileId = "builtin.summer";
             s.UserProfiles.Add(new Profile { Name = "Rust day", Values = FilterValues.Make(0.02, 1.12, 1.45, 0, 1.05) });
             s.UserProfiles.Add(new Profile { Name = "Monument night", Values = FilterValues.Make(0.04, 1.05, 1.25, -6, 2.10) });
@@ -325,7 +327,7 @@ namespace Vivid
             ctl.Engine.Init(s, null);
 
             var form = new MainForm(ctl, true);
-            var size = new Size((int)(1280 * scale), (int)(830 * scale));
+            var size = new Size((int)(1340 * scale), (int)(850 * scale));
             form.MinimumSize = new Size(10, 10);
             form.ClientSize = size;
             form.DoLayout();
@@ -347,7 +349,8 @@ namespace Vivid
                 }
             }
 
-            Shot("filters");
+            PreviewHub.Run(ctl, form, s, (n, a) => Shot(n, a), args.Length > 3 ? args[3] : "");
+            Shot("filters", () => form.ShowPage(PageId.Filters));
             Shot("editing", () => { ctl.Select(ctl.Find("builtin.winter")); ctl.SetValue(FilterParam.Hue, 18); ctl.SetValue(FilterParam.Saturation, 1.6); });
             ctl.Discard();
             Shot("hover-winter", () =>
@@ -404,7 +407,7 @@ namespace Vivid
             Shot("waiting", () => typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "chrome" }));
             s.AutoNight = s.OnlyInGame = false; s.Games.Remove("cs2"); form.RebuildAll();
             var normal = size;
-            Shot("settings-tall", () => { size = new Size(normal.Width, (int)(2000 * scale)); form.ClientSize = size; form.ShowPage(PageId.Settings); });
+            Shot("settings-tall", () => { size = new Size(normal.Width, (int)(2000 * scale)); form.ClientSize = size; form.ShowPage(PageId.Settings); ((SettingsPage)form.CurrentPage).Demo(1); });
             size = normal; form.ClientSize = size;
             typeof(Updater).GetProperty("Status").GetSetMethod(true).Invoke(null, new object[] { Updater.State.Ready });
             typeof(Updater).GetProperty("ReadyVersion").GetSetMethod(true).Invoke(null, new object[] { "1.3.1" });
@@ -415,7 +418,7 @@ namespace Vivid
             form.CloseDialog();
             Shot("small", () =>
             {
-                size = new Size((int)(1060 * scale), (int)(620 * scale));
+                size = new Size((int)(1100 * scale), (int)(620 * scale));
                 form.ClientSize = size;
                 s.UserProfiles.Clear();
                 s.SelectedProfileId = "custom";

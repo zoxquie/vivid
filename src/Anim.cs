@@ -21,6 +21,8 @@ namespace Vivid
 
         /// <summary>When false (preview renders), animations snap straight to their targets.</summary>
         public static bool Enabled = true;
+        /// <summary>Preview renders: never animate, whatever the look says.</summary>
+        public static bool Off;
 
         public static bool Busy
         {
@@ -78,6 +80,8 @@ namespace Vivid
 
         /// <summary>Goes straight to a value.</summary>
         public static void Snap(object owner, string name, float v) { vals[(owner, name)] = (v, frame); moving.Remove((owner, name)); }
+
+        public static void Clear() { vals.Clear(); moving.Clear(); }
 
         public static float EaseOut(float t) => 1 - (1 - t) * (1 - t);
     }

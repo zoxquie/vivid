@@ -1,12 +1,14 @@
 <p align="center"><img src="assets/brand/mark.png" width="96" alt="Fjord Vision logo"></p>
 
-# Fjord Vision — screen color filters and crosshairs for games
+# Fjord Vision — filters, crosshairs and game setups in one app
 
 By [fjord.wtf](https://fjord.wtf). Formerly called Vivid. Includes Fjord Sight, which used to be a separate crosshair app.
 
-Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, a crosshair with 13,463 built-in designs and a designer, and a Boost page that sets Windows up for games.
+Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, a crosshair with 13,463 built-in designs and a designer, and a Boost page that sets Windows up for games. Every game can have its own setup, including a stretched resolution, that switches on when the game opens and goes away when it closes. There's also a stats overlay, a sound mixer, a Rust server page, and themes for the app itself.
 
 Filters change colors at the display level and Boost changes ordinary Windows settings. Fjord Vision never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
+
+**What goes over the internet:** update checks to GitHub; a ping to 1.1.1.1 (or a server you pick) while the stats overlay shows ping; and on the Rust page, questions to your favorite servers, Steam's server list and BattleMetrics' search. Nothing about you is sent, and none of it needs an account.
 
 ## Running it
 
@@ -18,6 +20,17 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
 
 ## Features
 
+- **Home:** the game you're in, what's switched on, how busy the PC is, and **Game ready**, which turns on your filter and crosshair and boosts the PC.
+- **Games:** give each game its own filter, crosshair, resolution, power plan, stats overlay and quiet mode. It switches on when the game comes to the front. Alt-tab and your desktop looks normal again; close the game and the resolution and volumes go back. If you pick a filter or crosshair yourself while playing, your pick wins until the game closes.
+  - **Stretched resolution:** only sizes your monitor offers are listed. Missing 1440 × 1080? Add it as a custom resolution in the NVIDIA panel. Games in exclusive fullscreen choose their own resolution, so pick the same one there. The change is never saved in Windows, and it's put back even after a crash.
+  - **Play** sets the resolution first and then starts the game, through Steam if it's a Steam game.
+- **Stats overlay:** FPS, ping, CPU, GPU, GPU temperature (NVIDIA), memory, time played and a clock, in any corner, as a list or one line. It's a window on top like the crosshair. `Ctrl+Alt+S` shows and hides it once you've used it.
+  - **FPS needs one permission.** Frame times come from Windows' own graphics log, which only some users may read. **Allow** adds you to the built-in *Performance Log Users* group (Windows asks you to confirm), then sign out and in once. It counts DirectX 10, 11 and 12 games.
+- **Sound:** a volume for every app, and **Turn other apps down**, which leaves only your game loud. Mark apps like Discord to keep them loud too. `Ctrl+Alt+M` once you've used it. Volumes are put back when you turn it off, when you quit, or at the next start after a crash.
+- **Rust:** favorite servers with players, queue, wipe time and ping, a **Join** button, server search, and a countdown to the monthly forced wipe (first Thursday, about 7 PM UK time; Facepunch can move it).
+- **Setup codes:** put filters, crosshairs, a game setup, the overlay and the theme into one `FJORD1:…` code or a `.fjord` file. Pasting one shows what's in it and asks first. A code is only settings: it can't run anything and never contains your folders.
+- **Themes (Settings → Look):** ten colors or your own, five backgrounds or your own picture, glow, corners, size, font, side bar, start page and which pages you see.
+- **Light on your PC:** pages load when you open them and are dropped when the window closes to the tray. There it does nothing until a game opens or you press a key. **Settings → General** shows what the app is using.
 - **Filters:** Brightness, Contrast, Shadows, Highlights, Saturation, Temperature, Tint, Hue rotation and Night vision. Click any number to type a value, double-click a slider to reset it, or use **Reset all**.
 - **Presets:** Grass, Winter, Desert and Night Vision, each with its own picture in the preview. If you edit a preset, your changes go into **Custom** and the preset itself stays the same.
 - **My profiles:** **Save as profile** stores the current values. Use a profile's ⋯ menu to rename, duplicate, bind a key, export or delete it.
@@ -27,15 +40,15 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   - `F9`: next profile
 
   Each profile can also have its own key. Pressing that key a second time turns filters off, so it's easy to compare with and without filters.
-- **Auto night mode (Auto tab):** Switches to your night profile when the game gets dark and back when it's light again, with a slow fade. It has to stay dark for a few seconds, so doorways and torches don't set it off. Drag the marker on the brightness bar to switch earlier or later. Pick a profile yourself with a hotkey and it leaves you alone until morning.
-- **Filters only in game (Auto tab):** Your desktop keeps its normal colors and filters come on when a game from your list is in front. Rust is on the list already.
-- **Crosshair (Crosshair tab):** A crosshair in the middle of your screen. It's a small click-through window on top, so it works in borderless, windowed and most fullscreen games; if a game hides it, set that game to borderless.
+- **Auto night mode (Day & night page):** Switches to your night profile when the game gets dark and back when it's light again, with a slow fade. It has to stay dark for a few seconds, so doorways and torches don't set it off. Drag the marker on the brightness bar to switch earlier or later. Pick a profile yourself with a hotkey and it leaves you alone until morning.
+- **Filters only in game (Day & night page):** Your desktop keeps its normal colors and filters come on when a game from your list is in front. Rust is on the list already.
+- **Crosshair (Crosshair page):** A crosshair in the middle of your screen. It's a small click-through window on top, so it works in borderless, windowed and most fullscreen games; if a game hides it, set that game to borderless.
   - **Browse** 13,463 designs in 18 categories, 2,346 of them animated. Click one to use it, press the heart to keep it.
   - **Design** your own from lines, a dot, a circle, 12 shapes, an outline, a glow and 11 animations. **Live on screen** shows your edits over the game as you make them.
   - **Size, place and monitor**, and **Only while you play** to hide it on the desktop.
   - **Hotkeys:** `Ctrl+Alt+X` show/hide, `Ctrl+Alt+N` next, `Ctrl+Alt+B` previous. They're only taken once you've picked a crosshair.
   - **Coming from Fjord Sight or Crosshair Studio?** The first start copies your crosshairs, the one in use, its size and place, and your hotkeys. Share codes (`XHS1-…`) and backups from there work here too. A card on the page then offers to remove the old app.
-- **Boost (Boost tab):** One button sets Windows up for games, and **Undo everything** puts each setting back exactly as it was. No admin needed. Expect steadier frames rather than a much higher FPS number.
+- **Boost (Boost page):** One button sets Windows up for games, and **Undo everything** puts each setting back exactly as it was. No admin needed. Expect steadier frames rather than a much higher FPS number.
   - **Windows Game Mode** on, **Game Bar recording** off, **transparency effects** off.
   - **Full power while you play:** switches to the High performance plan while a game from your list is in front, and back about 20 seconds after you leave it. It doesn't replace a plan you picked yourself, stays off on battery, and isn't offered on 12 and 16-core X3D Ryzens, which need the Balanced plan.
   - **No mouse acceleration:** a separate switch, because it changes how your aim feels.

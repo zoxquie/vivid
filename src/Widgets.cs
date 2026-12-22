@@ -246,9 +246,9 @@ namespace Vivid
             float h = HoverT;
             var r = Bounds;
             float rad = r.Height / 2;
-            if (t > 0) Theme.Glow(g, r, rad, Theme.Green, 6 * S, (int)(55 * t));
+            if (t > 0) Theme.Glow(g, r, rad, Theme.SwitchB, 6 * S, (int)(55 * t));
             Theme.FillRound(g, r, rad, Theme.Mix(Theme.Surface3, Theme.Mix(Theme.Surface3, Theme.White(255), 0.06f), h));
-            if (t > 0) using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.GreenDeep, (int)(255 * t)), Theme.WithAlpha(Theme.Green, (int)(255 * t)), 0f)) Theme.FillRound(g, r, rad, b);
+            if (t > 0) using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.SwitchA, (int)(255 * t)), Theme.WithAlpha(Theme.SwitchB, (int)(255 * t)), 0f)) Theme.FillRound(g, r, rad, b);
             Theme.StrokeRound(g, r, rad, Theme.White((int)(40 * (1 - t) + 30 * t)), Math.Max(1, S));
             if (!Enabled) Theme.FillRound(g, r, rad, Theme.Black(120));
             float d = r.Height - 6 * S;
@@ -265,6 +265,8 @@ namespace Vivid
     public class Slider : Widget
     {
         public double Min, Max, Default, Step = 0.01;
+        /// <summary>Where the filled part starts. The default value when not set.</summary>
+        public double? FillFrom;
         public Func<double> Get;
         public Action<double> Set;
         public Action Commit;
@@ -318,7 +320,7 @@ namespace Vivid
             switch (Look)
             {
                 case SliderLook.Green: return new[] { Theme.GreenDeep, Theme.Green };
-                case SliderLook.Accent: return new[] { Theme.Cyan, Theme.Blue };
+                case SliderLook.Accent: return new[] { Theme.Cyan, Theme.SliderEnd };
                 default: return new[] { Theme.Hex("#8E93AD"), Color.White };
             }
         }
@@ -336,7 +338,7 @@ namespace Vivid
             var t = Track;
             double v = Get();
             bool en = Enabled;
-            float xv = XOf(v), x0 = XOf(Math.Max(Min, Math.Min(Max, Default)));
+            float xv = XOf(v), x0 = XOf(Math.Max(Min, Math.Min(Max, FillFrom ?? Default)));
             float h = HoverT;
             float drag = Anim.To(this, "drag", dragging ? 1 : 0, 20f);
             float rad = t.Height / 2;

@@ -76,7 +76,7 @@ namespace Vivid
                 var v = Ctl.Settings.FiltersOn ? Ctl.ValuesOf(Ctl.OnScreen) : new FilterValues();
                 RenderCache.Blit(g, Scene.FilteredAt(pic, v, (int)r.Width, (int)r.Height, rad, 0.5f), (int)r.X, (int)r.Y);
             }
-            else Theme.FillRound(g, r, rad, Theme.Hex("#0A141D"));
+            else Theme.FillRound(g, r, rad, Theme.Mix(Theme.Bg, Theme.Surface2, 0.35f));
             Theme.StrokeRound(g, r, rad, Theme.White((int)(26 + 30 * HoverT)), Math.Max(1, S));
 
             var c = Get();

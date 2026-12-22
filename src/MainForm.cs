@@ -8,16 +8,17 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Filters, Crosshair, Auto, Boost, Settings }
+    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Stats, Sound, Rust, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed class MainForm : Form
     {
         public AppController Ctl { get; }
-        public PageId Current { get; private set; } = PageId.Filters;
+        public PageId Current { get; private set; } = PageId.Home;
 
         public const float TopBarH = 64;
         readonly TopBar topBar;
+        readonly SideBar side = new SideBar();
         readonly Dictionary<PageId, Page> pages = new Dictionary<PageId, Page>();
         Dialog dialog;
 
@@ -71,8 +72,9 @@ namespace Vivid
 
             var wa = Screen.PrimaryScreen.WorkingArea;
             float S = Theme.Scale;
-            MinimumSize = new Size((int)Math.Min(1060 * S, wa.Width), (int)Math.Min(600 * S, wa.Height));
-            Size = new Size((int)Math.Min(1280 * S, wa.Width * 0.92), (int)Math.Min(830 * S, wa.Height * 0.92));
+            FitMinimum();
+            Size = new Size((int)Math.Min(1340 * S, wa.Width * 0.92), (int)Math.Min(850 * S, wa.Height * 0.92));
+            if (Enum.TryParse(ctl.Settings.Look.StartPage, out PageId first)) Current = first;
 
             edit = new TextBox { Visible = false, BorderStyle = BorderStyle.None, BackColor = Theme.Surface3, ForeColor = Theme.Text };
             BackColor = Theme.Bg;
@@ -82,27 +84,22 @@ namespace Vivid
             Controls.Add(edit);
 
             topBar = new TopBar();
-            pages[PageId.Filters] = new FiltersPage();
-            pages[PageId.Crosshair] = new CrosshairPage();
-            pages[PageId.Auto] = new AutoPage();
-            pages[PageId.Boost] = new BoostPage();
-            pages[PageId.Settings] = new SettingsPage();
-            foreach (var p in pages.Values) p.Build();
             topBar.Build();
+            side.Build();
 
             uiTimer = new Timer { Interval = 15 };
             uiTimer.Tick += UiTick;
             uiTimer.Start();
             StartFrameClock();
 
-            Ctl.Changed += () => { if (!IsDisposed) { topBar.Sync(); if (Current == PageId.Boost) ((BoostPage)pages[PageId.Boost]).ReadSettings(); Invalidate(); } };
+            Ctl.Changed += () => { if (!IsDisposed) { topBar.Sync(); if (pages.TryGetValue(Current, out var p)) p.Refreshed(); Invalidate(); } };
             Updater.Changed += () =>
             {
-                if (IsDisposed) return;
+                if (IsDisposed || pages.Count == 0) return;
                 DoLayout(); Invalidate();
                 if (Updater.Status == Updater.State.Ready) ShowToast(AppInfo.Name + " " + Updater.ReadyVersion + " is ready. Restart to use it.");
             };
-            Ctl.StructureChanged += () => { if (!IsDisposed) { pages[PageId.Filters].Build(); DoLayout(); Invalidate(); } };
+            Ctl.StructureChanged += () => { if (!IsDisposed) { foreach (var p in pages.Values) p.Build(); if (pages.Count > 0) DoLayout(); Invalidate(); } };
             Ctl.Toast += ShowToast;
             Ctl.ShowWindowRequested = () => { if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus) HideToTray(); else ShowFromTray(); };
 
@@ -112,7 +109,7 @@ namespace Vivid
 
             try { showMsg = Native.IsWindows ? Native.RegisterWindowMessage("Vivid.ShowWindow") : 0; } catch { }
             try { quitMsg = Native.IsWindows ? Native.RegisterWindowMessage("Vivid.Quit") : 0; } catch { }
-            DoLayout();
+            if (!startHidden) DoLayout(); // started in the tray: no page is loaded until you open the window
         }
 
         protected override void OnShown(EventArgs e)
@@ -176,6 +173,8 @@ namespace Vivid
         public void ShowFromTray()
         {
             allowShow = true;
+            Ctl.Quietly(false);
+            DoLayout();
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
@@ -186,15 +185,109 @@ namespace Vivid
         {
             Hide();
             // nobody is looking: give the memory back while you play
-            RenderCache.Clear();
-            bgCache?.Dispose(); bgCache = null;
-            GC.Collect();
+            Unload();
             if (!Ctl.Settings.TrayHintShown && Native.IsWindows)
             {
                 Ctl.Settings.TrayHintShown = true;
                 Ctl.SaveSoon();
                 tray.ShowBalloonTip(3000, AppInfo.Name + " is still running", "Filters and hotkeys stay active. Open " + AppInfo.Name + " from the tray icon.", ToolTipIcon.Info);
             }
+        }
+
+        /// <summary>Lets go of every page, picture and list. They come back when you open the window.</summary>
+        void Unload()
+        {
+            CloseDialog();
+            Ui.Hover = Ui.Pressed = null;
+            foreach (var p in pages.Values) p.Release();
+            pages.Clear();
+            Anim.Clear();
+            RenderCache.Clear();
+            Scene.Unload(); CardArt.Unload(); SightCatalog.Unload();
+            bgCache?.Dispose(); bgCache = null;
+            picture?.Dispose(); picture = null; pictureOf = null;
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            Ctl.Quietly(true);
+        }
+
+        void FitMinimum()
+        {
+            var wa = Screen.PrimaryScreen.WorkingArea; float S = Theme.Scale;
+            MinimumSize = new Size((int)Math.Min(1100 * S, wa.Width), (int)Math.Min(620 * S, wa.Height));
+        }
+
+        /// <summary>Only what's behind the pages changed.</summary>
+        public void BackgroundChanged() { bgCache?.Dispose(); bgCache = null; Invalidate(); }
+
+        // ---------------- setup codes ----------------
+
+        public void CopyPack(Pack p)
+        {
+            try { Clipboard.SetText(p.Code()); ShowToast("Code copied. Paste it anywhere"); }
+            catch { ShowToast("Could not use the clipboard"); }
+        }
+
+        public void SavePack(Pack p)
+        {
+            using (var dlg = new SaveFileDialog { Filter = AppInfo.Name + " setup (*.fjord)|*.fjord", FileName = MakeFileName(p.Name) + ".fjord", Title = "Save setup" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try { File.WriteAllText(dlg.FileName, p.Json()); ShowToast("Setup saved"); }
+                catch { ShowToast("Could not write that file"); }
+            }
+        }
+
+        public void PastePack()
+        {
+            string t = "";
+            try { t = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { }
+            if (!UsePack(t) && !UseOldCode(t)) ShowToast("There's no setup code on the clipboard");
+        }
+
+        /// <summary>Filter codes and crosshair codes from before setups existed.</summary>
+        bool UseOldCode(string t)
+        {
+            int n = 0;
+            try { if (t.TrimStart().StartsWith("VIVID1:", StringComparison.OrdinalIgnoreCase)) n = Ctl.Import(Storage.FromShareCodeOrJson(t)); } catch { }
+            if (n > 0) { ShowToast("Filter added"); return true; }
+            n = Ctl.Cross.Import(t);
+            if (n > 0) ShowToast(n == 1 ? "Crosshair added" : n + " crosshairs added");
+            return n > 0;
+        }
+
+        /// <summary>Says what's in a code and asks before using it. False when it isn't one.</summary>
+        bool UsePack(string t)
+        {
+            var p = Pack.Read(t);
+            if (p == null) return false;
+            var changes = new List<string>();
+            if (p.Game != null) changes.Add("your " + GameWatch.Pretty(p.Game.Program) + " setup");
+            if (p.Stats != null) changes.Add("your stats overlay");
+            if (p.Look != null) changes.Add("the app theme");
+            Confirm("Use this setup?", "It has " + p.Contents() + "." + (changes.Count > 0 ? " This replaces " + string.Join(" and ", changes) + "." : " Yours stay as they are."), "Use it", () =>
+            {
+                p.Use(Ctl);
+                if (p.Look != null) LookChanged(); else RebuildAll();
+                ShowToast("Setup added");
+            });
+            return true;
+        }
+
+        /// <summary>Colors, corners, font or size changed: draw everything again in the new look.</summary>
+        public void LookChanged()
+        {
+            float was = Theme.Scale;
+            Theme.Apply(Ctl.Settings.Look);
+            RenderCache.Clear();
+            bgCache?.Dispose(); bgCache = null;
+            edit.BackColor = Theme.Surface3; edit.ForeColor = Theme.Text; BackColor = Theme.Bg;
+            if (Ctl.Osd != null) Ctl.Osd.Low = Ctl.Settings.Look.MessagesLow;
+            if (Theme.Scale != was) FitMinimum();
+            tray.ContextMenuStrip?.Dispose();
+            tray.ContextMenuStrip = BuildTrayMenu();
+            RebuildAll();
+            Ctl.LookChanged();
         }
 
         public void ExitApp()
@@ -275,8 +368,11 @@ namespace Vivid
         {
             EndTextEdit(true);
             CancelKeyCapture();
+            foreach (var o in pages) if (o.Key != id) o.Value.Left();
             var before = Current;
-            Current = Current == id && id == PageId.Settings ? PageId.Filters : id;
+            if (id == Current && id == PageId.Settings) id = cameFrom;
+            if (Current != id) cameFrom = Current;
+            Current = id;
             if (Current == PageId.Settings) Ctl.Engine.ProbeNv(); // fills in the vibrance status line
             if (Current != before && Anim.Enabled) pageFadeAt = DateTime.UtcNow;
             DoLayout();
@@ -284,13 +380,41 @@ namespace Vivid
             KickFrames();
         }
 
-        public Page CurrentPage => pages[Current];
-        public Page PageOf(PageId id) => pages[id];
+        PageId cameFrom = PageId.Home;
+
+        public Page CurrentPage => PageOf(Current);
+
+        /// <summary>Pages are made the first time you open them.</summary>
+        public Page PageOf(PageId id)
+        {
+            if (pages.TryGetValue(id, out var p)) return p;
+            p = pages[id] = Make(id);
+            p.Build();
+            return p;
+        }
+
+        static Page Make(PageId id)
+        {
+            switch (id)
+            {
+                case PageId.Filters: return new FiltersPage();
+                case PageId.Crosshair: return new CrosshairPage();
+                case PageId.Games: return new GamesPage();
+                case PageId.Auto: return new AutoPage();
+                case PageId.Boost: return new BoostPage();
+                case PageId.Stats: return new StatsPage();
+                case PageId.Sound: return new SoundPage();
+                case PageId.Rust: return new RustPage();
+                case PageId.Settings: return new SettingsPage();
+                default: return new HomePage();
+            }
+        }
 
         public void RebuildAll()
         {
-            foreach (var p in pages.Values) p.Build();
+            foreach (var p in pages.Values.ToList()) p.Build();
             topBar.Build();
+            side.Build();
             DoLayout();
             Invalidate();
         }
@@ -308,9 +432,11 @@ namespace Vivid
             float S = Theme.Scale;
             var cs = ClientSize;
             topBar.Layout(new RectangleF(0, 0, cs.Width, TopBarH * S));
-            var area = new RectangleF(24 * S, TopBarH * S + 22 * S, cs.Width - 48 * S, cs.Height - TopBarH * S - 44 * S);
+            float sw = SideBar.Width(cs.Width);
+            side.Layout(new RectangleF(0, TopBarH * S, sw, cs.Height - TopBarH * S));
+            var area = new RectangleF(sw + 24 * S, TopBarH * S + 22 * S, cs.Width - sw - 48 * S, cs.Height - TopBarH * S - 44 * S);
+            var cur = CurrentPage;
             foreach (var p in pages.Values) p.Visible = false;
-            var cur = pages[Current];
             cur.Visible = true;
             cur.Layout(area);
             dialog?.Layout(new RectangleF(0, 0, cs.Width, cs.Height));
@@ -320,7 +446,7 @@ namespace Vivid
         public Widget HitTest(PointF p)
         {
             if (dialog != null) return dialog.HitTest(p);
-            return topBar.HitTest(p) ?? pages[Current].HitTest(p);
+            return topBar.HitTest(p) ?? side.HitTest(p) ?? CurrentPage.HitTest(p);
         }
 
         // ---------------- painting ----------------
@@ -434,6 +560,17 @@ namespace Vivid
             if (hiResTimer) { try { Native.timeEndPeriod(1); } catch { } hiResTimer = false; }
         }
 
+        Bitmap picture; string pictureOf;
+        Bitmap Picture()
+        {
+            string f = Ctl.Settings.Look.Picture;
+            if (f.Length == 0) return null;
+            if (pictureOf == f && picture != null) return picture;
+            picture?.Dispose(); picture = null; pictureOf = f;
+            try { using (var img = Image.FromFile(f)) picture = new Bitmap(img); } catch { }
+            return picture;
+        }
+
         /// <summary>Deep background with soft coloured light and a faint dot grid. Cached per window size.</summary>
         void PaintBackground(Graphics g, Size size)
         {
@@ -446,17 +583,30 @@ namespace Vivid
                     Theme.Prepare(bg);
                     bg.Clear(Theme.Bg);
                     float w = size.Width, h = size.Height, S = Theme.Scale;
-                    Theme.RadialGlow(bg, new PointF(w * 0.82f, h * 0.02f), w * 0.55f, h * 0.70f, Theme.Cyan, 85);
-                    Theme.RadialGlow(bg, new PointF(w * 0.06f, h * 0.28f), w * 0.40f, h * 0.55f, Theme.Accent, 26);
-                    Theme.RadialGlow(bg, new PointF(w * 0.95f, h * 1.05f), w * 0.40f, h * 0.45f, Theme.AccentEnd, 30);
+                    var look = Ctl.Settings.Look;
+                    if (Picture() is Bitmap pic)
+                    {
+                        // fill the window with it, then darken it so text stays readable
+                        float k = Math.Max(w / pic.Width, h / pic.Height), pw = pic.Width * k, ph = pic.Height * k;
+                        bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        bg.DrawImage(pic, (w - pw) / 2, (h - ph) / 2, pw, ph);
+                        using (var b = new SolidBrush(Theme.WithAlpha(Theme.Bg, (int)(255 * look.PictureDim / 100f)))) bg.FillRectangle(b, 0, 0, w, h);
+                        picture.Dispose(); picture = null; pictureOf = null; // the finished background is all that's needed
+                    }
+                    float glow = look.Glow / 100f;
+                    Theme.RadialGlow(bg, new PointF(w * 0.82f, h * 0.02f), w * 0.55f, h * 0.70f, Theme.Cyan, (int)(85 * glow));
+                    Theme.RadialGlow(bg, new PointF(w * 0.06f, h * 0.28f), w * 0.40f, h * 0.55f, Theme.Accent, (int)(26 * glow));
+                    Theme.RadialGlow(bg, new PointF(w * 0.95f, h * 1.05f), w * 0.40f, h * 0.45f, Theme.AccentEnd, (int)(30 * glow));
+                    if (look.Picture.Length > 0) goto done;
                     float step = 34 * S;
-                    using (var line = new Pen(Color.FromArgb(20, 38, 62, 75), Math.Max(1, S)))
+                    using (var line = new Pen(Theme.WithAlpha(Theme.Border, 20), Math.Max(1, S)))
                     {
                         for (float y = step; y < h; y += step) bg.DrawLine(line, 0, y, w, y);
                         for (float x = step; x < w; x += step) bg.DrawLine(line, x, 0, x, h);
                     }
                     // fade the grid toward the bottom so it doesn't fight the content
-                    using (var fade = Theme.Gradient(new RectangleF(0, 0, w, h), Color.FromArgb(0, 7, 15, 23), Color.FromArgb(200, 7, 15, 23), 90f)) bg.FillRectangle(fade, 0, 0, w, h);
+                    using (var fade = Theme.Gradient(new RectangleF(0, 0, w, h), Theme.WithAlpha(Theme.Bg, 0), Theme.WithAlpha(Theme.Bg, 200), 90f)) bg.FillRectangle(fade, 0, 0, w, h);
+                    done:;
                 }
             }
             g.DrawImageUnscaled(bgCache, 0, 0);
@@ -467,7 +617,8 @@ namespace Vivid
             float S = Theme.Scale;
             if (background) PaintBackground(g, size);
             topBar.Paint(g);
-            pages[Current].Paint(g);
+            side.Paint(g);
+            CurrentPage.Paint(g);
             if (PageFading)
             {
                 // the new page fades in over the background
@@ -509,7 +660,7 @@ namespace Vivid
             alpha = Anim.EaseOut(Math.Max(0, alpha));
             r.Y += (1 - alpha) * 10 * S;
             Theme.Glow(g, r, h / 2, Theme.AccentMid, 12 * S, (int)(60 * alpha));
-            Theme.FillRound(g, r, h / 2, Theme.WithAlpha(Theme.Hex("#0D1B27"), (int)(250 * alpha)));
+            Theme.FillRound(g, r, h / 2, Theme.WithAlpha(Theme.Solid, (int)(250 * alpha)));
             using (var b = Theme.AccentBrush(r, (int)(220 * alpha))) Theme.StrokeRound(g, r, h / 2, b, Math.Max(1, S));
             Theme.Txt(g, toastText, f, Theme.WithAlpha(Theme.Text, (int)(255 * alpha)), r, Theme.H.Center);
         }
@@ -526,7 +677,7 @@ namespace Vivid
             if (r.Right > size.Width - 8 * S) r.X = size.Width - 8 * S - r.Width;
             if (r.Bottom > size.Height - 8 * S) r.Y = mouse.Y - r.Height - 8 * S;
             Theme.Glow(g, r, 8 * S, Theme.Black(255), 8 * S, 60);
-            Theme.FillRound(g, r, 8 * S, Theme.Hex("#12222F"));
+            Theme.FillRound(g, r, 8 * S, Theme.Surface2);
             Theme.StrokeRound(g, r, 8 * S, Theme.White(40), Math.Max(1, S));
             Theme.Txt(g, h.Tooltip, f, Theme.Text, RectangleF.Inflate(r, -10 * S, -6 * S), Theme.H.Left, false, true);
         }
@@ -548,8 +699,8 @@ namespace Vivid
                 double ms = (DateTime.UtcNow - hoverSince).TotalMilliseconds;
                 if (ms > 550 && ms < 700) { Invalidate(); return; }
             }
-            // gentle pulse on the status pill (~30 fps, top bar only)
-            if (active && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 33)
+            // gentle pulse on the status pill (~16 fps, top bar only)
+            if (active && Anim.Enabled && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 62)
             {
                 lastPulse = DateTime.UtcNow;
                 var pr = topBar.PillRect;
@@ -825,6 +976,8 @@ namespace Vivid
 
         const string ImageFilter = "Images (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp|All files (*.*)|*.*";
 
+        public string PickPicture(string title) => PickImage(title);
+
         string PickImage(string title)
         {
             using (var dlg = new OpenFileDialog { Filter = ImageFilter, Title = title })
@@ -850,7 +1003,7 @@ namespace Vivid
 
         public void PickPreviewImage()
         {
-            string f = PickImage("Pick a screenshot for the live preview");
+            string f = PickPicture("Pick a screenshot for the live preview");
             if (f == null) return;
             try { CardArt.SetPreview(f); ShowToast("Preview now uses your screenshot"); }
             catch { ShowToast("That file isn't an image Windows can open"); }
@@ -987,13 +1140,13 @@ namespace Vivid
 
         void ImportFromFile()
         {
-            using (var dlg = new OpenFileDialog { Filter = AppInfo.Name + " profiles (*.json)|*.json|All files (*.*)|*.*", Multiselect = true, Title = "Import profiles" })
+            using (var dlg = new OpenFileDialog { Filter = AppInfo.Name + " files (*.json;*.fjord)|*.json;*.fjord|All files (*.*)|*.*", Multiselect = true, Title = "Import profiles" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 int n = 0;
                 foreach (var f in dlg.FileNames)
                 {
-                    try { n += Ctl.Import(Storage.ImportJson(File.ReadAllText(f))); }
+                    try { string t = File.ReadAllText(f); if (UsePack(t)) return; n += Ctl.Import(Storage.ImportJson(t)); }
                     catch { }
                 }
                 ShowToast(n == 0 ? "No profiles found in that file" : n == 1 ? "1 profile imported" : $"{n} profiles imported");
@@ -1005,6 +1158,7 @@ namespace Vivid
             try
             {
                 string t = Clipboard.ContainsText() ? Clipboard.GetText() : "";
+                if (UsePack(t)) return;
                 int n = Ctl.Import(Storage.FromShareCodeOrJson(t));
                 ShowToast(n == 0 ? "No share code on the clipboard" : n == 1 ? "1 profile imported" : $"{n} profiles imported");
             }
@@ -1023,6 +1177,8 @@ namespace Vivid
                 var f = new ToolStripMenuItem("Filters on", null, (a, b) => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn)) { Checked = Ctl.Settings.FiltersOn };
                 m.Items.Add(f);
                 m.Items.Add(new ToolStripMenuItem("Crosshair", null, (a, b) => Ctl.Cross.SetOn(!Ctl.Settings.Crosshair.On)) { Checked = Ctl.Settings.Crosshair.On });
+                m.Items.Add(new ToolStripMenuItem("Stats overlay", null, (a, b) => Ctl.SetStats(!Ctl.Settings.Stats.On)) { Checked = Ctl.Settings.Stats.On });
+                m.Items.Add(new ToolStripMenuItem("Quiet other apps", null, (a, b) => Ctl.SetQuiet(!Ctl.QuietNow)) { Checked = Ctl.QuietNow });
                 m.Items.Add(new ToolStripMenuItem("Auto night mode", null, (a, b) => Ctl.SetAutoNight(!Ctl.Settings.AutoNight)) { Checked = Ctl.Settings.AutoNight });
                 m.Items.Add(new ToolStripMenuItem("Filters only in game", null, (a, b) => Ctl.SetOnlyInGame(!Ctl.Settings.OnlyInGame)) { Checked = Ctl.Settings.OnlyInGame });
                 var prof = new ToolStripMenuItem("Profile");

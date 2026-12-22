@@ -232,6 +232,9 @@ namespace Vivid
         /// <summary>The hundred made by hand.</summary>
         public static IEnumerable<SightPreset> Handmade => All.Take(100);
 
+        /// <summary>Lets go of the list; it reloads when something asks.</summary>
+        public static void Unload() { all = null; byId = null; categories = null; }
+
         static void Load()
         {
             if (all != null) return;

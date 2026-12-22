@@ -97,6 +97,9 @@ namespace Vivid
         int x, y;
         const int HoldMs = 1100, FadeMs = 350;
 
+        /// <summary>Near the bottom of the screen instead of the top.</summary>
+        public bool Low;
+
         public OsdToast()
         {
             timer = new Timer { Interval = 30 };
@@ -110,7 +113,7 @@ namespace Vivid
             current = RenderPill(title, detail, dot);
             var b = Screen.PrimaryScreen.Bounds;
             x = b.X + (b.Width - current.Width) / 2;
-            y = b.Y + (int)(b.Height * 0.06);
+            y = Low ? b.Bottom - (int)(b.Height * 0.12) - current.Height : b.Y + (int)(b.Height * 0.06);
             if (win == null || win.IsDisposed) { win = new LayeredWindow(); win.Show(); }
             else if (!win.Visible) win.Show();
             win.Bounds = new Rectangle(x, y, current.Width, current.Height);
@@ -154,8 +157,8 @@ namespace Vivid
                     var r = new RectangleF(0.5f, 0.5f, w - 1, h - 1);
                     using (var path = Theme.Round(r, h / 2))
                     {
-                        using (var bg = new SolidBrush(Color.FromArgb(240, 13, 27, 39))) g.FillPath(bg, path);
-                        using (var pen = new Pen(Color.FromArgb(255, 101, 228, 196), 1)) g.DrawPath(pen, path);
+                        using (var bg = new SolidBrush(Theme.WithAlpha(Theme.Solid, 240))) g.FillPath(bg, path);
+                        using (var pen = new Pen(Theme.Accent, 1)) g.DrawPath(pen, path);
                     }
                     float cx = pad;
                     using (var db = new SolidBrush(dot)) g.FillEllipse(db, cx, (h - dotD) / 2, dotD, dotD);

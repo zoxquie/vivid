@@ -96,7 +96,7 @@ namespace Vivid
             Theme.Txt(g, value, Theme.F(16, semibold: true), Theme.Text, new RectangleF(r.X + p, r.Y + 26 * S, r.Width - 2 * p, 24 * S));
             var bar = new RectangleF(r.X + p, r.Bottom - 15 * S, r.Width - 2 * p, 4 * S);
             Theme.FillRound(g, bar, 2 * S, Theme.White(20));
-            float t = Anim.To(this, id, (float)Math.Max(0, Math.Min(1, fill)), 5f);
+            float t = (float)Math.Max(0, Math.Min(1, fill));
             if (t > 0.01f) Theme.FillRound(g, new RectangleF(bar.X, bar.Y, Math.Max(4 * S, bar.Width * t), bar.Height), 2 * S, c);
         }
     }
@@ -173,6 +173,9 @@ namespace Vivid
             if (++ticks % 3 == 0) { ReadApps(); ReadSettings(); }
             Ui.Invalidate();
         }
+
+        public override void Refreshed() => ReadSettings();
+        public override void Release() { timer.Dispose(); }
 
         /// <summary>Called when the page opens and when the window comes back.</summary>
         public void Refresh()
@@ -259,7 +262,7 @@ namespace Vivid
         }
 
         /// <summary>Runs work off the UI thread, then the returned action on it.</summary>
-        static void Work(Func<Action> work)
+        internal static void Work(Func<Action> work)
         {
             if (!Native.IsWindows) { work()(); return; }
             ThreadPool.QueueUserWorkItem(_ =>

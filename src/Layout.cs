@@ -25,6 +25,13 @@ namespace Vivid
         }
 
         protected const float HeaderH = 74;
+
+        /// <summary>Something changed in the app while this page is open.</summary>
+        public virtual void Refreshed() { }
+        /// <summary>Another page was opened.</summary>
+        public virtual void Left() { }
+        /// <summary>The page is being thrown away: stop timers, let go of events.</summary>
+        public virtual void Release() { Left(); }
     }
 
     // ------------------------------------------------------------------ rows & sections
@@ -71,7 +78,7 @@ namespace Vivid
             Func<double, string> format, SliderLook look = SliderLook.Neutral, Color? tint = null, Func<bool> enabled = null, Func<string> noteFn = null)
         {
             name = Add(new Label { Text = label, Font = Theme.F(14), ColorFn = () => enabled == null || enabled() ? Theme.Text : Theme.TextDim });
-            Slider = Add(new Slider { Min = min, Max = max, Default = def, Step = step, Get = get, Set = set, Look = look, EnabledWhen = enabled, Format = format });
+            Slider = Add(new Slider { Min = min, Max = max, Default = def, Step = step, Get = get, Set = set, Look = look, EnabledWhen = enabled, Format = format, FillFrom = look == SliderLook.Accent ? min : (double?)null });
             reset = Add(new ResetButton { Changed = () => Math.Abs(get() - def) > step / 2, OnClick = () => set(def), Tint = tint ?? Theme.Text, EnabledWhen = enabled });
             value = Add(new ValueBox
             {
@@ -316,26 +323,14 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button tabFilters, tabCross, tabAuto, tabBoost, settings, power, wMin, wMax, wClose, update;
-        Panel tabsBg, pill;
+        Button power, wMin, wMax, wClose, update;
+        Panel pill;
         static AppController Ctl => Ui.Form.Ctl;
 
         public void Build()
         {
             Children.Clear();
-            tabsBg = Add(new Panel
-            {
-                Painter = (g, r) => { Theme.Card(g, r, 14); }
-            });
-            tabFilters = Add(new Button { Text = "Filters", Icon = Icons.Sliders, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Filters, OnClick = () => Ui.Form.ShowPage(PageId.Filters) });
-            tabCross = Add(new Button { Text = "Crosshair", Icon = Icons.Crosshair, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Crosshair, OnClick = () => Ui.Form.ShowPage(PageId.Crosshair) });
-            tabAuto = Add(new Button { Text = "Auto", Icon = Icons.Moon, Style = BtnStyle.Tab, IconSize = 16, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Auto, OnClick = () => Ui.Form.ShowPage(PageId.Auto) });
-
-            tabBoost = Add(new Button { Text = "Boost", Icon = Icons.Gauge, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Boost, OnClick = () => Ui.Form.ShowPage(PageId.Boost) });
-
             pill = Add(new Panel { Painter = PaintPill });
-            settings = Add(new Button { Icon = Icons.Gear, Style = BtnStyle.Subtle, IconSize = 19, Hint = "Settings", SelectedWhen = () => Ui.Form.Current == PageId.Settings, OnClick = () => Ui.Form.ShowPage(PageId.Settings) });
-            settings.IconColorFn = () => Ui.Form.Current == PageId.Settings ? Theme.AccentHover : Theme.TextMuted;
             power = Add(new PowerButton { Icon = Icons.Power, Style = BtnStyle.Subtle, IconSize = 19, OnClick = () => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn) });
             power.IconColorFn = () => Ctl.Settings.FiltersOn ? Theme.Green : Theme.Red;
             update = Add(new Button { Text = "Restart to update", Icon = Icons.Reset, IconSize = 15, Style = BtnStyle.Primary, Radius = 10, Hint = "A new version of " + AppInfo.Name + " is installed", OnClick = Updater.RestartNow });
@@ -381,18 +376,7 @@ namespace Vivid
         {
             Bounds = r;
             float cy = r.Y + r.Height / 2;
-            float x = 24 * S;
-            float tabsX = 64 * S + Theme.Measure(AppInfo.Name, Theme.F(20, semibold: true)).Width + 26 * S;
-            float tx = tabsX + 4 * S;
-            foreach (var (b, name) in new[] { (tabFilters, "Filters"), (tabCross, "Crosshair"), (tabAuto, "Auto"), (tabBoost, "Boost") })
-            {
-                float tw = Theme.Measure(name, Theme.F(13.5f, true)).Width + 52 * S;
-                b.Bounds = new RectangleF(tx, cy - 18 * S, tw, 36 * S);
-                b.Radius = 10;
-                tx += tw + 2 * S;
-            }
-            tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tx + 2 * S - tabsX, 44 * S);
-
+            float left = 64 * S + Theme.Measure(AppInfo.Name, Theme.F(20, semibold: true)).Width + 26 * S;
             float right = r.Right - 14 * S;
             float bw = 44 * S, bh = 34 * S;
             wClose.Bounds = new RectangleF(right - bw, cy - bh / 2, bw, bh);
@@ -401,8 +385,7 @@ namespace Vivid
             float sep = wMin.Bounds.X - 14 * S;
             float sq = 40 * S;
             power.Bounds = new RectangleF(sep - 14 * S - sq, cy - sq / 2, sq, sq);
-            settings.Bounds = new RectangleF(power.Bounds.X - 10 * S - sq, cy - sq / 2, sq, sq);
-            float edge = settings.Bounds.X;
+            float edge = power.Bounds.X;
             update.Visible = Updater.Status == Updater.State.Ready;
             if (update.Visible)
             {
@@ -410,16 +393,16 @@ namespace Vivid
                 update.Bounds = new RectangleF(edge - 10 * S - uw, cy - 18 * S, uw, 36 * S);
                 edge = update.Bounds.X;
             }
-            float pw = Math.Min(300 * S, Math.Max(150 * S, edge - 12 * S - (tabsBg.Bounds.Right + 20 * S)));
+            float pw = Math.Min(300 * S, Math.Max(150 * S, edge - 12 * S - (left + 20 * S)));
             pill.Bounds = new RectangleF(edge - 12 * S - pw, cy - sq / 2, pw, sq);
-            pill.Visible = pill.Bounds.X > tabsBg.Bounds.Right + 10 * S;
+            pill.Visible = pill.Bounds.X > left + 10 * S;
         }
 
         public RectangleF PillRect => pill != null && pill.Visible ? pill.Bounds : RectangleF.Empty;
 
         void PaintPill(Graphics g, RectangleF r)
         {
-            bool on = Ctl.Settings.FiltersOn;
+            bool on = Ctl.FilterShowing || Ctl.Waiting;
             var health = Ctl.Engine.Health;
             bool waiting = Ctl.Waiting;
             Color c = !on ? Theme.TextMuted : waiting ? Theme.Blue : health == EngineHealth.Error ? Theme.Red : health == EngineHealth.Warning ? Theme.Amber : Theme.Green;
@@ -499,7 +482,7 @@ namespace Vivid
             using (var b = new SolidBrush(Color.FromArgb(185, 3, 4, 7))) g.FillRectangle(b, Bounds);
             Theme.RadialGlow(g, new PointF(Card.X + Card.Width / 2, Card.Y + Card.Height / 2), Card.Width * 0.9f, Card.Height * 1.1f, Theme.AccentMid, 55);
             Theme.Glow(g, Card, 20 * S, Theme.Black(255), 18 * S, 90);
-            Theme.Card(g, Card, 20, Theme.Hex("#0D1B27"), Theme.WithAlpha(Theme.Accent, 150));
+            Theme.Card(g, Card, 20, Theme.Solid, Theme.WithAlpha(Theme.Accent, 150));
         }
     }
 
@@ -602,6 +585,7 @@ namespace Vivid
 
         public KeepDialog(string title, string message, int seconds, Action<bool> done)
         { this.title = title; this.message = message; left = seconds; this.done = done; Hh = 196; }
+        public string OkText = "Keep";
 
         public override void Build()
         {
@@ -609,7 +593,7 @@ namespace Vivid
             lt = Add(new Label { Text = title, Font = Theme.F(18, semibold: true) });
             lm = Add(new Label { TextFn = () => message + " Going back in " + left + (left == 1 ? " second." : " seconds."), Font = Theme.F(13.5f), Color = Theme.TextMuted, Wrap = true, VCenter = false });
             bCancel = Add(new Button { Text = "Go back", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.CloseDialog() });
-            bOk = Add(new Button { Text = "Keep", Style = BtnStyle.Primary, OnClick = Accept });
+            bOk = Add(new Button { Text = OkText, Style = BtnStyle.Primary, OnClick = Accept });
         }
 
         public override void Opened()
