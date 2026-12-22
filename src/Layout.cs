@@ -316,7 +316,7 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button tabFilters, tabAuto, settings, power, wMin, wMax, wClose, update;
+        Button tabFilters, tabAuto, tabBoost, settings, power, wMin, wMax, wClose, update;
         Panel tabsBg, pill;
         static AppController Ctl => Ui.Form.Ctl;
 
@@ -329,6 +329,8 @@ namespace Vivid
             });
             tabFilters = Add(new Button { Text = "Filters", Icon = Icons.Sliders, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Filters, OnClick = () => Ui.Form.ShowPage(PageId.Filters) });
             tabAuto = Add(new Button { Text = "Auto", Icon = Icons.Moon, Style = BtnStyle.Tab, IconSize = 16, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Auto, OnClick = () => Ui.Form.ShowPage(PageId.Auto) });
+
+            tabBoost = Add(new Button { Text = "Boost", Icon = Icons.Gauge, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Boost, OnClick = () => Ui.Form.ShowPage(PageId.Boost) });
 
             pill = Add(new Panel { Painter = PaintPill });
             settings = Add(new Button { Icon = Icons.Gear, Style = BtnStyle.Subtle, IconSize = 19, Hint = "Settings", SelectedWhen = () => Ui.Form.Current == PageId.Settings, OnClick = () => Ui.Form.ShowPage(PageId.Settings) });
@@ -382,10 +384,12 @@ namespace Vivid
             float tabsX = 64 * S + Theme.Measure(AppInfo.Name, Theme.F(20, semibold: true)).Width + 26 * S;
             float tw1 = Theme.Measure("Filters", Theme.F(13.5f, true)).Width + 62 * S;
             float tw2 = Theme.Measure("Auto", Theme.F(13.5f, true)).Width + 62 * S;
-            tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tw1 + tw2 + 10 * S, 44 * S);
+            float tw3 = Theme.Measure("Boost", Theme.F(13.5f, true)).Width + 62 * S;
+            tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tw1 + tw2 + tw3 + 12 * S, 44 * S);
             tabFilters.Bounds = new RectangleF(tabsX + 4 * S, cy - 18 * S, tw1, 36 * S);
             tabAuto.Bounds = new RectangleF(tabFilters.Bounds.Right + 2 * S, cy - 18 * S, tw2, 36 * S);
-            tabFilters.Radius = tabAuto.Radius = 10;
+            tabBoost.Bounds = new RectangleF(tabAuto.Bounds.Right + 2 * S, cy - 18 * S, tw3, 36 * S);
+            tabFilters.Radius = tabAuto.Radius = tabBoost.Radius = 10;
 
             float right = r.Right - 14 * S;
             float bw = 44 * S, bh = 34 * S;
@@ -470,6 +474,8 @@ namespace Vivid
         public abstract void Build();
         public virtual void Opened() { }
         public virtual void Accept() { }
+        /// <summary>The dialog is gone, whichever way it was closed.</summary>
+        public virtual void Closed() { }
 
         public virtual void Layout(RectangleF full)
         {
@@ -579,6 +585,58 @@ namespace Vivid
         }
 
         public override void Accept() { Ui.Form.CloseDialog(); ok(); }
+    }
+
+    /// <summary>"Keep these changes?" with a countdown. Anything but Keep, including no answer, goes back.</summary>
+    public sealed class KeepDialog : Dialog
+    {
+        readonly string title, message;
+        readonly Action<bool> done;
+        readonly Timer timer = new Timer { Interval = 1000 };
+        int left;
+        bool answered;
+        Label lt, lm;
+        Button bOk, bCancel;
+
+        public KeepDialog(string title, string message, int seconds, Action<bool> done)
+        { this.title = title; this.message = message; left = seconds; this.done = done; Hh = 196; }
+
+        public override void Build()
+        {
+            Children.Clear();
+            lt = Add(new Label { Text = title, Font = Theme.F(18, semibold: true) });
+            lm = Add(new Label { TextFn = () => message + " Going back in " + left + (left == 1 ? " second." : " seconds."), Font = Theme.F(13.5f), Color = Theme.TextMuted, Wrap = true, VCenter = false });
+            bCancel = Add(new Button { Text = "Go back", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.CloseDialog() });
+            bOk = Add(new Button { Text = "Keep", Style = BtnStyle.Primary, OnClick = Accept });
+        }
+
+        public override void Opened()
+        {
+            timer.Tick += (s, e) => { if (--left <= 0) Ui.Form.CloseDialog(); else Ui.Invalidate(); };
+            timer.Start();
+        }
+
+        public override void Layout(RectangleF full)
+        {
+            base.Layout(full);
+            float p = 26 * S;
+            lt.Bounds = new RectangleF(Card.X + p, Card.Y + 22 * S, Card.Width - 2 * p, 30 * S);
+            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 58 * S, Card.Width - 2 * p, 60 * S);
+            float bw = 110 * S, bh = 40 * S;
+            bOk.Bounds = new RectangleF(Card.Right - p - bw, Card.Bottom - p - bh + 4 * S, bw, bh);
+            bCancel.Bounds = new RectangleF(bOk.Bounds.X - 10 * S - bw, bOk.Bounds.Y, bw, bh);
+        }
+
+        public override void Accept() { Answer(true); Ui.Form.CloseDialog(); }
+        public override void Closed() => Answer(false);
+
+        void Answer(bool keep)
+        {
+            if (answered) return;
+            answered = true;
+            timer.Dispose();
+            done(keep);
+        }
     }
 
     public sealed class KeyDialog : Dialog

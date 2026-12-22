@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Filters, Auto, Settings }
+    public enum PageId { Filters, Auto, Boost, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed class MainForm : Form
@@ -83,6 +83,7 @@ namespace Vivid
             topBar = new TopBar();
             pages[PageId.Filters] = new FiltersPage();
             pages[PageId.Auto] = new AutoPage();
+            pages[PageId.Boost] = new BoostPage();
             pages[PageId.Settings] = new SettingsPage();
             foreach (var p in pages.Values) p.Build();
             topBar.Build();
@@ -92,7 +93,7 @@ namespace Vivid
             uiTimer.Start();
             StartFrameClock();
 
-            Ctl.Changed += () => { if (!IsDisposed) { topBar.Sync(); Invalidate(); } };
+            Ctl.Changed += () => { if (!IsDisposed) { topBar.Sync(); if (Current == PageId.Boost) ((BoostPage)pages[PageId.Boost]).ReadSettings(); Invalidate(); } };
             Updater.Changed += () =>
             {
                 if (IsDisposed) return;
@@ -282,6 +283,7 @@ namespace Vivid
         }
 
         public Page CurrentPage => pages[Current];
+        public Page PageOf(PageId id) => pages[id];
 
         public void RebuildAll()
         {
@@ -741,7 +743,9 @@ namespace Vivid
         {
             EndTextEdit(true);
             CancelKeyCapture();
+            var was = dialog;
             dialog = d;
+            was?.Closed();
             d.Build();
             d.Layout(new RectangleF(0, 0, ClientSize.Width, ClientSize.Height));
             d.Opened();
@@ -755,7 +759,9 @@ namespace Vivid
             editPersistent = false;
             EndTextEdit(false);
             CancelKeyCapture();
+            var d = dialog;
             dialog = null;
+            d.Closed();
             Invalidate();
         }
 

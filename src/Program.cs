@@ -72,6 +72,13 @@ namespace Vivid
             if (args.Length > 0 && args[0] == "--bench") return Bench(args);
             if (args.Length > 1 && args[0] == "--export-art") return ExportArt(args[1]);
 
+            if (args.Length > 0 && args[0] == "--undo-boost")
+            {
+                // the uninstaller: put back the Windows settings the Boost page changed
+                try { var set = Storage.Load(); new Booster(set, new WindowsBoostSystem(), () => Storage.Save(set)).UndoAll(); } catch (Exception ex) { Log(ex, quiet: true); }
+                return 0;
+            }
+
             using (var mutex = new Mutex(true, @"Local\Vivid.ScreenFilters.SingleInstance", out bool first))
             {
                 // "--updated": the previous version is closing; wait for it instead of handing off
@@ -94,9 +101,9 @@ namespace Vivid
                 AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                 {
                     Log(e.ExceptionObject as Exception);
-                    try { ctl?.Engine.Shutdown(); } catch { }
+                    try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); } catch { }
                 };
-                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.Engine.Shutdown(); ctl?.SaveNow(); } catch { } };
+                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); ctl?.SaveNow(); } catch { } };
 
                 float scale = 1f;
                 try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f; } catch { }
@@ -280,7 +287,7 @@ namespace Vivid
 
         static int lastLogged;
 
-        internal static void Log(Exception ex)
+        internal static void Log(Exception ex, bool quiet = false)
         {
             if (ex == null) return;
             try
@@ -289,6 +296,7 @@ namespace Vivid
                 File.AppendAllText(Path.Combine(Storage.Folder, "error.log"), DateTime.Now + "  " + ex + Environment.NewLine + Environment.NewLine);
             }
             catch { }
+            if (quiet) return; // the caller tells the user itself
             // Tell the user once per session, not on every repaint.
             if (Interlocked.Exchange(ref lastLogged, 1) == 0 && Ui.Form != null && !Ui.Form.IsDisposed)
                 try { Ui.Form.ShowToast("Something went wrong. Details are in error.log in the settings folder."); } catch { }
@@ -361,6 +369,23 @@ namespace Vivid
                 for (int i = 0; i < 4; i++) ctl.Night.Feed(0.045, s.NightSensitivity, i * 2000);
                 form.RebuildAll();
             });
+            {
+                var sys = (PretendSystem)ctl.Boost.Sys;
+                var page = (BoostPage)form.PageOf(PageId.Boost);
+                sys.Screens.Add(new DisplayRate { Device = "1", Primary = true, Width = 2560, Height = 1440, Hz = 60, MaxHz = 165 });
+                sys.Screens.Add(new DisplayRate { Device = "2", Width = 1920, Height = 1080, Hz = 60, MaxHz = 60 });
+                foreach (var (n, mb) in new[] { ("chrome", 2380), ("Discord", 640), ("steamwebhelper", 512), ("Spotify", 388), ("notepad", 24) })
+                    sys.Apps.Add(new OpenApp { Name = n, Title = n, Bytes = mb * 1048576L, Windows = { IntPtr.Zero } });
+                page.Meter.Cpu = 0.23; page.Meter.MemoryTotal = 32UL << 30; page.Meter.MemoryUsed = 14UL << 30;
+                page.Meter.DiskTotal = 1000L << 30; page.Meter.DiskFree = 312L << 30; page.TempBytes = 1840L << 20;
+                Shot("boost", () => { form.ShowPage(PageId.Boost); page.Refresh(); });
+                Shot("boost-keep", () => form.OpenDialog(new KeepDialog("Keep 165 Hz?", "If the picture looks right, keep it.", 12, k => { })));
+                form.CloseDialog();
+                Shot("boost-on", () => { ctl.BoostAll(); page.Refresh(); });
+                var was = size;
+                Shot("boost-tall", () => { size = new Size(was.Width, (int)(1400 * scale)); form.ClientSize = size; });
+                size = was; form.ClientSize = size;
+            }
             Shot("filters-night", () => form.ShowPage(PageId.Filters));
             Shot("waiting", () => typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "chrome" }));
             s.AutoNight = s.OnlyInGame = false; s.Games.Remove("cs2"); form.RebuildAll();
@@ -386,6 +411,7 @@ namespace Vivid
                 form.ShowPage(PageId.Filters);
             });
             Shot("small-auto", () => form.ShowPage(PageId.Auto));
+            Shot("small-boost", () => form.ShowPage(PageId.Boost));
             Shot("small-editing", () => { form.ShowPage(PageId.Filters); ctl.Select(ctl.Find("builtin.night")); ctl.SetValue(FilterParam.NightVision, 2.2); });
             ctl.Discard();
             return 0;

@@ -118,6 +118,8 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro QuitRunningCopy
+  ; put back the Windows settings the Boost page changed
+  ExecWait '"$INSTDIR\${EXENAME}" --undo-boost'
   DeleteRegValue HKCU "${RUNKEY}" "Vivid"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"

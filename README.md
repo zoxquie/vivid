@@ -4,13 +4,13 @@
 
 By [fjord.wtf](https://fjord.wtf). Formerly called Vivid.
 
-Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, and an auto night mode for Rust.
+Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, and a Boost page that sets Windows up for games.
 
-Fjord Vision only changes colors at the display level. It never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
+Filters change colors at the display level and Boost changes ordinary Windows settings. Fjord Vision never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
 
 ## Running it
 
-1. Download `Fjord-Vision-Setup.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and run it. It installs for your account only (no admin prompt) and adds Fjord Vision to the Start menu, plus a desktop shortcut and **Start with Windows** if you leave those ticked. After that, open it from the Start menu or the desktop like any other app, or pin it to the taskbar. Uninstall it from **Settings → Apps**. Prefer no install? `Fjord-Vision.exe` in the same release runs on its own; keep it in a folder you own, like Downloads or Documents, so it can update itself. Either way it needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows).
+1. Download `Fjord-Vision-Setup.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and run it. It installs for your account only (no admin prompt) and adds Fjord Vision to the Start menu, plus a desktop shortcut and **Start with Windows** if you leave those ticked. After that, open it from the Start menu or the desktop like any other app, or pin it to the taskbar. Uninstall it from **Settings → Apps**; that also puts back anything Boost changed. Prefer no install? `Fjord-Vision.exe` in the same release runs on its own; keep it in a folder you own, like Downloads or Documents, so it can update itself. Either way it needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows).
 2. The installer and exe aren't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. Pick a preset on the left or move the sliders on the right. Changes show in the big preview in the middle first: **Before** is the picture with no filter, **After** is the preset or edits you're looking at (drag the line to compare). Press **Apply** to put them on screen and save them, or **Discard** to drop them. Turn on **Apply instantly** to skip that step. Hotkeys and the tray menu always apply straight away.
 
@@ -29,6 +29,13 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   Each profile can also have its own key. Pressing that key a second time turns filters off, so it's easy to compare with and without filters.
 - **Auto night mode (Auto tab):** Switches to your night profile when the game gets dark and back when it's light again, with a slow fade. It has to stay dark for a few seconds, so doorways and torches don't set it off. Drag the marker on the brightness bar to switch earlier or later. Pick a profile yourself with a hotkey and it leaves you alone until morning.
 - **Filters only in game (Auto tab):** Your desktop keeps its normal colors and filters come on when a game from your list is in front. Rust is on the list already.
+- **Boost (Boost tab):** One button sets Windows up for games, and **Undo everything** puts each setting back exactly as it was. No admin needed. Expect steadier frames rather than a much higher FPS number.
+  - **Windows Game Mode** on, **Game Bar recording** off, **transparency effects** off.
+  - **Full power while you play:** switches to the High performance plan while a game from your list is in front, and back about 20 seconds after you leave it. It doesn't replace a plan you picked yourself, stays off on battery, and isn't offered on 12 and 16-core X3D Ryzens, which need the Balanced plan.
+  - **No mouse acceleration:** a separate switch, because it changes how your aim feels.
+  - **Refresh rate:** spots a monitor running slower than it can. The new rate goes back by itself unless you press **Keep**.
+  - **Open programs:** the ones using the most memory, with a **Close** button that works like pressing X.
+  - **Old temporary files:** deletes files in your temp folder that nothing has touched for a week. This frees space and can't be undone.
 - **Color blind modes:** Red, green and blue, with a strength slider, on top of every profile (**Settings → Color vision**).
 - **Smooth changes:** Profiles fade into each other instead of snapping. Turn it off in **Settings → Behavior**.
 - **Automatic updates:** Fjord Vision checks this repository's releases, downloads the new version and swaps it in place, whatever you named the file. A **Restart to update** button appears when it's ready. Turn it off or check by hand in **Settings → Updates**.
@@ -84,7 +91,7 @@ sudo apt install dotnet-sdk-8.0 mono-devel
 ./build.sh
 ```
 
-This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes, fades, color vision correction, and the auto night and only-in-game rules.
+This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes, fades, color vision correction, the auto night and only-in-game rules, and Boost and its undo.
 
 Code layout:
 
@@ -95,6 +102,8 @@ Code layout:
 | `src/NvVibrance.cs` | NVIDIA Digital Vibrance through `nvapi64.dll` |
 | `src/AutoNight.cs` | Auto night mode: reading how bright the screen is and deciding day or night |
 | `src/GameWatch.cs` | Which program is in front |
+| `src/Boost.cs` | The Boost settings, their undo, and cleaning old temporary files |
+| `src/BoostWindows.cs`, `src/BoostPage.cs` | The Windows calls behind Boost, and its page |
 | `src/Overlays.cs` | The click-through overlay window and the on-screen messages |
 | `src/AppController.cs` | App state, profiles and hotkeys |
 | `src/AppInfo.cs` | Name, version, fjord.wtf link and the GitHub repo used for updates |
@@ -104,10 +113,10 @@ Code layout:
 
 Releases are built by GitHub Actions, and every copy of Fjord Vision (and of Vivid 1.3 and later) updates itself from the latest one.
 
-1. Raise `Version` in `src/AppInfo.cs` (for example `2.0.1` → `2.0.2`).
+1. Raise `Version` in `src/AppInfo.cs` (for example `2.1.0` → `2.1.1`).
 2. Commit and push to `main`.
 
-The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.0.2` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
+The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.1.1` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
 
 ## Branding
 

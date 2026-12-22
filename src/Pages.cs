@@ -769,7 +769,7 @@ namespace Vivid
                 new Button { Text = "Choose…", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.PickPreviewImage() }, 110, 38));
             maint.AddRow(new ControlRow("Settings folder", () => Storage.Folder,
                 new Button { Text = "Open", Style = BtnStyle.Secondary, Icon = Icons.Folder, IconSize = 16, OnClick = OpenFolder }, 110, 38));
-            maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ", made by fjord. Changes colors at the display level only. It never reads or modifies game files or game memory.",
+            maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ", made by fjord. Filters change colors at the display level, and Boost only changes Windows settings. It never reads or modifies game files or game memory.",
                 new Button { Text = AppInfo.SiteLabel, Style = BtnStyle.Secondary, Icon = Icons.Link, IconSize = 16, Hint = "Open " + AppInfo.Site, OnClick = Program.OpenSite }, 120, 38));
             sections.Add(scroll.Add(maint));
 

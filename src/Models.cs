@@ -291,6 +291,14 @@ namespace Vivid
         public ColorVision ColorVision { get; set; } = ColorVision.Off;
         public int ColorVisionStrength { get; set; } = 100;
 
+        // ---- Boost page
+        /// <summary>High performance power plan while a game is in front.</summary>
+        public bool BoostPower { get; set; } = false;
+        /// <summary>The plan to go back to. Empty when the app hasn't changed it.</summary>
+        public string PowerBefore { get; set; } = "";
+        /// <summary>How each Windows setting was before the Boost page changed it.</summary>
+        public Dictionary<string, string> BoostSaved { get; set; } = new Dictionary<string, string>();
+
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
         public void Sanitize()
@@ -312,6 +320,7 @@ namespace Vivid
             if (NextProfileKey == null) NextProfileKey = new Hotkey();
             if (ShowWindowKey == null) ShowWindowKey = new Hotkey();
             if (Recovery == null) Recovery = new RecoveryState();
+            if (BoostSaved == null) BoostSaved = new Dictionary<string, string>();
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
             ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));

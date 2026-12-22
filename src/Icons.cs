@@ -267,6 +267,17 @@ namespace Vivid
             using (var p = MakePen(r, c)) Poly(g, p, r, 13, 3, 5.5f, 13.5f, 11.5f, 13.5f, 10.5f, 21, 18.5f, 10, 12.5f, 10, 13, 3);
         }
 
+        public static void Gauge(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            {
+                g.DrawArc(p, Circle(r, 12, 13.5f, 8.5f), 160, 220);
+                Line(g, p, r, 12, 13.5f, 16, 9.2f);
+                Line(g, p, r, 4, 16.5f, 6, 16.5f); Line(g, p, r, 18, 16.5f, 20, 16.5f);
+                using (var b = new SolidBrush(c)) g.FillEllipse(b, Circle(r, 12, 13.5f, 1.9f));
+            }
+        }
+
         public static void Camera(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c))

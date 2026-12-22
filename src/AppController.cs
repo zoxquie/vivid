@@ -17,12 +17,13 @@ namespace Vivid
         public GameWatch Games { get; } = new GameWatch();
         public NightDetector Night { get; } = new NightDetector();
         public OsdToast Osd { get; private set; }
+        public Booster Boost { get; }
 
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
         public event Action<string> Toast;    // short in-app message
 
-        readonly Timer applyTimer, saveTimer, watchdogTimer, nightTimer;
+        readonly Timer applyTimer, saveTimer, watchdogTimer, nightTimer, powerTimer;
         readonly ScreenSampler sampler = new ScreenSampler();
         readonly Stopwatch clock = Stopwatch.StartNew();
         bool applyPending;
@@ -51,6 +52,9 @@ namespace Vivid
             watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); };
             nightTimer = new Timer { Interval = 2000 };
             nightTimer.Tick += (o, e) => ReadScreen();
+            Boost = new Booster(s, Native.IsWindows ? new WindowsBoostSystem() : (IBoostSystem)new PretendSystem(), SaveNow);
+            powerTimer = new Timer { Interval = 20000 };
+            powerTimer.Tick += (o, e) => { powerTimer.Stop(); if (!GameInFront) { Boost.RestorePower(); Changed?.Invoke(); } };
             ColorMath.SetAssist(s.ColorVision, s.ColorVisionStrength / 100.0);
         }
 
@@ -102,9 +106,39 @@ namespace Vivid
             else Changed?.Invoke(); // the meter on the Auto page
         }
 
+        /// <summary>
+        /// Full power while a game is in front. Leaving the game waits 20 seconds first, so a quick alt-tab doesn't
+        /// switch the plan back and forth.
+        /// </summary>
+        void SyncPower()
+        {
+            powerTimer.Stop();
+            if (!Settings.BoostPower) Boost.RestorePower();
+            else if (GameInFront) Boost.RaisePower();
+            else if (Boost.PowerIsUp) powerTimer.Start();
+        }
+
+        public void SetBoostPower(bool on) { Settings.BoostPower = on; SyncPower(); SaveSoon(); Changed?.Invoke(); }
+
+        public void BoostAll()
+        {
+            bool ok = Boost.BoostAll();
+            SyncPower();
+            Toast?.Invoke(ok ? "Boosted. Restart your game if it's open" : "Windows blocked some of the changes");
+            Changed?.Invoke();
+        }
+
+        public void UndoBoost()
+        {
+            powerTimer.Stop();
+            Toast?.Invoke(Boost.UndoAll() ? "Everything is back how it was" : "Some settings couldn't be put back");
+            Changed?.Invoke();
+        }
+
         void OnFrontChanged()
         {
             SyncNight();
+            SyncPower();
             if (Settings.OnlyInGame || Settings.AutoNight) ApplyNow(FadeMs);
             else Changed?.Invoke();
         }
@@ -128,7 +162,7 @@ namespace Vivid
             AutoChanged();
         }
 
-        void AutoChanged() { SyncNight(); ApplyNow(FadeMs); SaveSoon(); }
+        void AutoChanged() { SyncNight(); SyncPower(); ApplyNow(FadeMs); SaveSoon(); }
 
         public void SetColorVision(ColorVision mode, int strength)
         {
@@ -153,9 +187,11 @@ namespace Vivid
             Hotkeys = new HotkeyManager();
             Osd = new OsdToast();
             RegisterHotkeys();
+            Boost.RestorePower(); // left over if the last run ended without cleaning up
             Games.Start();
             Games.Changed += OnFrontChanged;
             SyncNight();
+            SyncPower();
             ApplyNow();
             watchdogTimer.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
@@ -618,7 +654,9 @@ namespace Vivid
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
-            applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop();
+            applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
+            Boost.RevertHz();
+            Boost.RestorePower();
             Games.Dispose();
             sampler.Dispose();
             Hotkeys?.Dispose();

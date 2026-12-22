@@ -29,6 +29,7 @@ public static class VividTests
         AutoTests();
         EditingStageTests();
         UpdateTests();
+        BoostTests();
         BrandTests();
         Console.WriteLine($"{passes} passed, {fails} failed");
         return fails == 0 ? 0 : 1;
@@ -450,6 +451,107 @@ public static class VividTests
         s.Sanitize();
         Check(s.SelectedProfileId == "custom" && s.ProfileKeys.Count == 0, "removed preset falls back to Custom");
         Check(!Presets.All.Exists(p => p.Name == "Vibrant"), "Vibrant preset removed");
+    }
+
+    static void BoostTests()
+    {
+        const string GB = @"Software\Microsoft\GameBar\AutoGameModeEnabled", DVR = @"System\GameConfigStore\GameDVR_Enabled",
+            CAP = @"Software\Microsoft\Windows\CurrentVersion\GameDVR\AppCaptureEnabled", TR = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\EnableTransparency";
+        Tweak T(string id) => Array.Find(Booster.Tweaks, t => t.Id == id);
+
+        // on a fresh PC: boost, then undo puts everything back exactly, including values that weren't there
+        var s = new AppSettings(); s.Sanitize();
+        var sys = new PretendSystem();
+        sys.Values[DVR] = 1;
+        var before = new Dictionary<string, int>(sys.Values);
+        int saves = 0;
+        var b = new Booster(s, sys, () => saves++);
+        Check(b.Total == 4 && b.Done == 1, "Game Mode counts as on by default");
+        Check(!b.CanUndo, "nothing to undo at first");
+        Check(b.BoostAll() && b.Done == b.Total, "boost sets everything recommended");
+        Check(sys.Values[DVR] == 0 && sys.Values[CAP] == 0 && sys.Values[TR] == 0, "boost writes the Windows settings");
+        Check(!sys.Values.ContainsKey(GB), "a setting that's already right isn't touched");
+        Check(sys.Mouse[2] == 1, "boost leaves mouse acceleration to you");
+        Check(saves > 0 && b.CanUndo, "old values are saved");
+        Check(b.UndoAll() && !b.CanUndo, "undo works");
+        Check(sys.Values.Count == before.Count && sys.Values[DVR] == 1, "undo restores exactly what was there");
+
+        // the saved values survive the settings file
+        b.Set(T("mouse"), true);
+        Check(sys.Mouse[0] == 0 && sys.Mouse[1] == 0 && sys.Mouse[2] == 0, "mouse acceleration off");
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var s2 = js.Deserialize<AppSettings>(js.Serialize(s)); s2.Sanitize();
+        Check(new Booster(s2, sys, null).UndoAll() && sys.Mouse[0] == 6 && sys.Mouse[1] == 10 && sys.Mouse[2] == 1, "undo works after a restart");
+        var old = js.Deserialize<AppSettings>("{\"Version\":2,\"BoostSaved\":null}"); old.Sanitize();
+        Check(old.BoostSaved != null && !old.BoostPower, "older settings files load");
+
+        // turning off something that was on before the app touched it
+        b = new Booster(s = new AppSettings(), sys = new PretendSystem(), null);
+        Check(b.Set(T("gamemode"), false) && sys.Values[GB] == 0, "Game Mode can be turned off");
+        Check(b.Set(T("gamemode"), true) && sys.Values[GB] == 1, "and on again");
+        sys.Values[TR] = 0;
+        Check(b.IsOn(T("transparency")) && b.Set(T("transparency"), false) && sys.Values[TR] == 1, "off goes to the Windows default when it was already on");
+
+        // blocked by a policy
+        b = new Booster(s = new AppSettings(), sys = new PretendSystem { ReadOnly = true }, null);
+        Check(!b.Set(T("recording"), true) && !b.IsOn(T("recording")), "a blocked change is reported");
+
+        // power plan
+        b = new Booster(s = new AppSettings(), sys = new PretendSystem(), null);
+        b.RaisePower();
+        Check(sys.PowerPlan == Booster.Balanced, "power stays put when it's off");
+        s.BoostPower = true;
+        b.RaisePower();
+        Check(sys.PowerPlan == Booster.HighPerformance && b.PowerIsUp, "full power in game");
+        var crashed = new Booster(s, sys, null);
+        crashed.RestorePower();
+        Check(sys.PowerPlan == Booster.Balanced && !b.PowerIsUp, "the next start puts the plan back after a crash");
+        b.RaisePower(); sys.PowerPlan = Booster.PowerSaver; b.RestorePower();
+        Check(sys.PowerPlan == Booster.PowerSaver, "a plan you pick yourself stays");
+        var ultimate = Guid.NewGuid(); sys.PowerPlan = ultimate; b.RaisePower();
+        Check(sys.PowerPlan == ultimate && !b.PowerIsUp, "your own plan isn't replaced");
+        sys.PowerPlan = Booster.Balanced; sys.OnBattery = true; b.RaisePower();
+        Check(sys.PowerPlan == Booster.Balanced, "not on battery");
+        Check(Booster.TwoSpeedX3D("AMD Ryzen 9 7950X3D 16-Core Processor") && Booster.TwoSpeedX3D("AMD Ryzen 9 9900X3D 12-Core Processor"), "two-speed X3D chips are found");
+        Check(!Booster.TwoSpeedX3D("AMD Ryzen 7 7800X3D 8-Core Processor") && !Booster.TwoSpeedX3D("AMD Ryzen 9 7950X 16-Core Processor") && !Booster.TwoSpeedX3D("Intel(R) Core(TM) i9-14900K"), "other chips aren't");
+        b = new Booster(new AppSettings(), sys = new PretendSystem { Processor = "AMD Ryzen 9 7950X3D 16-Core Processor" }, null);
+        Check(b.PowerBlocked != null && b.BoostAll() && b.Done == b.Total && b.Total == 3, "boost skips full power on those");
+        sys = new PretendSystem(); sys.Plans.Remove(Booster.HighPerformance);
+        Check(new Booster(new AppSettings(), sys, null).PowerBlocked != null, "no High performance plan is explained");
+
+        // refresh rate
+        b = new Booster(s = new AppSettings(), sys = new PretendSystem(), null);
+        sys.Screens.Add(new DisplayRate { Device = "A", Hz = 60, MaxHz = 144 });
+        Check(sys.Displays()[0].CanGoFaster && !new DisplayRate { Hz = 143, MaxHz = 144 }.CanGoFaster, "slower than it could be");
+        Check(b.TryFastest(sys.Displays()[0]) && sys.Screens[0].Hz == 144, "tries the fastest rate");
+        b.RevertHz();
+        Check(sys.Screens[0].Hz == 60 && !b.CanUndo, "goes back without an answer");
+        b.TryFastest(sys.Displays()[0]);
+        Check(b.KeepHz() && sys.SavedHz["A"] == 144 && b.CanUndo, "keeps it when you say so");
+        Check(b.UndoAll() && sys.Screens[0].Hz == 60, "undo covers the refresh rate");
+
+        // open programs
+        var apps = new List<OpenApp> { new OpenApp { Name = "RustClient", Bytes = 9 }, new OpenApp { Name = "explorer", Bytes = 8 }, new OpenApp { Name = "Vivid", Bytes = 7 },
+            new OpenApp { Name = "chrome", Bytes = 2 }, new OpenApp { Name = "Discord", Bytes = 3 }, new OpenApp { Name = "EasyAntiCheat", Bytes = 5 } };
+        var close = BoostPage.Closable(apps, new[] { "RustClient" }, "vivid");
+        Check(close.Count == 2 && close[0].Name == "Discord" && close[1].Name == "chrome", "never offers the game, the anti-cheat, Windows or itself");
+
+        // temp files
+        string dir = Path.Combine(Path.GetTempPath(), "vivid-temp-test-" + Guid.NewGuid().ToString("N")), outside = dir + "-outside";
+        Directory.CreateDirectory(Path.Combine(dir, "sub")); Directory.CreateDirectory(outside);
+        void Put(string p) => File.WriteAllBytes(p, new byte[1000]);
+        Put(Path.Combine(dir, "a.tmp")); Put(Path.Combine(dir, "sub", "b.tmp")); Put(Path.Combine(outside, "keep.txt"));
+        bool linked = false;
+        try { using (var p = System.Diagnostics.Process.Start("ln", "-s \"" + outside + "\" \"" + Path.Combine(dir, "link") + "\"")) { p.WaitForExit(); linked = p.ExitCode == 0; } } catch { }
+        Check(TempFiles.Run(dir, true, DateTime.UtcNow) == 0 && File.Exists(Path.Combine(dir, "a.tmp")), "new temp files are kept");
+        var later = DateTime.UtcNow.AddDays(8);
+        Check(TempFiles.Run(dir, false, later) == 2000 && File.Exists(Path.Combine(dir, "a.tmp")), "looking doesn't delete");
+        Check(TempFiles.Run(dir, true, later) == 2000 && !File.Exists(Path.Combine(dir, "a.tmp")) && !Directory.Exists(Path.Combine(dir, "sub")), "old temp files go");
+        Check(linked && File.Exists(Path.Combine(outside, "keep.txt")), "links to other folders aren't followed");
+        Check(Directory.Exists(dir), "the temp folder itself stays");
+        if (linked) File.Delete(Path.Combine(dir, "link"));
+        Directory.Delete(dir); Directory.Delete(outside, true);
+        Check(TempFiles.Size(1536L << 20) == "1.5 GB" && TempFiles.Size(5L << 20) == "5 MB" && TempFiles.Size(0) == "0 KB", "sizes read well");
     }
 
     static void BrandTests()
