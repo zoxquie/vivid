@@ -49,16 +49,17 @@ namespace Vivid
         public bool Compact
         {
             get => compact;
-            set { compact = value; value_Plain(value); H = value ? 60 : 52; }
+            set { compact = value; value_Plain(value); H = value ? CompactH : 52; }
         }
 
         /// <summary>Extra height the panel hands out when it has room to spare (compact rows only).</summary>
         public float Spare;
+        const float CompactH = 44;
 
         bool HasNote => note != null && !string.IsNullOrEmpty(note.TextFn());
 
         /// <summary>Compact rows grow a line when a note shows under the slider.</summary>
-        public void UpdateHeight() { if (compact) H = 60 + (HasNote ? 16 : 0) + Spare; }
+        public void UpdateHeight() { if (compact) H = CompactH + (HasNote ? 14 : 0) + Spare; }
 
         void value_Plain(bool on)
         {
@@ -87,14 +88,14 @@ namespace Vivid
             Bounds = r;
             if (compact)
             {
-                float lh = 26 * S, top = r.Y + (4 + Spare / 2) * S;
+                float lh = 22 * S, top = r.Y + (1 + Spare / 2) * S;
                 float vbw = 70 * S, rbw = 26 * S;
                 value.Bounds = new RectangleF(r.Right - vbw, top, vbw, lh);
                 reset.Bounds = new RectangleF(value.Bounds.X - 2 * S - rbw, top, rbw, lh);
                 name.Bounds = new RectangleF(r.X, top, reset.Bounds.X - r.X, lh);
                 // the slider's track is inset 10 px, so widen it to line the track up with the text
-                Slider.Bounds = new RectangleF(r.X - 10 * S, top + lh + 2 * S, r.Width + 20 * S, 26 * S);
-                if (note != null) { note.Visible = HasNote; note.Bounds = new RectangleF(r.X, Slider.Bounds.Bottom - 3 * S, r.Width, 16 * S); }
+                Slider.Bounds = new RectangleF(r.X - 10 * S, top + lh - 1 * S, r.Width + 20 * S, 22 * S);
+                if (note != null) { note.Visible = HasNote; note.Bounds = new RectangleF(r.X, Slider.Bounds.Bottom - 3 * S, r.Width, 14 * S); }
                 return;
             }
             float labelW = Math.Min(150 * S, r.Width * 0.28f);
@@ -205,7 +206,7 @@ namespace Vivid
         /// <summary>A small coloured caption and rows, drawn inside a shared panel instead of its own card.</summary>
         public bool Compact;
         float Pad => Compact ? 0 : 22;
-        float Head => Compact ? (Caption == null ? 0 : 30) : (Caption == null && Title == null ? 8 : HeaderH);
+        float Head => Compact ? (Caption == null ? 0 : 27) : (Caption == null && Title == null ? 8 : HeaderH);
 
         public Section(string caption, string title, Icons.Drawer icon, Color tint, Action reset = null)
         {
@@ -315,7 +316,7 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button tabFilters, tabHolo, settings, power, wMin, wMax, wClose, update;
+        Button tabFilters, tabAuto, settings, power, wMin, wMax, wClose, update;
         Panel tabsBg, pill;
         static AppController Ctl => Ui.Form.Ctl;
 
@@ -327,7 +328,7 @@ namespace Vivid
                 Painter = (g, r) => { Theme.Card(g, r, 14); }
             });
             tabFilters = Add(new Button { Text = "Filters", Icon = Icons.Sliders, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Filters, OnClick = () => Ui.Form.ShowPage(PageId.Filters) });
-            tabHolo = Add(new Button { Text = "Holo", Icon = Icons.Crosshair, Style = BtnStyle.Tab, IconSize = 17, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Holo, OnClick = () => Ui.Form.ShowPage(PageId.Holo) });
+            tabAuto = Add(new Button { Text = "Auto", Icon = Icons.Moon, Style = BtnStyle.Tab, IconSize = 16, Radius = 9, SelectedWhen = () => Ui.Form.Current == PageId.Auto, OnClick = () => Ui.Form.ShowPage(PageId.Auto) });
 
             pill = Add(new Panel { Painter = PaintPill });
             settings = Add(new Button { Icon = Icons.Gear, Style = BtnStyle.Subtle, IconSize = 19, Hint = "Settings", SelectedWhen = () => Ui.Form.Current == PageId.Settings, OnClick = () => Ui.Form.ShowPage(PageId.Settings) });
@@ -380,11 +381,11 @@ namespace Vivid
             float x = 24 * S;
             float tabsX = 64 * S + Theme.Measure(AppInfo.Name, Theme.F(20, semibold: true)).Width + 26 * S;
             float tw1 = Theme.Measure("Filters", Theme.F(13.5f, true)).Width + 62 * S;
-            float tw2 = Theme.Measure("Holo", Theme.F(13.5f, true)).Width + 62 * S;
+            float tw2 = Theme.Measure("Auto", Theme.F(13.5f, true)).Width + 62 * S;
             tabsBg.Bounds = new RectangleF(tabsX, cy - 22 * S, tw1 + tw2 + 10 * S, 44 * S);
             tabFilters.Bounds = new RectangleF(tabsX + 4 * S, cy - 18 * S, tw1, 36 * S);
-            tabHolo.Bounds = new RectangleF(tabFilters.Bounds.Right + 2 * S, cy - 18 * S, tw2, 36 * S);
-            tabFilters.Radius = tabHolo.Radius = 10;
+            tabAuto.Bounds = new RectangleF(tabFilters.Bounds.Right + 2 * S, cy - 18 * S, tw2, 36 * S);
+            tabFilters.Radius = tabAuto.Radius = 10;
 
             float right = r.Right - 14 * S;
             float bw = 44 * S, bh = 34 * S;
@@ -414,7 +415,8 @@ namespace Vivid
         {
             bool on = Ctl.Settings.FiltersOn;
             var health = Ctl.Engine.Health;
-            Color c = !on ? Theme.TextMuted : health == EngineHealth.Error ? Theme.Red : health == EngineHealth.Warning ? Theme.Amber : Theme.Green;
+            bool waiting = Ctl.Waiting;
+            Color c = !on ? Theme.TextMuted : waiting ? Theme.Blue : health == EngineHealth.Error ? Theme.Red : health == EngineHealth.Warning ? Theme.Amber : Theme.Green;
             float rad = 12 * S;
             Theme.Card(g, r, 12, Theme.Surface, on ? Theme.WithAlpha(c, 150) : (Color?)null);
             if (on)
@@ -425,14 +427,14 @@ namespace Vivid
                 g.Restore(st);
             }
             float d = 8 * S;
-            Theme.PulseDot(g, new PointF(r.X + 20 * S, r.Y + r.Height / 2), d, c, on && health != EngineHealth.Error);
-            string state = on ? (health == EngineHealth.Error ? "ERROR" : "ACTIVE") : "OFF";
+            Theme.PulseDot(g, new PointF(r.X + 20 * S, r.Y + r.Height / 2), d, c, on && !waiting && health != EngineHealth.Error);
+            string state = on ? (waiting ? "WAITING" : health == EngineHealth.Error ? "ERROR" : "ACTIVE") : "OFF";
             var fs = Theme.F(11.5f, semibold: true);
             float sw = Theme.Measure(state, fs).Width;
             Theme.Txt(g, state, fs, c, new RectangleF(r.X + 34 * S, r.Y, sw + 4 * S, r.Height));
             float sx = r.X + 34 * S + sw + 12 * S;
             using (var p = new Pen(Theme.WithAlpha(c, on ? 70 : 30), Math.Max(1, S))) g.DrawLine(p, sx, r.Y + 11 * S, sx, r.Bottom - 11 * S);
-            Theme.Txt(g, Ctl.Selected.Name, Theme.F(13.5f, semibold: true), on ? Theme.Text : Theme.TextMuted, new RectangleF(sx + 12 * S, r.Y, r.Right - sx - 24 * S, r.Height));
+            Theme.Txt(g, waiting ? "for " + Ctl.GameNames : Ctl.OnScreen.Name, Theme.F(13.5f, semibold: true), on ? Theme.Text : Theme.TextMuted, new RectangleF(sx + 12 * S, r.Y, r.Right - sx - 24 * S, r.Height));
         }
 
         protected override void PaintSelf(Graphics g)

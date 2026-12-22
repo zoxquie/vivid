@@ -7,9 +7,9 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum FilterParam { Brightness, Contrast, Saturation, Hue, NightVision }
+    public enum FilterParam { Brightness, Contrast, Saturation, Hue, NightVision, Shadows, Highlights, Temperature, Tint }
 
-    /// <summary>The five filter values. Defaults are neutral (no change to the screen).</summary>
+    /// <summary>The filter values. Defaults are neutral (no change to the screen).</summary>
     public class FilterValues
     {
         public double Brightness { get; set; } = 0;   // -0.50 .. +0.50  (offset)
@@ -17,6 +17,10 @@ namespace Vivid
         public double Saturation { get; set; } = 1;   //  0.00 .. 3.00
         public double Hue { get; set; } = 0;          // -180 .. +180 degrees
         public double NightVision { get; set; } = 1;  //  1.00 .. 3.00   (shadow lift / gamma)
+        public double Shadows { get; set; } = 0;      // -100 .. +100    (dark areas only)
+        public double Highlights { get; set; } = 0;   // -100 .. +100    (bright areas only)
+        public double Temperature { get; set; } = 0;  // -100 cool .. +100 warm
+        public double Tint { get; set; } = 0;         // -100 green .. +100 magenta
 
         public FilterValues Clone() => (FilterValues)MemberwiseClone();
 
@@ -28,6 +32,10 @@ namespace Vivid
                 case FilterParam.Contrast: return Contrast;
                 case FilterParam.Saturation: return Saturation;
                 case FilterParam.Hue: return Hue;
+                case FilterParam.Shadows: return Shadows;
+                case FilterParam.Highlights: return Highlights;
+                case FilterParam.Temperature: return Temperature;
+                case FilterParam.Tint: return Tint;
                 default: return NightVision;
             }
         }
@@ -42,6 +50,10 @@ namespace Vivid
                 case FilterParam.Contrast: Contrast = v; break;
                 case FilterParam.Saturation: Saturation = v; break;
                 case FilterParam.Hue: Hue = v; break;
+                case FilterParam.Shadows: Shadows = v; break;
+                case FilterParam.Highlights: Highlights = v; break;
+                case FilterParam.Temperature: Temperature = v; break;
+                case FilterParam.Tint: Tint = v; break;
                 default: NightVision = v; break;
             }
         }
@@ -74,6 +86,18 @@ namespace Vivid
             return true;
         }
 
+        /// <summary>Halfway points between two sets of values, for fades. t = 0 is a, t = 1 is b.</summary>
+        public static FilterValues Lerp(FilterValues a, FilterValues b, double t)
+        {
+            var r = new FilterValues();
+            foreach (FilterParam p in Enum.GetValues(typeof(FilterParam))) r.Set(p, a.Get(p) + (b.Get(p) - a.Get(p)) * t);
+            return r;
+        }
+
+        /// <summary>Text that changes whenever any value does (cache keys).</summary>
+        public string Key() => string.Format(CultureInfo.InvariantCulture, "{0:F3}|{1:F3}|{2:F3}|{3:F1}|{4:F3}|{5:F1}|{6:F1}|{7:F1}|{8:F1}",
+            Brightness, Contrast, Saturation, Hue, NightVision, Shadows, Highlights, Temperature, Tint);
+
         public static FilterValues Make(double b, double c, double s, double h, double nv) =>
             new FilterValues { Brightness = b, Contrast = c, Saturation = s, Hue = h, NightVision = nv };
     }
@@ -95,7 +119,7 @@ namespace Vivid
             double r = Math.Round(v, Decimals, MidpointRounding.AwayFromZero);
             if (r == 0) r = 0; // drop negative zero
             string s = r.ToString(fmt, CultureInfo.InvariantCulture);
-            if (Signed && r >= 0) s = "+" + s;
+            if (Signed && r > 0) s = "+" + s;
             return s + Suffix;
         }
 
@@ -105,10 +129,18 @@ namespace Vivid
         public static readonly ParamSpec Hue = new ParamSpec { Name = "Hue rotation", Min = -180, Max = 180, Default = 0, Step = 1, Signed = true, Decimals = 0, Suffix = "°" };
         public static readonly ParamSpec NightVision = new ParamSpec { Name = "Night vision", Min = 1, Max = 3.0, Default = 1, Step = 0.01 };
 
+        static ParamSpec Hundred(string name) => new ParamSpec { Name = name, Min = -100, Max = 100, Default = 0, Step = 1, Signed = true, Decimals = 0 };
+        public static readonly ParamSpec Shadows = Hundred("Shadows"), Highlights = Hundred("Highlights"),
+            Temperature = Hundred("Temperature"), Tint = Hundred("Tint");
+
         public static ParamSpec Of(FilterParam p)
         {
             switch (p)
             {
+                case FilterParam.Shadows: return Shadows;
+                case FilterParam.Highlights: return Highlights;
+                case FilterParam.Temperature: return Temperature;
+                case FilterParam.Tint: return Tint;
                 case FilterParam.Brightness: return Brightness;
                 case FilterParam.Contrast: return Contrast;
                 case FilterParam.Saturation: return Saturation;
@@ -206,33 +238,8 @@ namespace Vivid
         public Hotkey Key { get; set; }
     }
 
-    /// <summary>Recolors the Rust holosight reticle on screen (see HoloOverlay).</summary>
-    public class HoloSettings
-    {
-        public bool Enabled { get; set; } = false;
-        /// <summary>The reticle's colour in Rust. Pixels close to it get recolored.</summary>
-        public int Target { get; set; } = unchecked((int)0xFFFF2A22);
-        /// <summary>What the reticle turns into.</summary>
-        public int Output { get; set; } = unchecked((int)0xFF000000);
-        /// <summary>0–100: how far from the target colour still counts as the reticle.</summary>
-        public int Tolerance { get; set; } = 45;
-        /// <summary>Not used since 1.6 (the whole picture is recoloured); kept so older settings files still load.</summary>
-        public int Area { get; set; } = 1;
-        /// <summary>Only work while Rust is the window in front.</summary>
-        public bool OnlyInRust { get; set; } = true;
-        public int Display { get; set; } = 0; // index into Screen.AllScreens, 0 = primary; used when OnlyInRust is off
-
-        public HoloSettings Clone() => (HoloSettings)MemberwiseClone();
-
-        public void Sanitize()
-        {
-            Tolerance = Math.Max(0, Math.Min(100, Tolerance));
-            Area = Math.Max(0, Math.Min(2, Area));
-            if (Display < 0) Display = 0;
-            Target |= unchecked((int)0xFF000000);
-            Output |= unchecked((int)0xFF000000);
-        }
-    }
+    /// <summary>Colour vision correction, applied on top of every profile.</summary>
+    public enum ColorVision { Off = 0, RedWeak = 1, GreenWeak = 2, BlueWeak = 3 }
 
     public enum EngineMode { ScreenMatrix = 0, GammaRamp = 1 }
 
@@ -260,7 +267,6 @@ namespace Vivid
 
         public Hotkey ToggleFiltersKey { get; set; } = new Hotkey(Keys.F8);
         public Hotkey NextProfileKey { get; set; } = new Hotkey(Keys.F9);
-        public Hotkey ToggleHoloKey { get; set; } = new Hotkey(Keys.F8, Native.MOD_CONTROL);
         public Hotkey ShowWindowKey { get; set; } = new Hotkey();
 
         public bool StartWithWindows { get; set; } = false;
@@ -269,7 +275,22 @@ namespace Vivid
         public bool ShowOsd { get; set; } = true;
         public bool TrayHintShown { get; set; } = false;
 
-        public HoloSettings Holo { get; set; } = new HoloSettings();
+        // ---- Auto page
+        /// <summary>Filters are only on screen while one of <see cref="Games"/> is the window in front.</summary>
+        public bool OnlyInGame { get; set; } = false;
+        /// <summary>Program names without ".exe".</summary>
+        public List<string> Games { get; set; } = new List<string> { "RustClient" };
+        /// <summary>Switch to the night profile when the game gets dark, and back when it's light again.</summary>
+        public bool AutoNight { get; set; } = false;
+        public string NightProfileId { get; set; } = "builtin.night";
+        /// <summary>0–100: higher switches earlier at dusk.</summary>
+        public int NightSensitivity { get; set; } = 50;
+
+        /// <summary>Fade between profiles instead of snapping.</summary>
+        public bool SmoothChanges { get; set; } = true;
+        public ColorVision ColorVision { get; set; } = ColorVision.Off;
+        public int ColorVisionStrength { get; set; } = 100;
+
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
         public void Sanitize()
@@ -289,11 +310,13 @@ namespace Vivid
             ProfileKeys.RemoveAll(k => k == null || k.Key == null || k.Key.IsEmpty || string.IsNullOrEmpty(k.ProfileId));
             if (ToggleFiltersKey == null) ToggleFiltersKey = new Hotkey();
             if (NextProfileKey == null) NextProfileKey = new Hotkey();
-            if (ToggleHoloKey == null) ToggleHoloKey = new Hotkey();
             if (ShowWindowKey == null) ShowWindowKey = new Hotkey();
-            if (Holo == null) Holo = new HoloSettings();
-            Holo.Sanitize();
             if (Recovery == null) Recovery = new RecoveryState();
+            Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
+            ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));
+            if (!Enum.IsDefined(typeof(ColorVision), ColorVision)) ColorVision = ColorVision.Off;
+            if (string.IsNullOrEmpty(NightProfileId) || !(Presets.All.Any(p => p.Id == NightProfileId) || UserProfiles.Any(p => p.Id == NightProfileId))) NightProfileId = "builtin.night";
             if (!Enum.IsDefined(typeof(EngineMode), Engine)) Engine = EngineMode.ScreenMatrix;
             if (string.IsNullOrEmpty(SelectedProfileId)) SelectedProfileId = "custom";
             // presets that were removed (e.g. Vibrant) fall back to Custom
@@ -308,16 +331,19 @@ namespace Vivid
     {
         public const string CustomId = "custom";
 
+        static FilterValues Tuned(double brightness, double contrast, double saturation, double night = 1, double shadows = 0, double highlights = 0, double temperature = 0) =>
+            new FilterValues { Brightness = brightness, Contrast = contrast, Saturation = saturation, NightVision = night, Shadows = shadows, Highlights = highlights, Temperature = temperature };
+
         public static readonly List<Profile> All = new List<Profile>
         {
             new Profile { Id = "builtin.summer", Name = "Grass", BuiltIn = true, Art = "summer",
-                Values = FilterValues.Make(0.03, 1.10, 1.35, 0, 1.00) },
+                Values = Tuned(0.03, 1.10, 1.35, shadows: 45, temperature: 6) },
             new Profile { Id = "builtin.winter", Name = "Winter", BuiltIn = true, Art = "winter",
-                Values = FilterValues.Make(-0.06, 1.22, 1.15, 0, 1.00) },
+                Values = Tuned(-0.12, 1.22, 1.15, shadows: 20, highlights: -45) },
             new Profile { Id = "builtin.desert", Name = "Desert", BuiltIn = true, Art = "desert",
-                Values = FilterValues.Make(-0.03, 1.16, 1.12, 4, 1.00) },
+                Values = Tuned(-0.07, 1.18, 1.18, shadows: 15, highlights: -35, temperature: -8) },
             new Profile { Id = "builtin.night", Name = "Night Vision", BuiltIn = true, Art = "night",
-                Values = FilterValues.Make(0.02, 1.06, 1.20, 0, 1.85) },
+                Values = Tuned(0.02, 1.06, 1.00, night: 1.85, shadows: 20, temperature: 10) },
         };
     }
 }

@@ -25,7 +25,8 @@ public static class VividTests
         RampTests();
         FormatTests();
         StorageTests();
-        HoloTests();
+        LookTests();
+        AutoTests();
         EditingStageTests();
         UpdateTests();
         BrandTests();
@@ -114,7 +115,7 @@ public static class VividTests
     static void FormatTests()
     {
         Check(ParamSpec.Brightness.Format(0.04) == "+0.04", "brightness format");
-        Check(ParamSpec.Brightness.Format(-0.0001) == "+0.00", "no negative zero");
+        Check(ParamSpec.Brightness.Format(-0.0001) == "0.00", "no negative zero");
         Check(ParamSpec.Brightness.Format(-0.1) == "-0.10", "negative brightness");
         Check(ParamSpec.Hue.Format(-6) == "-6°", "hue format");
         Check(ParamSpec.Contrast.Format(1.125) == "1.13", "rounding");
@@ -136,29 +137,29 @@ public static class VividTests
         s.UserProfiles.Add(new Profile { Name = "Day \"quoted\"", Values = FilterValues.Make(0.05, 1.2, 1.4, -10, 1.3) });
         s.ProfileKeys.Add(new ProfileKey { ProfileId = s.UserProfiles[0].Id, Key = new Hotkey(Keys.F6, Native.MOD_ALT) });
         s.Engine = EngineMode.GammaRamp;
-        s.Holo.Area = 2;
-        s.Holo.Target = unchecked((int)0xFFFF2BD6);
+        s.NightSensitivity = 70;
+        s.ColorVision = ColorVision.GreenWeak; s.Games.Add("cs2");
         s.Recovery.NvOriginalLevels = new List<int> { 3, 0 };
-        s.ToggleHoloKey = new Hotkey();
+        s.NextProfileKey = new Hotkey();
 
         var json = Storage.Pretty(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(s));
         var back = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<AppSettings>(json);
         back.Sanitize();
         Check(back.UserProfiles.Count == 1 && back.UserProfiles[0].Name == "Day \"quoted\"", "profile name round trip (pretty JSON)");
         Check(Near(back.UserProfiles[0].Values.Hue, -10) && Near(back.UserProfiles[0].Values.NightVision, 1.3), "values round trip");
-        Check(back.Engine == EngineMode.GammaRamp && back.Holo.Area == 2 && back.Holo.Target == unchecked((int)0xFFFF2BD6), "enums and holo settings round trip");
+        Check(back.Engine == EngineMode.GammaRamp && back.NightSensitivity == 70 && back.ColorVision == ColorVision.GreenWeak && back.Games.Count == 2, "enums and auto settings round trip");
         Check(back.ProfileKeys.Count == 1 && back.ProfileKeys[0].Key.Mods == (int)Native.MOD_ALT, "profile keys round trip");
-        Check(back.ToggleHoloKey.IsEmpty && !back.ToggleFiltersKey.IsEmpty, "cleared key stays cleared, others keep defaults");
+        Check(back.NextProfileKey.IsEmpty && !back.ToggleFiltersKey.IsEmpty, "cleared key stays cleared, others keep defaults");
         Check(back.Recovery.NvOriginalLevels != null && back.Recovery.NvOriginalLevels[0] == 3, "recovery state round trip");
 
         var partial = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<AppSettings>("{\"FiltersOn\":false}");
         partial.Sanitize();
-        Check(!partial.FiltersOn && partial.Holo != null && !partial.Holo.Enabled && partial.ToggleFiltersKey.Key == (int)Keys.F8, "old/partial settings files get defaults");
+        Check(!partial.FiltersOn && !partial.AutoNight && partial.Games.Count == 1 && partial.ToggleFiltersKey.Key == (int)Keys.F8, "old/partial settings files get defaults");
 
         var old = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<AppSettings>(
             "{\"FiltersOn\":true,\"Crosshair\":{\"Enabled\":true,\"Style\":4,\"AimOnly\":true},\"ToggleCrosshairKey\":{\"Key\":119,\"Mods\":2},\"SelectedProfileId\":\"builtin.winter\"}");
         old.Sanitize();
-        Check(old.FiltersOn && old.SelectedProfileId == "builtin.winter" && old.Holo != null && !old.Holo.Enabled, "1.3 settings with crosshair fields still load");
+        Check(old.FiltersOn && old.SelectedProfileId == "builtin.winter" && !old.OnlyInGame, "1.3 settings with crosshair fields still load");
 
         var exported = Storage.ExportJson(s.UserProfiles);
         var imported = Storage.ImportJson(exported);
@@ -173,229 +174,177 @@ public static class VividTests
         Check(Storage.ImportJson("").Count == 0, "empty import");
     }
 
-    /// <summary>Paints a fake scene with a glowing ring and dot in <paramref name="reticle"/>, BGRA top-down.</summary>
-    static byte[] HoloScene(int w, int h, Color reticle, Color world, int ringR, out int cx, out int cy)
+    /// <summary>Shadows, highlights, temperature, tint and colour vision.</summary>
+    static void LookTests()
     {
-        var px = new byte[w * h * 4];
-        cx = w / 2; cy = h / 2;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int i = (y * w + x) * 4;
-                // background: a green/brown world with some texture
-                int n = ((x * 31 + y * 17) % 23) - 11;
-                Color c = world;
-                double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
-                double ring = Math.Abs(d - ringR);
-                if (ring < 1.2 || d < 2.0) c = reticle;                          // the reticle
-                else if (ring < 3.0) c = Mix(world, reticle, 0.55);             // its glow
-                px[i] = (byte)Math.Max(0, Math.Min(255, c.B + n));
-                px[i + 1] = (byte)Math.Max(0, Math.Min(255, c.G + n));
-                px[i + 2] = (byte)Math.Max(0, Math.Min(255, c.R + n));
-                px[i + 3] = 255;
-            }
-        return px;
-    }
+        var all = (FilterParam[])Enum.GetValues(typeof(FilterParam));
+        var rnd = new Random(7);
 
-    static Color Mix(Color a, Color b, double t) => Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-
-    static unsafe (int covered, int ringPixels, int stray, int changed) RunHolo(HoloMatcher m, HoloSettings s, byte[] src, byte[] dst, int w, int h, int cx, int cy, int ringR)
-    {
-        fixed (byte* sp = src, dp = dst) m.Process(sp, dp, Color.FromArgb(s.Output));
-        int covered = 0, ringPixels = 0, stray = 0;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
-                bool isRing = Math.Abs(d - ringR) < 1.2 || d < 2.0;
-                int a = dst[(y * w + x) * 4 + 3];
-                if (isRing) { ringPixels++; if (a == 255) covered++; }
-                else if (a > 0 && Math.Abs(d - ringR) > 5 && d > 6) stray++;
-            }
-        return (covered, ringPixels, stray, m.Changed);
-    }
-
-    static void HoloTests()
-    {
-        int w = 160, h = 120, R = 22;
-        var world = Color.FromArgb(70, 96, 52);
-        var s = new HoloSettings();
-        var m = new HoloMatcher();
-        m.Resize(w, h);
-        m.Configure(s);
-
-        // Rust's red reticle on a green world: every reticle pixel turns black, nothing else changes
-        var src = HoloScene(w, h, Color.FromArgb(255, 42, 34), world, R, out int cx, out int cy);
-        var dst = new byte[w * h * 4];
-        var r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-        Check(r.covered == r.ringPixels && r.ringPixels > 100, $"red reticle fully covered ({r.covered}/{r.ringPixels})");
-        Check(r.stray == 0, $"nothing away from the reticle is touched (stray {r.stray})");
-        int i0 = ((cy) * w + cx + R) * 4;
-        Check(dst[i0 + 3] == 255 && dst[i0] == 0 && dst[i0 + 1] == 0 && dst[i0 + 2] == 0, "covered pixels are solid black");
-
-        // the next frame without a reticle leaves the picture alone
-        var empty = HoloScene(w, h, world, world, R, out _, out _);
-        r = RunHolo(m, s, empty, dst, w, h, cx, cy, R);
-        bool clear = true; for (int i = 3; i < dst.Length; i += 4) if (dst[i] != 0) clear = false;
-        Check(clear && r.changed == 0, "nothing changes when the reticle goes away");
-
-        // a darker, dimmer red (e.g. at night) still counts
-        src = HoloScene(w, h, Color.FromArgb(190, 30, 28), Color.FromArgb(25, 30, 40), R, out cx, out cy);
-        r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-        Check(r.covered >= r.ringPixels * 0.95, $"dim red reticle at night covered ({r.covered}/{r.ringPixels})");
-
-        // the reticle's over-bright middle (white-pink, barely red) turns black too
-        src = HoloScene(w, h, Color.FromArgb(255, 42, 34), world, R, out cx, out cy);
-        { int k = (cy * w + cx) * 4; src[k] = 225; src[k + 1] = 232; src[k + 2] = 255; } // the dot's red ring stays around it
-        r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-        Check(dst[(cy * w + cx) * 4 + 3] == 255, "the reticle's white-hot core turns black");
-
-        // other colours aren't touched by the red setting
-        src = HoloScene(w, h, Color.FromArgb(40, 255, 70), world, R, out cx, out cy);
-        r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-        Check(r.covered == 0 && r.changed == 0, "a green reticle is left alone while looking for red");
-
-        // dull reds and oranges of the world (wood, rust, skin, a lit barrel) aren't the reticle's colour
-        foreach (var dull in new[] { Color.FromArgb(150, 70, 40), Color.FromArgb(140, 55, 40), Color.FromArgb(200, 120, 90), Color.FromArgb(120, 40, 35), Color.FromArgb(210, 110, 40) })
-        {
-            src = HoloScene(w, h, dull, world, R, out cx, out cy);
-            r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-            Check(r.changed == 0, $"world colour rgb({dull.R},{dull.G},{dull.B}) stays as it is");
-        }
-
-        // a magenta reticle when set to magenta, and a custom output colour
-        s.Target = unchecked((int)0xFFFF2BD6); s.Output = unchecked((int)0xFF00FF6A);
-        m.Configure(s);
-        src = HoloScene(w, h, Color.FromArgb(255, 43, 214), world, R, out cx, out cy);
-        r = RunHolo(m, s, src, dst, w, h, cx, cy, R);
-        int i1 = ((cy) * w + cx + R) * 4;
-        Check(r.covered == r.ringPixels && dst[i1 + 1] == 0xFF && dst[i1 + 2] == 0x00, "magenta reticle recolored to the chosen colour");
-
-        // a screen flooded with the target colour isn't a reticle
-        s = new HoloSettings(); m.Configure(s);
-        var flood = HoloScene(w, h, Color.FromArgb(255, 42, 34), Color.FromArgb(250, 40, 30), R, out cx, out cy);
-        r = RunHolo(m, s, flood, dst, w, h, cx, cy, R);
-        Check(r.changed == 0, "a screen full of red is left alone");
-
-        // only the holo's spot changes: the same red somewhere else on screen stays red
-        {
-            int W2 = 640, H2 = 360;
-            var sc = HoloScene(W2, H2, Color.FromArgb(255, 42, 34), world, 24, out int ccx, out int ccy);
-            // a thin painted stripe of the same red, far from the middle
-            for (int y = 40; y < 64; y++) for (int x = 66; x < 69; x++) { int k = (y * W2 + x) * 4; sc[k] = 34; sc[k + 1] = 42; sc[k + 2] = 255; }
-            var mm = new HoloMatcher(); mm.Resize(W2, H2); mm.Configure(s);
-            var zz = new HoloZones(); zz.Resize(mm.TilesW, mm.TilesH, W2, H2);
-            mm.Zone = zz.Zone;
-            var o = new byte[W2 * H2 * 4];
-            r = RunHolo(mm, s, sc, o, W2, H2, ccx, ccy, 24);
-            bool markerKept = true; for (int y = 40; y < 64; y++) for (int x = 60; x < 76; x++) if (o[(y * W2 + x) * 4 + 3] != 0) markerKept = false;
-            Check(r.covered == r.ringPixels && markerKept, $"aiming reticle in the middle turns black, the same red elsewhere stays ({r.covered}/{r.ringPixels})");
-            mm.Zone = null;
-            RunHolo(mm, s, sc, o, W2, H2, ccx, ccy, 24);
-            Check(o[(50 * W2 + 67) * 4 + 3] != 0, "(without zones that red would have changed)");
-        }
-
-        HoloZoneTests();
-
-        // the preview's matcher stays quick (the live black holo runs on the GPU, see tests/gpu)
-        int bw = 1280, bh = 720;
-        var big = HoloScene(bw, bh, Color.FromArgb(255, 42, 34), world, 60, out cx, out cy);
-        var bigOut = new byte[big.Length];
-        var hm = new HoloMatcher(); hm.Resize(bw, bh); hm.Configure(new HoloSettings());
-        RunHolo(hm, new HoloSettings(), big, bigOut, bw, bh, cx, cy, 60);
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        for (int k = 0; k < 5; k++) RunHoloQuick(hm, big, bigOut);
-        double ms = sw.Elapsed.TotalMilliseconds / 5;
-        Console.WriteLine($"  holo matcher: {bw}x{bh} in {ms:F2} ms");
-        Check(ms < 120, $"preview matcher is quick enough ({ms:F1} ms)");
-    }
-
-    /// <summary>
-    /// A moving world (the camera turning) with a hip-fire holo fixed on screen and a red thing in the world that
-    /// slides along with the scenery. The holo's spot must be learned, the world's red thing must not.
-    /// </summary>
-    static unsafe void HoloZoneTests()
-    {
-        int w = 640, h = 360;
-        var s = new HoloSettings();
-        var m = new HoloMatcher(); m.Resize(w, h); m.Configure(s);
-        var z = new HoloZones(); z.Resize(m.TilesW, m.TilesH, w, h);
-        int hx = 470, hy = 250, hr = 10;  // hip-fire holo: lower right, away from the aiming circle
-        var px = new byte[w * h * 4];
-        var ov = new byte[w * h * 4];
-        double t = 0;
-
-        void Frame(int shift, bool redThing)
-        {
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
+        // any slider position gives a curve Windows can take: rising, starting and ending inside the range
+        bool rising = true, ends = true;
+        foreach (int sh in new[] { -100, -50, 0, 60, 100 })
+            foreach (int hi in new[] { -100, -40, 0, 70, 100 })
+                foreach (double nv in new[] { 1.0, 1.85, 3.0 })
                 {
-                    int wx = x + shift; // the world slides left as the camera turns right
-                    int n = Noise(wx, y);
-                    int i = (y * w + x) * 4;
-                    int R = 70 + n, G = 96 + n, B = 52 + n / 2;
-                    // a red sign in the world, moving with the scenery
-                    int sx = 300 - shift;
-                    if (redThing && x >= sx && x < sx + 10 && y >= 100 && y < 116 && ((x + y) & 1) == 0) { R = 255; G = 40; B = 32; }
-                    double d = Math.Sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy));
-                    if (Math.Abs(d - hr) < 1.2 || d < 1.6) { R = 255; G = 40; B = 32; }
-                    px[i] = (byte)Math.Max(0, Math.Min(255, B)); px[i + 1] = (byte)Math.Max(0, Math.Min(255, G)); px[i + 2] = (byte)Math.Max(0, Math.Min(255, R)); px[i + 3] = 255;
+                    var v = new FilterValues { Shadows = sh, Highlights = hi, NightVision = nv };
+                    double last = -1;
+                    for (int i = 0; i <= 255; i++) { double y = ColorMath.ToneCurve(i / 255.0, v); if (y < last - 1e-9) rising = false; last = y; }
+                    if (!Near(ColorMath.ToneCurve(0, v), 0) || !Near(ColorMath.ToneCurve(1, v), 1)) ends = false;
                 }
-            fixed (byte* sp = px, op = ov) m.Process(sp, op, Color.Black);
-            z.Update(m.TileCoverage, m.TileLuma, t);
-            t += 7; // 144 fps
-        }
+        Check(rising, "shadow and highlight curves never go down");
+        Check(ends, "black stays black and white stays white");
 
-        int holoTile = (hy >> 4) * m.TilesW + (hx >> 4);
-        // standing still: nothing is learned yet, the hip holo isn't touched
-        for (int k = 0; k < 40; k++) Frame(0, false);
-        Check(z.Zone[holoTile] == 0 && z.LearnedTiles == 0, "standing still: nothing learned yet");
+        var lift = new FilterValues { Shadows = 100 };
+        Check(ColorMath.ToneCurve(0.1, lift) > 0.2 && Math.Abs(ColorMath.ToneCurve(0.9, lift) - 0.9) < 0.01, "shadows lift the dark end only");
+        var pull = new FilterValues { Highlights = -100 };
+        Check(ColorMath.ToneCurve(0.85, pull) < 0.72 && Math.Abs(ColorMath.ToneCurve(0.1, pull) - 0.1) < 0.01, "highlights pull the bright end only");
+        Check(!ColorMath.RampIsIdentity(lift, false) && ColorMath.RampIsIdentity(new FilterValues { Temperature = 40 }, false), "shadows need the curve, temperature doesn't in matrix mode");
+        Check(!ColorMath.RampIsIdentity(new FilterValues { Temperature = 40 }, true), "temperature uses the curve in gamma mode");
 
-        // look around for under a second: the holo's spot is learned
-        int learnedAt = -1;
-        for (int k = 0; k < 140; k++) { Frame(k * 6, false); if (learnedAt < 0 && z.Zone[holoTile] != 0) learnedAt = k; }
-        Check(learnedAt >= 0 && learnedAt * 7 < 800, $"hip-fire holo found after {learnedAt * 7} ms of looking around");
-        fixed (byte* sp = px, op = ov) { m.Zone = z.Zone; m.Process(sp, op, Color.Black); }
-        Check(ov[(hy * w + hx + hr) * 4 + 3] == 255, "and then it turns black");
-
-        // a red sign in the world sliding past is never learned
-        var z2 = new HoloZones(); z2.Resize(m.TilesW, m.TilesH, w, h);
-        z = z2; t = 0; m.Zone = null;
-        bool signLearned = false;
-        for (int k = 0; k < 160; k++)
+        // temperature and tint keep greys equally bright
+        foreach (var (t, n) in new[] { (100.0, 0.0), (-100.0, 0.0), (0.0, 100.0), (0.0, -100.0), (60.0, -30.0) })
         {
-            int shift = k * 2;
-            Frame(shift, true);
-            int sx = 300 - shift + 5;
-            if (sx > 0 && sx < w) { int tile = (108 >> 4) * m.TilesW + (sx >> 4); if (z.Zone[tile] != 0 && !InCenter(z, tile, m.TilesW, w, h)) signLearned = true; }
+            var k = ColorMath.Balance(t, n);
+            Check(Near(0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2], 1), $"temperature {t} tint {n} keeps brightness");
         }
-        Check(!signLearned, "a red sign sliding past with the world is never treated as the holo");
-        Check(z.Zone[holoTile] != 0, "while the holo next to it is");
+        Check(ColorMath.Balance(80, 0)[0] > ColorMath.Balance(80, 0)[2] && ColorMath.Balance(-80, 0)[2] > ColorMath.Balance(-80, 0)[0], "warm is redder, cool is bluer");
+        Check(ColorMath.Balance(0, 80)[1] < 1 && ColorMath.Balance(0, -80)[1] > 1, "tint goes from green to magenta");
+
+        // gamma mode does the same to greys as matrix mode does
+        var warm = new FilterValues { Temperature = 70, Tint = -20, Contrast = 1.1, Brightness = 0.02, Shadows = 30 };
+        ColorMath.ApplyToPixel(warm, 0.4, 0.4, 0.4, out double wr, out double wg, out double wb);
+        var ramp = ColorMath.BuildRamp(warm, true, 1);
+        Check(Near(ramp[102] / 65535.0, wr, 0.002) && Near(ramp[256 + 102] / 65535.0, wg, 0.002) && Near(ramp[512 + 102] / 65535.0, wb, 0.002), "gamma mode matches matrix mode on greys");
+
+        // the big preview is painted with the same maths as the screen
+        using (var src = new Bitmap(64, 64))
+        {
+            var cols = new Color[64 * 64];
+            for (int i = 0; i < cols.Length; i++) { cols[i] = Color.FromArgb(rnd.Next(256), rnd.Next(256), rnd.Next(256)); src.SetPixel(i % 64, i / 64, cols[i]); }
+            var v = new FilterValues { Shadows = 40, Highlights = -35, Temperature = 25, Tint = 10, Contrast = 1.15, Saturation = 1.3, NightVision = 1.2 };
+            var o = Scene.FilteredAt(src, v, 64, 64, 0);
+            int worst = 0;
+            for (int y = 8; y < 56; y++) for (int x = 8; x < 56; x++)
+                {
+                    var c = cols[y * 64 + x];
+                    ColorMath.ApplyToPixel(v, c.R / 255.0, c.G / 255.0, c.B / 255.0, out double r, out double g, out double b);
+                    var q = o.GetPixel(x, y);
+                    worst = Math.Max(worst, Math.Max(Math.Abs(q.R - (int)Math.Round(r * 255)), Math.Max(Math.Abs(q.G - (int)Math.Round(g * 255)), Math.Abs(q.B - (int)Math.Round(b * 255)))));
+                }
+            Check(worst <= 3, $"preview matches the screen (worst difference {worst}/255)");
+        }
+
+        // colour vision: greys untouched, and red vs green become easier to tell apart for that person
+        foreach (ColorVision mode in new[] { ColorVision.RedWeak, ColorVision.GreenWeak, ColorVision.BlueWeak })
+        {
+            var m = ColorMath.Daltonize(mode, 1);
+            bool grey = true;
+            for (int i = 0; i < 3; i++) if (!Near(m[i, 0] + m[i, 1] + m[i, 2], 1, 0.001)) grey = false;
+            Check(grey, mode + " correction leaves greys alone");
+            var pair = mode == ColorVision.BlueWeak ? (new[] { 0.35, 0.45, 0.80 }, new[] { 0.35, 0.62, 0.45 }) : (new[] { 0.62, 0.30, 0.20 }, new[] { 0.36, 0.44, 0.20 });
+            double before = Seen(mode, null, pair.Item1, pair.Item2), after = Seen(mode, m, pair.Item1, pair.Item2);
+            Check(after > before * 1.15, $"{mode} correction separates confusing colours ({before:F2} to {after:F2})");
+        }
+        ColorMath.SetAssist(ColorVision.GreenWeak, 1);
+        var with = ColorMath.BuildMagMatrix(new FilterValues());
+        ColorMath.SetAssist(ColorVision.Off, 1);
+        var without = ColorMath.BuildMagMatrix(new FilterValues());
+        Check(Math.Abs(with[1] - without[1]) > 0.05 && Near(without[0], 1) && Near(without[1], 0), "colour vision mode reaches the screen matrix and switches off again");
+
+        // fades
+        var a = new FilterValues(); var z = FilterValues.Make(0.2, 1.5, 2, 40, 2); z.Shadows = 80;
+        var f = new Fade(); f.Start(a, z, 200, 1000, z, true);
+        Check(f.At(1000, out bool d0).SameAs(a) && !d0, "a fade starts where it was");
+        var midV = f.At(1100, out bool d1);
+        Check(!d1 && Near(midV.Contrast, 1.25) && Near(midV.Shadows, 40), "halfway is halfway");
+        Check(f.At(1200, out bool d2).SameAs(z) && d2, "and ends exactly on the new values");
+        foreach (var p in all) Check(FilterValues.Lerp(a, z, 1).Get(p) == z.Get(p), "fade covers " + p);
+
+        // settings and share codes carry the new sliders; files from before them still load
+        var back = Storage.FromShareCodeOrJson(Storage.ToShareCode(new Profile { Name = "x", Values = warm }))[0].Values;
+        Check(back.SameAs(warm), "share codes keep the new sliders");
+        var old = Storage.ImportJson("{\"Name\":\"old\",\"Values\":{\"Brightness\":0.1,\"Contrast\":1.2,\"Saturation\":1,\"Hue\":0,\"NightVision\":1}}")[0].Values;
+        Check(Near(old.Brightness, 0.1) && old.Shadows == 0 && old.Temperature == 0, "older profiles load with the new sliders neutral");
+        Check(!new FilterValues { Tint = 5 }.IsNeutral && new FilterValues { Tint = 5 }.Key() != new FilterValues().Key(), "new sliders count as changes");
     }
 
-    /// <summary>Blotchy, non-repeating ground texture (-30..30): 6 px blocks plus fine grain.</summary>
-    static int Noise(int x, int y)
+    /// <summary>How different two colours look to someone with that colour vision (0 = the same).</summary>
+    static double Seen(ColorVision mode, double[,] fix, double[] x, double[] y)
     {
-        uint a = (uint)((x / 6) * 73856093) ^ (uint)((y / 6) * 19349663);
-        a ^= a >> 13; a *= 0x5bd1e995; a ^= a >> 15;
-        uint b = (uint)(x * 83492791) ^ (uint)(y * 2654435761);
-        b ^= b >> 13; b *= 0x5bd1e995; b ^= b >> 15;
-        return (int)(a % 49) - 24 + (int)(b % 13) - 6;
+        double[] Go(double[] c)
+        {
+            foreach (var m in new[] { fix, ColorMath.Simulate(mode) })
+            {
+                if (m == null) continue;
+                var o = new double[3];
+                for (int i = 0; i < 3; i++) o[i] = ColorMath.Clamp01(m[i, 0] * c[0] + m[i, 1] * c[1] + m[i, 2] * c[2]);
+                c = o;
+            }
+            return c;
+        }
+        var p = Go(x); var q = Go(y);
+        return Math.Sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
     }
 
-    static bool InCenter(HoloZones z, int tile, int tw, int w, int h)
+    /// <summary>Auto night mode and "only in game".</summary>
+    static void AutoTests()
     {
-        int tx = tile % tw, ty = tile / tw;
-        double cx = w / 2.0, cy = h / 2.0, px = tx * 16 + 8, py = ty * 16 + 8;
-        return Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) < z.CenterRadius * h + 24;
+        double t = 0;
+        var n = new NightDetector();
+        bool Run(double level, double seconds) { bool any = false; for (double e = t + seconds * 1000; t < e; t += 2000) any |= n.Feed(level, 50, t); return any; }
+
+        Run(0.45, 20); Check(!n.IsNight, "daylight is day");
+        Run(0.04, 2); Run(0.45, 4); Check(!n.IsNight, "a dark doorway doesn't switch it");
+        Check(Run(0.04, 8) && n.IsNight, "real darkness does");
+        Run(0.4, 2); Check(n.IsNight, "a flash of light doesn't switch it back");
+        Run(0.12, 30); Check(n.IsNight, "between the two limits nothing changes");
+        Run(double.NaN, 10); Check(n.IsNight, "loading screens are ignored");
+        Check(Run(0.4, 8) && !n.IsNight, "morning switches back");
+        Run(0.04, 8); n.Hold(); Run(0.04, 60); Check(!n.IsNight, "after you pick a profile yourself it stays out of the way");
+        Run(0.4, 8); Run(0.04, 8); Check(n.IsNight, "until it has been light again");
+        n.Resume(); Check(n.IsNight, "alt-tab keeps night");
+        for (int s = 0; s <= 100; s += 10) Check(NightDetector.LightAbove(s) > NightDetector.DarkBelow(s) * 1.4, "gap between dark and light at " + s);
+        Check(NightDetector.DarkBelow(80) > NightDetector.DarkBelow(20), "higher sensitivity switches earlier");
+
+        byte[] Px(int count, Func<int, byte> f) { var b = new byte[count * 4]; for (int i = 0; i < count; i++) b[i * 4] = b[i * 4 + 1] = b[i * 4 + 2] = f(i); return b; }
+        Check(Near(ScreenSampler.Brightness(Px(3000, i => (byte)(i % 10 < 8 ? 12 + i % 5 : 240)), 3000), 14 / 255.0, 0.02), "a torch in the dark still reads as dark");
+        Check(ScreenSampler.Brightness(Px(3000, i => (byte)(120 + i % 40)), 3000) > 0.45, "daylight reads as light");
+        Check(double.IsNaN(ScreenSampler.Brightness(Px(3000, i => 0), 3000)), "a black screen isn't night");
+
+        Check(GameWatch.CleanName(@"""C:\Games\Rust\RustClient.exe""") == "RustClient" && GameWatch.CleanName("cs2") == "cs2", "program names are cleaned up");
+        Check(GameWatch.Matches(new[] { "RustClient" }, "rustclient") && !GameWatch.Matches(new[] { "RustClient" }, "") && !GameWatch.Matches(new[] { "RustClient" }, "chrome"), "games match by name");
+
+        // the controller: which profile is on screen
+        var st = new AppSettings(); st.Sanitize(); st.SelectedProfileId = "builtin.summer";
+        var c = new AppController(st);
+        c.Engine.Init(st, null);
+        void Front(string p) => typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(c.Games, new object[] { p });
+        void Dark() { for (int i = 0; i < 4; i++) c.Night.Feed(0.03, 50, i * 2000); }
+        Front("chrome");
+        Check(!c.Waiting && c.OnScreen.Id == "builtin.summer", "everything off: your profile, everywhere");
+        c.SetOnlyInGame(true); Check(c.Waiting && c.StatusLine == "Waiting for Rust", "only in game waits on the desktop");
+        Front("RustClient"); Check(!c.Waiting, "and starts in Rust");
+        c.SetAutoNight(true); Dark();
+        Check(c.NightOnScreen && c.OnScreen.Id == "builtin.night" && st.SelectedProfileId == "builtin.summer", "night shows the night profile and keeps your pick");
+        Front("chrome"); Check(!c.NightOnScreen, "alt-tab goes back to normal");
+        Front("RustClient"); Check(c.NightOnScreen, "and night is still on when you return");
+        c.Select(c.Find("builtin.desert"), fromHotkey: true);
+        Check(c.OnScreen.Id == "builtin.desert" && !c.NightOnScreen, "a hotkey beats auto night mode");
+        c.SetAutoNight(false); Dark(); Check(!c.NightOnScreen, "off means off");
+        c.AddGame(@"D:\x\cs2.exe"); c.AddGame("CS2"); Check(st.Games.Count == 2, "a game is only listed once");
+        c.RemoveGame("rustclient"); Check(!c.GameInFront && st.Games.Count == 1, "removed games stop counting");
+        var mine = c.SaveAsProfile("Dusk"); c.SetNightProfile(mine.Id); c.Delete(mine);
+        Check(st.NightProfileId == "builtin.night", "deleting the night profile falls back to Night Vision");
+
+        // settings from versions with the black holo still load
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var o17 = js.Deserialize<AppSettings>("{\"Version\":2,\"SelectedProfileId\":\"builtin.winter\",\"ToggleHoloKey\":{\"Key\":119,\"Mods\":2},\"Holo\":{\"Enabled\":true,\"Tolerance\":45}}");
+        o17.Sanitize();
+        Check(o17.SelectedProfileId == "builtin.winter" && o17.Games.Contains("RustClient") && !o17.OnlyInGame && !o17.AutoNight, "1.7 settings load, new automatic features start off");
+        o17.Games = null; o17.NightProfileId = "gone"; o17.Sanitize();
+        Check(o17.Games != null && o17.NightProfileId == "builtin.night", "broken auto settings are repaired");
     }
 
-    static unsafe void RunHoloQuick(HoloMatcher m, byte[] src, byte[] dst)
-    {
-        fixed (byte* sp = src, dp = dst) m.Process(sp, dp, Color.Black);
-    }
-
-    /// <summary>Edits wait in a draft until Apply; the screen and saved settings only change then.</summary>
     static void EditingStageTests()
     {
         var s = new AppSettings();

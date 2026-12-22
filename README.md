@@ -4,9 +4,9 @@
 
 By [fjord.wtf](https://fjord.wtf). Formerly called Vivid.
 
-Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, and a black holo for Rust.
+Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, and an auto night mode for Rust.
 
-Fjord Vision only changes colors at the display level. It never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. The black holo works from what's on your screen, like recording or streaming software does.
+Fjord Vision only changes colors at the display level. It never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
 
 ## Running it
 
@@ -18,20 +18,19 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
 
 ## Features
 
-- **Filters:** Brightness, Contrast, Saturation, Hue rotation and Night vision. Click any number to type a value, double-click a slider to reset it, or use **Reset section** to reset a whole card.
+- **Filters:** Brightness, Contrast, Shadows, Highlights, Saturation, Temperature, Tint, Hue rotation and Night vision. Click any number to type a value, double-click a slider to reset it, or use **Reset all**.
 - **Presets:** Grass, Winter, Desert and Night Vision, each with its own picture in the preview. If you edit a preset, your changes go into **Custom** and the preset itself stays the same.
 - **My profiles:** **Save as profile** stores the current values. Use a profile's ⋯ menu to rename, duplicate, bind a key, export or delete it.
 - **Import / Export:** Profiles can be shared as `.json` files or as a one-line share code (`VIVID1:…`) you can paste in Discord.
 - **Hotkeys:** These work while the game has focus. The defaults are:
   - `F8`: filters on/off
   - `F9`: next profile
-  - `Ctrl+F8`: black holo on/off
 
   Each profile can also have its own key. Pressing that key a second time turns filters off, so it's easy to compare with and without filters.
-- **Black holo (Rust):** The **Holo** tab turns just the holosight's reticle black, in hip fire and when aiming. Nothing else on screen changes:
-  - **Only where the holo is.** Aiming down sights, the reticle sits in the middle of the screen, so that circle is always watched. In hip fire it learns where the holo sits on your gun the first time you look around (about half a second of moving the mouse): the reticle stays in the same spot on screen while the world slides past, and anything that moves along with the world is ignored. Red and orange things anywhere else (wood, rust, skin, fire, barrels, signs) stay as they are.
-  - **The whole reticle.** The reticle's own colour (bright and saturated, unlike lit red things in the world), its over-bright white-hot core, and its glow within 3 px all turn black, with a soft 1 px edge.
-  - **How.** While Rust is in front, Desktop Duplication hands over each finished frame, a pixel shader swaps the reticle's colour and the result is shown in a click-through window that's left out of screen captures. Every pixel goes through the shader in the same frame, so the recolour stays on the reticle as it sways and recoils. A 16×16-pixel summary of each frame is read back (without waiting on the GPU) to find where the holo is. Pick the reticle color you use in Rust, what it turns into (black by default), and whether it only runs while Rust is in front. Rust has to be in borderless or windowed mode, and Windows 10 version 2004 or newer is needed.
+- **Auto night mode (Auto tab):** Switches to your night profile when the game gets dark and back when it's light again, with a slow fade. It has to stay dark for a few seconds, so doorways and torches don't set it off. Drag the marker on the brightness bar to switch earlier or later. Pick a profile yourself with a hotkey and it leaves you alone until morning.
+- **Filters only in game (Auto tab):** Your desktop keeps its normal colors and filters come on when a game from your list is in front. Rust is on the list already.
+- **Color blind modes:** Red, green and blue, with a strength slider, on top of every profile (**Settings → Color vision**).
+- **Smooth changes:** Profiles fade into each other instead of snapping. Turn it off in **Settings → Behavior**.
 - **Automatic updates:** Fjord Vision checks this repository's releases, downloads the new version and swaps it in place, whatever you named the file. A **Restart to update** button appears when it's ready. Turn it off or check by hand in **Settings → Updates**.
 - **On-screen messages:** A short message appears when a hotkey switches something while you're in game.
 - **Tray, start with Windows, start minimized, single instance.**
@@ -40,7 +39,7 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
 
 The preset cards and the live preview can show your own game screenshots instead of the built-in artwork.
 
-- **In the app:** open a preset's ⋯ menu and choose **Set card image…**. To change the preview, right-click it and choose **Use my own screenshot…**, or use **Settings → Preview screenshot**. Your choices are saved in `%AppData%\Vivid\images`.
+- **In the app:** open a preset's ⋯ menu and choose **Set card image…**. To change the preview, press the camera on it: **Take a picture of my screen** hides the window and uses whatever is behind it (your game, say), or choose a screenshot file. Your choices are saved in `%AppData%\Vivid\images`.
 - **For everyone who runs your copy:** create an `images` folder next to the exe and put screenshots in it named `grass.jpg`, `winter.jpg`, `desert.jpg`, `night-vision.jpg`, `custom.jpg` or `preview.jpg`.
 - **Built into the exe:** put the same files in `assets/presets` and rebuild.
 
@@ -54,7 +53,9 @@ Any preset without an image keeps the generated artwork.
 | Brightness / contrast | Yes | Yes |
 | Saturation | Yes, including desaturation | Through NVIDIA Digital Vibrance (NVIDIA GPUs only) |
 | Hue rotation | Yes | No |
-| Night vision | Yes (always uses the gamma ramp) | Yes |
+| Temperature / tint | Yes | Yes |
+| Color blind modes | Yes | No |
+| Night vision, shadows, highlights | Yes (always use the gamma ramp) | Yes |
 | Exclusive fullscreen games | Usually no; run the game in borderless or windowed mode | Yes |
 
 **Strong night vision limited?** By default Windows limits how far gamma curves can move. Fjord Vision applies the strongest curve Windows accepts and tells you when it's capped. **Settings → Full gamma range → Unlock** sets the `GdiIcmGammaRange` registry value. This needs admin approval and a restart.
@@ -83,7 +84,7 @@ sudo apt install dotnet-sdk-8.0 mono-devel
 ./build.sh
 ```
 
-This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes and the holo reticle detection. `tests/gpu/check.sh` runs the holo's real shaders through Direct3D 11 (on Windows, or on Linux under Wine with `wine64`, `g++-mingw-w64-x86-64` and `xvfb`) and checks every pixel against the CPU matcher; screenshots dropped in `tests/gpu/shots` are checked too. `tests/gpu/run.sh` builds `bin/GpuSmoke.exe`, which does the same with the app's own Direct3D code (Windows only).
+This writes `bin/Vivid.exe`. `tests/run.sh` runs the logic tests: the color matrix math, gamma ramps, settings and profile files, share codes, fades, color vision correction, and the auto night and only-in-game rules.
 
 Code layout:
 
@@ -92,8 +93,8 @@ Code layout:
 | `src/ColorMath.cs` | The filter math: the 5×5 matrix and the gamma curves |
 | `src/ColorEngine.cs` | Applies filters through the matrix, gamma ramp or NVIDIA vibrance, and restores them |
 | `src/NvVibrance.cs` | NVIDIA Digital Vibrance through `nvapi64.dll` |
-| `src/Holo.cs` | The black holo: the colour rules, the CPU matcher used for the preview, `HoloZones` (finding where the holo is) and the overlay window and its thread |
-| `src/HoloGpu.cs` | The black holo on the GPU: screen capture, the recolour shaders and the swap chain |
+| `src/AutoNight.cs` | Auto night mode: reading how bright the screen is and deciding day or night |
+| `src/GameWatch.cs` | Which program is in front |
 | `src/Overlays.cs` | The click-through overlay window and the on-screen messages |
 | `src/AppController.cs` | App state, profiles and hotkeys |
 | `src/AppInfo.cs` | Name, version, fjord.wtf link and the GitHub repo used for updates |
@@ -103,10 +104,10 @@ Code layout:
 
 Releases are built by GitHub Actions, and every copy of Fjord Vision (and of Vivid 1.3 and later) updates itself from the latest one.
 
-1. Raise `Version` in `src/AppInfo.cs` (for example `1.5.0` → `1.5.1`).
+1. Raise `Version` in `src/AppInfo.cs` (for example `2.0.0` → `2.0.1`).
 2. Commit and push to `main`.
 
-The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v1.5.1` with two copies of the exe: `Fjord-Vision.exe` for new downloads and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
+The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.0.1` with two copies of the exe: `Fjord-Vision.exe` for new downloads and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
 
 ## Branding
 

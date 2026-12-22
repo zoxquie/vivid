@@ -98,7 +98,7 @@ namespace Vivid
             w = Math.Max(1, w); h = Math.Max(1, h);
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             string sk = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(src) + ":" + src.Width + "x" + src.Height + "|" + w + "x" + h + "|" + radius.ToString("F1", inv) + "|" + focusX.ToString("F2", inv);
-            string k = sk + "|" + (v == null ? "raw" : string.Format(inv, "{0:F3}|{1:F3}|{2:F3}|{3:F1}|{4:F3}", v.Brightness, v.Contrast, v.Saturation, v.Hue, v.NightVision));
+            string k = sk + "|" + (v == null ? "raw" : v.Key() + ColorMath.AssistKey);
             if (fitted.TryGetValue(k, out var hit))
             {
                 fittedOrder.Remove(k); fittedOrder.AddFirst(k);
@@ -195,7 +195,7 @@ namespace Vivid
             }
             int o0 = (int)Math.Round(off[0] * F), o1 = (int)Math.Round(off[1] * F), o2 = (int)Math.Round(off[2] * F);
             var lut = new byte[1024];
-            for (int i = 0; i < 1024; i++) lut[i] = (byte)Math.Round(ColorMath.NightCurve(i / 1023.0, v.NightVision) * 255);
+            for (int i = 0; i < 1024; i++) lut[i] = (byte)Math.Round(ColorMath.ToneCurve(i / 1023.0, v) * 255);
             int[] t00 = t[0], t01 = t[1], t02 = t[2], t10 = t[3], t11 = t[4], t12 = t[5], t20 = t[6], t21 = t[7], t22 = t[8];
             // split big pictures across cores (by rows) so dragging a slider over a large preview stays smooth
             int parts = w * h < 60000 ? 1 : Math.Min(Environment.ProcessorCount, 8);
@@ -284,8 +284,7 @@ namespace Vivid
 
         public static Bitmap Filtered(FilterValues v)
         {
-            string k = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F3}|{1:F3}|{2:F3}|{3:F1}|{4:F3}",
-                v.Brightness, v.Contrast, v.Saturation, v.Hue, v.NightVision);
+            string k = v.Key() + ColorMath.AssistKey;
             for (int i = 0; i < 2; i++) if (filtered[i] != null && filteredKey[i] == k) { filteredNext = 1 - i; return filtered[i]; }
             int slot = filteredNext;
             filteredNext = 1 - slot;
@@ -314,7 +313,7 @@ namespace Vivid
             float a20 = (float)a[2, 0], a21 = (float)a[2, 1], a22 = (float)a[2, 2];
             float o0 = (float)off[0], o1 = (float)off[1], o2 = (float)off[2];
             var lut = new byte[1024];
-            for (int i = 0; i < 1024; i++) lut[i] = (byte)Math.Round(ColorMath.NightCurve(i / 1023.0, v.NightVision) * 255);
+            for (int i = 0; i < 1024; i++) lut[i] = (byte)Math.Round(ColorMath.ToneCurve(i / 1023.0, v) * 255);
             const float inv = 1f / 255f;
             var s = srcBuf; var d = dstBuf;
             for (int i = 0; i < s.Length; i += 4)
@@ -549,16 +548,23 @@ namespace Vivid
         /// <summary>Big main-page look: the picture fills the card and the label sits on it.</summary>
         public bool Hero;
         static AppController Ctl => Ui.Form.Ctl;
+        readonly Button snap;
+
+        public LivePreview()
+        {
+            snap = Add(new Button { Icon = Icons.Camera, Style = BtnStyle.Ghost, IconSize = 17, Radius = 15, IconColorFn = () => Theme.White(235), Hint = "Use a picture of your own screen, or change the preview picture" });
+            snap.OnClick = () => Ui.Form.PreviewMenu(new PointF(snap.Bounds.Right - 230 * S, snap.Bounds.Bottom + 6 * S));
+        }
 
         public override bool Interactive => true;
         public override Cursor Cursor => Cursors.SizeWE;
-        public override string Tooltip => dragging ? null : "Before: the picture with no filter. After: with the preset or changes you're looking at. Drag to compare, right-click to use your own screenshot.";
+        public override string Tooltip => dragging ? null : "Before: the picture with no filter. After: with the preset or changes you're looking at. Drag to compare.";
 
         public RectangleF ImageRect
         {
             get
             {
-                if (Hero) { float hp = 8 * S; return RectangleF.Inflate(Bounds, -hp, -hp); }
+                if (Hero) return Bounds;
                 float pad = 12 * S, top = 50 * S;
                 return new RectangleF(Bounds.X + pad, Bounds.Y + top, Bounds.Width - 2 * pad, Bounds.Height - top - pad);
             }
@@ -603,7 +609,7 @@ namespace Vivid
         public override void Paint(Graphics g)
         {
             var r = Bounds;
-            Theme.Card(g, r, 18);
+            if (!Hero) Theme.Card(g, r, 18);
             var (vals, label, hovering, shown) = Source();
             vals = AsShown(vals);
             bool editing = Ctl.Editing;
@@ -624,7 +630,7 @@ namespace Vivid
             }
 
             var imgF = ImageRect;
-            float rad = (Hero ? 13 : 12) * S;
+            float rad = (Hero ? 20 : 12) * S;
             {
                 // both halves are pre-made at the exact on-screen size, so this is two straight copies
                 var img = new RectangleF((float)Math.Round(imgF.X), (float)Math.Round(imgF.Y), (float)Math.Round(imgF.Width), (float)Math.Round(imgF.Height));
@@ -654,14 +660,14 @@ namespace Vivid
                     g.DrawLines(p, new[] { new PointF(cx + 3 * S, cy - a), new PointF(cx + 3 * S + a, cy), new PointF(cx + 3 * S, cy + a) });
                 }
 
-                Badge(g, "BEFORE", new PointF(img.X + 12 * S, img.Bottom - 12 * S), left: true, show: Split > 0.2f, accent: Color.Empty);
-                Badge(g, "AFTER", new PointF(img.Right - 12 * S, img.Bottom - 12 * S), left: false, show: Split < 0.8f, accent: editing && !hovering ? Theme.Amber : Theme.Accent);
+                Badge(g, "BEFORE", new PointF(img.X + 14 * S, img.Bottom - 14 * S), left: true, show: Split > 0.2f, accent: Color.Empty);
+                Badge(g, "AFTER", new PointF(img.Right - 14 * S, img.Bottom - 14 * S), left: false, show: Split < 0.8f, accent: editing && !hovering ? Theme.Amber : Theme.Accent);
                 if (Hero)
                 {
                     // label on the picture: a dark glass pill with a status dot
                     var hf = Theme.F(12.5f, semibold: true);
                     float tw = Math.Min(img.Width * 0.6f, Theme.Measure(chip, hf).Width);
-                    var pill = new RectangleF(img.X + 12 * S, img.Y + 12 * S, tw + 38 * S, 30 * S);
+                    var pill = new RectangleF(img.X + 14 * S, img.Y + 14 * S, tw + 38 * S, 30 * S);
                     Theme.FillRound(g, pill, 15 * S, Theme.Black(150));
                     Theme.StrokeRound(g, pill, 15 * S, lit ? Theme.WithAlpha(chipCol, 150) : Theme.White(40), Math.Max(1, S));
                     float dd = 7 * S;
@@ -669,7 +675,15 @@ namespace Vivid
                     using (var b = new SolidBrush(lit ? chipCol : Theme.Accent)) g.FillEllipse(b, dotR);
                     Theme.Txt(g, chip, hf, Theme.White(240), new RectangleF(dotR.Right + 8 * S, pill.Y, tw + 4 * S, pill.Height));
                 }
-                Theme.StrokeRound(g, img, rad, Theme.White(26), Math.Max(1, S));
+                Theme.StrokeRound(g, img, rad, Theme.White(34), Math.Max(1, S));
+                snap.Visible = Hero;
+                if (Hero)
+                {
+                    snap.Bounds = new RectangleF(img.Right - 14 * S - 32 * S, img.Y + 13 * S, 32 * S, 32 * S);
+                    Theme.FillRound(g, snap.Bounds, 16 * S, Theme.Black(150));
+                    Theme.StrokeRound(g, snap.Bounds, 16 * S, Theme.White(40), Math.Max(1, S));
+                    snap.Paint(g);
+                }
             }
         }
 

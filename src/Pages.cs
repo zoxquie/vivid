@@ -78,7 +78,7 @@ namespace Vivid
         /// <summary>Colour matrix that greys out and darkens artwork on cards that aren't picked.</summary>
         static System.Drawing.Imaging.ImageAttributes ArtLook(float t)
         {
-            float sat = 0.35f + 0.65f * t, bri = 0.62f + 0.38f * t;
+            float sat = 0.8f + 0.2f * t, bri = 0.8f + 0.2f * t;
             float lr = 0.2126f * (1 - sat), lg = 0.7152f * (1 - sat), lb = 0.0722f * (1 - sat);
             var m = new System.Drawing.Imaging.ColorMatrix(new[]
             {
@@ -100,7 +100,7 @@ namespace Vivid
             Layout(Bounds);
             var r = Bounds;
             bool sel = Ctl.EditSelected.Id == P.Id;
-            bool live = Ctl.Editing && Ctl.Settings.FiltersOn && Ctl.Settings.SelectedProfileId == P.Id && !sel;
+            bool live = Ctl.Settings.FiltersOn && !Ctl.Waiting && Ctl.OnScreen.Id == P.Id && !sel;
             bool hov = Ui.Hover == this || (more != null && Ui.Hover == more);
             float h = Q(Anim.To(this, "hover", hov ? 1 : 0, 16f));
             float selT = Q(Anim.To(this, "sel", sel ? 1 : 0, 12f));
@@ -110,7 +110,7 @@ namespace Vivid
             var v = P.Values;
             string ck = RenderCache.Key("pcard", P.Id, P.Name, r.Width, r.Height, h, selT, sel, live, hov && more != null, keyText,
                 art == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(art),
-                P.BuiltIn ? "" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F3},{1:F3},{2:F3},{3:F1},{4:F3}", v.Brightness, v.Contrast, v.Saturation, v.Hue, v.NightVision));
+                P.BuiltIn ? "" : v.Key() + ColorMath.AssistKey);
             float pad = 10 * S + 2;
             RenderCache.Draw(g, ck, RectangleF.Inflate(r, pad, pad), gg => PaintCard(gg, r, sel, live, hov, h, selT, keyText, art, shot));
             if (more != null && hov) more.Paint(g);
@@ -186,7 +186,7 @@ namespace Vivid
             if (live)
             {
                 var lf = Theme.F(9.5f, semibold: true);
-                const string lt = "ON SCREEN";
+                const string lt = "LIVE";
                 float lw = Theme.Measure(lt, lf).Width + 14 * S, lh = 20 * S;
                 var lr = new RectangleF(right - lw, r.Y + (r.Height - lh) / 2, lw, lh);
                 Theme.FillRound(g, lr, lh / 2, Theme.WithAlpha(Theme.Bg, 200));
@@ -207,7 +207,7 @@ namespace Vivid
 
             bool user = !P.BuiltIn;
             var nameR = new RectangleF(x, r.Y, Math.Max(10, right - x), user ? r.Height * 0.62f : r.Height);
-            Color nameCol = Theme.Mix(Theme.Hex("#8A9AA4"), Theme.Text, t);
+            Color nameCol = Theme.Mix(Theme.Hex("#C6D3D9"), Theme.Text, t);
             Theme.TxtShadow(g, P.Name, Theme.F(15, semibold: true, bold: true), nameCol, nameR);
             if (user)
             {
@@ -275,15 +275,19 @@ namespace Vivid
             secTone = center.Add(new Section("Light and tone", null, null, Theme.Amber) { Compact = true });
             secTone.AddRow(MakeRow(FilterParam.Brightness, SliderLook.Neutral, Theme.Amber));
             secTone.AddRow(MakeRow(FilterParam.Contrast, SliderLook.Neutral, Theme.Amber));
+            secTone.AddRow(MakeRow(FilterParam.Shadows, SliderLook.Neutral, Theme.Amber));
+            secTone.AddRow(MakeRow(FilterParam.Highlights, SliderLook.Neutral, Theme.Amber));
 
             secColor = center.Add(new Section("Color", null, null, Theme.Green) { Compact = true });
             secColor.AddRow(MakeRow(FilterParam.Saturation, SliderLook.Green, Theme.Green,
                 note: () => Ctl.Settings.Engine == EngineMode.GammaRamp ? (Ctl.Settings.UseNvVibrance ? "via NVIDIA vibrance" : "needs Screen matrix") : null));
+            secColor.AddRow(MakeRow(FilterParam.Temperature, SliderLook.Warmth, Theme.Green));
+            secColor.AddRow(MakeRow(FilterParam.Tint, SliderLook.Tint, Theme.Green));
             secColor.AddRow(MakeRow(FilterParam.Hue, SliderLook.Rainbow, Theme.Green,
                 enabled: () => Ctl.Settings.Engine == EngineMode.ScreenMatrix,
                 note: () => Ctl.Settings.Engine == EngineMode.GammaRamp ? "Screen matrix only" : null));
 
-            secNight = center.Add(new Section("Night vision", null, null, Theme.Blue) { Compact = true });
+            secNight = center.Add(new Section("Night", null, null, Theme.Blue) { Compact = true });
             secNight.AddRow(MakeRow(FilterParam.NightVision, SliderLook.Accent, Theme.Blue));
 
             // ---- bottom bar
@@ -339,7 +343,7 @@ namespace Vivid
             adjustCard.Bounds = new RectangleF(rx, top, rightW, bodyBottom - top);
             float lw = Theme.Measure("Reset all", Theme.F(13, true)).Width + 34 * S;
             resetAll.Bounds = new RectangleF(adjustCard.Bounds.Right - 12 * S - lw, top + 13 * S, lw, 28 * S);
-            center.Bounds = new RectangleF(rx + 20 * S, top + 54 * S, rightW - 40 * S, adjustCard.Bounds.Bottom - 10 * S - (top + 54 * S));
+            center.Bounds = new RectangleF(rx + 20 * S, top + 54 * S, rightW - 40 * S, adjustCard.Bounds.Bottom - 6 * S - (top + 54 * S));
             LayoutCenter();
             LayoutBar();
         }
@@ -371,7 +375,7 @@ namespace Vivid
         {
             var r = center.Bounds;
             float y = r.Y - center.Offset;
-            float gap = 12 * S;
+            float gap = 8 * S;
             var secs = new[] { secTone, secColor, secNight };
             var rows = secs.SelectMany(x => x.Rows).OfType<SliderRow>().ToList();
             foreach (var row in rows) row.Spare = 0;
@@ -380,7 +384,7 @@ namespace Vivid
             {
                 // room to spare: give the rows a little air (up to 12 px each), then the gaps between groups
                 float extra = r.Height - 2 * S - total;
-                float perRow = Math.Min(10f, extra / S * 0.75f / Math.Max(1, rows.Count));
+                float perRow = Math.Min(14f, extra / S * 0.75f / Math.Max(1, rows.Count));
                 foreach (var row in rows) row.Spare = perRow;
                 gap += Math.Min(8 * S, Math.Max(0, extra - perRow * S * rows.Count) / (secs.Length - 1));
                 total = secs.Sum(x => x.MeasureHeight(r.Width)) + gap * (secs.Length - 1);
@@ -477,11 +481,11 @@ namespace Vivid
             float x = r.X + 20 * S;
             var c = Ctl.StatusColor;
             float cy = r.Y + r.Height / 2;
-            Theme.PulseDot(g, new PointF(x + 4 * S, cy), 8 * S, c, Ctl.Settings.FiltersOn && !Ctl.PendingChanges);
+            Theme.PulseDot(g, new PointF(x + 4 * S, cy), 8 * S, c, false);
             float maxW = autoToggle.Bounds.X - 16 * S - (x + 20 * S);
             string line = Ctl.StatusLine;
             var eng = Ctl.Engine;
-            bool engIssue = Ctl.Settings.FiltersOn && !Ctl.PendingChanges && (eng.Health == EngineHealth.Error || eng.Health == EngineHealth.Warning);
+            bool engIssue = Ctl.Settings.FiltersOn && !Ctl.Waiting && !Ctl.PendingChanges && (eng.Health == EngineHealth.Error || eng.Health == EngineHealth.Warning);
             var lf = Theme.F(14, semibold: true);
             float tw = Math.Min(Math.Max(20, maxW), Theme.Measure(line, lf).Width + 2 * S);
             Theme.Txt(g, line, lf, Theme.Text, new RectangleF(x + 20 * S, r.Y, tw, r.Height));
@@ -492,295 +496,208 @@ namespace Vivid
         }
     }
 
-    // ================================================================== black holo page
+    // ================================================================== auto page
 
-    /// <summary>Before/after demo of the holo recolor on a picture, using the exact same matcher as the overlay.</summary>
-    public sealed class HoloPreview : Widget
+    /// <summary>
+    /// Day and night side by side, each with its own profile on its own picture, and under them how bright the game
+    /// is with the point where day turns to night. Drag that point to switch earlier or later.
+    /// </summary>
+    public sealed class DayNight : Widget
     {
-        public float Split = 0.5f;
-        bool dragging;
-        Bitmap before, after;
-        string key;
-        readonly HoloMatcher matcher = new HoloMatcher();
-        readonly HoloZones zones = new HoloZones();
         static AppController Ctl => Ui.Form.Ctl;
+        readonly Tile day, night;
+        readonly Meter meter;
 
-        public override bool Interactive => true;
-        public override Cursor Cursor => Cursors.SizeWE;
-        public override string Tooltip => dragging ? null : "Before: the holo as Rust draws it. After: what " + AppInfo.Name + " turns it into. The marker on the right has the same colour and stays as it is. Drag to compare.";
-        public override void MouseDown(PointF p, MouseButtons b) { if (b == MouseButtons.Left) { dragging = true; Move(p); } }
-        public override void MouseDrag(PointF p) { if (dragging) Move(p); }
-        public override void MouseUp(PointF p, bool inside, MouseButtons b) { dragging = false; }
-        public override void DoubleClick(PointF p) { Split = 0.5f; Ui.Invalidate(); }
-        void Move(PointF p) { var r = ImageRect; Split = Math.Max(0.02f, Math.Min(0.98f, (p.X - r.X) / r.Width)); Ui.Invalidate(); }
-
-        RectangleF ImageRect => RectangleF.Inflate(Bounds, -12 * S, -12 * S);
-
-        unsafe void Build(int w, int h)
+        public DayNight()
         {
-            var hs = Ctl.Settings.Holo;
-            var picture = Scene.PreviewPicture(Ctl.Find("builtin.summer"));
-            string k = w + "x" + h + "|" + hs.Target + "|" + hs.Output + "|" + hs.Tolerance + "|" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(picture);
-            if (k == key && before != null) return;
-            key = k;
-            before?.Dispose(); after?.Dispose();
-            before = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(before))
+            day = Add(new Tile { Night = false });
+            night = Add(new Tile { Night = true });
+            meter = Add(new Meter());
+        }
+
+        public void Layout(RectangleF r)
+        {
+            Bounds = r;
+            float pad = 14 * S, gap = 12 * S, mh = 62 * S;
+            float w = (r.Width - 2 * pad - gap) / 2, h = r.Height - pad - mh;
+            day.Bounds = new RectangleF(r.X + pad, r.Y + pad, w, h);
+            night.Bounds = new RectangleF(day.Bounds.Right + gap, r.Y + pad, w, h);
+            meter.Bounds = new RectangleF(r.X + pad, r.Bottom - mh, r.Width - 2 * pad, mh);
+        }
+
+        protected override void PaintSelf(Graphics g) => Theme.Card(g, Bounds, 20);
+
+        sealed class Tile : Widget
+        {
+            public bool Night;
+            public override bool Interactive => true;
+            public override string Tooltip => Night ? "Pick the profile for night" : "Your picked profile. Change it on the Filters page";
+            public override void Click()
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                Scene.DrawCover(g, picture, new RectangleF(0, 0, w, h), 0.5f);
-                using (var dim = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(dim, 0, 0, w, h);
-                var col = Color.FromArgb(hs.Target);
-                // something else in the world with the same colour (a painted marker): it must stay as it is
-                var mk = new RectangleF(w * 0.84f, h * 0.6f, Math.Max(12, w * 0.07f), Math.Max(18, h * 0.12f));
-                using (var post = new SolidBrush(Color.FromArgb(255, 58, 50, 44))) g.FillRectangle(post, mk.X + mk.Width * 0.42f, mk.Bottom, mk.Width * 0.16f, h * 0.2f);
-                using (var paint = new SolidBrush(col)) using (var path = Theme.Round(mk, 3)) g.FillPath(paint, path);
-                using (var band = new SolidBrush(Color.FromArgb(90, 0, 0, 0))) g.FillRectangle(band, mk.X, mk.Y + mk.Height * 0.45f, mk.Width, mk.Height * 0.12f);
-                // a holosight seen from behind: dark frame, tinted glass, glowing ring and dot
-                float cx = w / 2f, cy = h / 2f, R = Math.Min(w, h) * 0.08f;
-                var glass = new RectangleF(cx - R * 2.6f, cy - R * 2.0f, R * 5.2f, R * 4.0f);
-                using (var frame = new Pen(Color.FromArgb(235, 28, 30, 32), R * 0.45f)) using (var path = Theme.Round(glass, R * 0.5f)) g.DrawPath(frame, path);
-                using (var tint = new SolidBrush(Color.FromArgb(40, 120, 200, 200))) using (var path = Theme.Round(glass, R * 0.5f)) g.FillPath(tint, path);
-                for (int i = 4; i >= 1; i--)
-                    using (var glow = new Pen(Color.FromArgb(28, col), R * 0.08f + i * R * 0.07f)) g.DrawEllipse(glow, cx - R, cy - R, 2 * R, 2 * R);
-                using (var ring = new Pen(col, Math.Max(2f, R * 0.09f))) g.DrawEllipse(ring, cx - R, cy - R, 2 * R, 2 * R);
-                float d = Math.Max(3f, R * 0.16f);
-                using (var b = new SolidBrush(col)) g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
-                // the over-bright middle of the dot
-                using (var hot = new SolidBrush(Color.FromArgb(235, 255, 236, 230))) g.FillEllipse(hot, cx - d * 0.22f, cy - d * 0.22f, d * 0.44f, d * 0.44f);
+                if (Night) Ui.Form.NightMenu(new PointF(Bounds.X + 14 * S, Bounds.Bottom - 6 * S));
+                else Ui.Form.ShowPage(PageId.Filters);
             }
 
-            // run the real matcher over it, then lay its output on top
-            after = (Bitmap)before.Clone();
-            var rect = new Rectangle(0, 0, w, h);
-            var src = before.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            var dst = after.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
-            var overlay = new byte[w * h * 4];
-            try
+            protected override void PaintSelf(Graphics g)
             {
-                matcher.Resize(w, h);
-                matcher.Configure(hs);
-                // the same zones the live holo starts with: the aiming circle in the middle
-                zones.Resize(matcher.TilesW, matcher.TilesH, w, h);
-                matcher.Zone = zones.Zone;
-                fixed (byte* op = overlay) matcher.Process((byte*)src.Scan0, op, Color.FromArgb(hs.Output));
-                byte* dp = (byte*)dst.Scan0;
-                for (int i = 0; i < w * h; i++)
+                var p = Night ? Ctl.NightProfile : Ctl.Selected;
+                bool on = Ctl.Settings.FiltersOn && !Ctl.Waiting && Ctl.NightOnScreen == Night;
+                bool usable = !Night || Ctl.Settings.AutoNight;
+                float t = Anim.To(this, "lit", usable ? (on ? 1f : 0.72f) : 0.25f, 9f);
+                var img = new RectangleF((float)Math.Round(Bounds.X), (float)Math.Round(Bounds.Y), (float)Math.Round(Bounds.Width), (float)Math.Round(Bounds.Height));
+                float rad = 13 * S;
+                var pic = Scene.PreviewPicture(p, Ctl.Find("builtin.summer"));
+                var bmp = Scene.FilteredAt(pic, Ctl.ValuesOf(p), (int)img.Width, (int)img.Height, rad, 0.5f);
+                RenderCache.Blit(g, bmp, (int)img.X, (int)img.Y);
+                Theme.FillRound(g, img, rad, Theme.WithAlpha(Theme.Bg, (int)(190 * (1 - t) + 20 - 20 * HoverT)));
+                using (var shade = Theme.Gradient(new RectangleF(img.X, img.Bottom - 84 * S, img.Width, 85 * S), Theme.WithAlpha(Theme.Bg, 0), Theme.WithAlpha(Theme.Bg, 215), 90f))
+                using (var clip = Theme.Round(img, rad))
                 {
-                    int a = overlay[i * 4 + 3];
-                    if (a == 0) continue;
-                    for (int c = 0; c < 3; c++) dp[i * 4 + c] = (byte)(overlay[i * 4 + c] + dp[i * 4 + c] * (255 - a) / 255);
+                    var st = g.Save();
+                    g.SetClip(clip, CombineMode.Intersect);
+                    g.FillRectangle(shade, img.X, img.Bottom - 83 * S, img.Width, 83 * S);
+                    g.Restore(st);
                 }
+                Color tint = Night ? Theme.Blue : Theme.Amber;
+                float ic = 22 * S, x = img.X + 16 * S, y = img.Bottom - 50 * S;
+                (Night ? (Icons.Drawer)Icons.Moon : Icons.Sun)(g, new RectangleF(x, y + 7 * S, ic, ic), tint);
+                Theme.Txt(g, Night ? "NIGHT" : "DAY", Theme.F(10.5f, semibold: true), Theme.Mix(tint, Color.White, 0.25f), new RectangleF(x + ic + 12 * S, y - 2 * S, 120 * S, 18 * S));
+                string name = Night && !usable ? p.Name + " (off)" : p.Name;
+                var nf = Theme.F(16, semibold: true);
+                float nw = Math.Min(img.Width - 130 * S, Theme.Measure(name, nf).Width + 4 * S);
+                Theme.TxtShadow(g, name, nf, Theme.Text, new RectangleF(x + ic + 12 * S, y + 13 * S, nw, 24 * S));
+                if (Night) Icons.Chevron(g, new RectangleF(x + ic + 14 * S + nw, y + 18 * S, 15 * S, 15 * S), Theme.TextMuted);
+                if (on)
+                {
+                    var f = Theme.F(10.5f, semibold: true);
+                    float w = Theme.Measure("ON SCREEN", f).Width + 20 * S;
+                    var pill = new RectangleF(img.Right - 14 * S - w, img.Y + 14 * S, w, 24 * S);
+                    Theme.FillRound(g, pill, 12 * S, Theme.Black(160));
+                    Theme.StrokeRound(g, pill, 12 * S, Theme.WithAlpha(Theme.Accent, 170), Math.Max(1, S));
+                    Theme.Txt(g, "ON SCREEN", f, Theme.AccentLight, pill, Theme.H.Center);
+                }
+                Theme.StrokeRound(g, img, rad, on ? Theme.WithAlpha(Theme.Accent, 190) : Theme.White((int)(30 + 40 * HoverT)), (on ? 1.6f : 1f) * Math.Max(1, S));
             }
-            finally { before.UnlockBits(src); after.UnlockBits(dst); }
         }
 
-        protected override void PaintSelf(Graphics g)
+        sealed class Meter : Widget
         {
-            var r = Bounds;
-            Theme.Card(g, r, 20);
-            var img = ImageRect;
-            int ix = (int)Math.Round(img.X), iy = (int)Math.Round(img.Y), iw = (int)Math.Round(img.Width), ih = (int)Math.Round(img.Height);
-            if (iw < 10 || ih < 10) return;
-            Build(iw, ih);
-            using (var clip = Theme.Round(new RectangleF(ix, iy, iw, ih), 14 * S))
+            bool dragging;
+            public override bool Interactive => Ctl.Settings.AutoNight;
+            public override Cursor Cursor => Interactive ? Cursors.SizeWE : null;
+            public override string Tooltip => dragging ? null : "Drag to set how dark it has to be. Further right switches earlier at dusk";
+
+            // Dark values get more room: that's where day turns to night.
+            static float Pos(double level) => (float)Math.Sqrt(ColorMath.Clamp01(level));
+            RectangleF Track => new RectangleF(Bounds.X + 4 * S, Bounds.Y + 36 * S, Bounds.Width - 8 * S, 8 * S);
+
+            void Drag(PointF p)
             {
-                var st = g.Save();
-                g.SetClip(clip, CombineMode.Intersect);
-                int cut = Math.Max(0, Math.Min(iw, (int)Math.Round(iw * Split)));
-                var im = g.InterpolationMode; var pm = g.PixelOffsetMode;
-                g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;
-                if (cut > 0) g.DrawImage(before, new Rectangle(ix, iy, cut, ih), 0, 0, cut, ih, GraphicsUnit.Pixel);
-                if (cut < iw) g.DrawImage(after, new Rectangle(ix + cut, iy, iw - cut, ih), cut, 0, iw - cut, ih, GraphicsUnit.Pixel);
-                g.InterpolationMode = im; g.PixelOffsetMode = pm;
-                float sx = ix + cut;
-                using (var p = new Pen(Color.White, Math.Max(2, 2 * S))) g.DrawLine(p, sx, iy, sx, iy + ih);
-                g.Restore(st);
-                Theme.StrokeRound(g, new RectangleF(ix, iy, iw, ih), 14 * S, Theme.White(30), Math.Max(1, S));
-                Badge(g, "BEFORE", new PointF(ix + 10 * S, iy + ih - 10 * S), true, Split > 0.2f, Color.Empty);
-                Badge(g, "AFTER", new PointF(ix + iw - 10 * S, iy + ih - 10 * S), false, Split < 0.8f, Theme.Accent);
-                var knob = new RectangleF(sx - 15 * S, iy + ih / 2f - 15 * S, 30 * S, 30 * S);
-                Theme.FillRound(g, knob, 15 * S, Color.White);
-                Theme.Txt(g, "‹›", Theme.F(12, semibold: true), Theme.Bg, knob, Theme.H.Center);
+                double f = ColorMath.Clamp01((p.X - Track.X) / Track.Width), level = f * f;
+                double lo = NightDetector.DarkBelow(0), hi = NightDetector.DarkBelow(100);
+                Ctl.SetNightSensitivity((int)Math.Round(100 * ColorMath.Clamp01((level - lo) / (hi - lo))));
             }
-        }
+            public override void MouseDown(PointF p, MouseButtons b) { if (b == MouseButtons.Left) { dragging = true; Drag(p); } }
+            public override void MouseDrag(PointF p) { if (dragging) Drag(p); }
+            public override void MouseUp(PointF p, bool inside, MouseButtons b) { dragging = false; }
 
-        void Badge(Graphics g, string text, PointF anchor, bool left, bool show, Color accent)
-        {
-            if (!show) return;
-            var f = Theme.F(10.5f, semibold: true);
-            var ts = Theme.Measure(text, f);
-            var r = new RectangleF(left ? anchor.X : anchor.X - ts.Width - 16 * S, anchor.Y - 22 * S, ts.Width + 16 * S, 22 * S);
-            Theme.FillRound(g, r, 11 * S, Theme.Black(150));
-            Theme.StrokeRound(g, r, 11 * S, accent.IsEmpty ? Theme.White(40) : Theme.WithAlpha(accent, 170), Math.Max(1, S));
-            Theme.Txt(g, text, f, accent.IsEmpty ? Theme.White(230) : Theme.Mix(accent, Color.White, 0.55f), r, Theme.H.Center);
+            protected override void PaintSelf(Graphics g)
+            {
+                bool on = Ctl.Settings.AutoNight;
+                var t = Track;
+                float cut = t.X + t.Width * Pos(NightDetector.DarkBelow(Ctl.Settings.NightSensitivity));
+                double level = Ctl.Night.Level;
+                string what = Ctl.GameNames;
+                string text = !on ? "Turn on auto night mode to switch by itself"
+                    : level < 0 ? "Brightness shows here once you've played " + what + " with this on"
+                    : (Ctl.GameInFront ? "Now: " : "Last seen in " + what + ": ") + (level < NightDetector.DarkBelow(Ctl.Settings.NightSensitivity) ? "dark" : "light") + ", " + Math.Round(level * 100) + "% brightness";
+                Theme.Txt(g, "Game brightness", Theme.F(13, semibold: true), on ? Theme.Text : Theme.TextDim, new RectangleF(t.X, Bounds.Y + 9 * S, 140 * S, 20 * S));
+                Theme.Txt(g, text, Theme.F(12.5f), on ? Theme.TextMuted : Theme.TextDim, new RectangleF(t.X + 120 * S, Bounds.Y + 9 * S, t.Width - 120 * S, 20 * S), Theme.H.Right);
+
+                Theme.FillRound(g, t, 4 * S, Theme.Black(120));
+                var nr = new RectangleF(t.X, t.Y, cut - t.X, t.Height);
+                var dr = new RectangleF(cut, t.Y, t.Right - cut, t.Height);
+                using (var b = Theme.Gradient(nr, Theme.WithAlpha(Theme.Hex("#1D3F7A"), on ? 255 : 90), Theme.WithAlpha(Theme.Blue, on ? 230 : 70), 0f)) Theme.FillRound(g, nr, 4 * S, b);
+                using (var b = Theme.Gradient(dr, Theme.WithAlpha(Theme.Hex("#7A5B22"), on ? 220 : 60), Theme.WithAlpha(Theme.Amber, on ? 235 : 70), 0f)) Theme.FillRound(g, dr, 4 * S, b);
+                if (on && level >= 0)
+                {
+                    float x = t.X + t.Width * Anim.To(this, "level", Pos(level), 6f), d = 12 * S;
+                    using (var b = new SolidBrush(Theme.Bg)) g.FillEllipse(b, x - d / 2 - 2 * S, t.Y + t.Height / 2 - d / 2 - 2 * S, d + 4 * S, d + 4 * S);
+                    using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, x - d / 2, t.Y + t.Height / 2 - d / 2, d, d);
+                }
+                // the handle: where day turns to night
+                float hw = (4 + 1.5f * HoverT) * S;
+                var hr = new RectangleF(cut - hw / 2, t.Y - 7 * S, hw, t.Height + 14 * S);
+                Theme.FillRound(g, RectangleF.Inflate(hr, 2 * S, 2 * S), hw / 2 + 2 * S, Theme.Bg);
+                Theme.FillRound(g, hr, hw / 2, on ? Theme.Accent : Theme.TextDim);
+            }
         }
     }
 
-    public sealed class HoloPage : Page
+    /// <summary>Things the app does by itself: switching at night, and only running while you play.</summary>
+    public sealed class AutoPage : Page
     {
-        HoloPreview preview;
-        Panel bar;
-        ScrollPanel right;
-        Section secMain, secColor;
-        Toggle onToggle;
-        Label onLabel;
-        Button reset, bindKey;
-        readonly System.Windows.Forms.Timer statsTimer = new System.Windows.Forms.Timer { Interval = 500 };
-        static HoloSettings H => Ctl.Settings.Holo;
-
-        // colours a Rust holosight can be set to, and what it can turn into
-        static readonly (string name, Color c)[] Reticles =
-        {
-            ("Red (Rust's default)", Theme.Hex("#FF2A22")), ("Green", Theme.Hex("#2BFF4A")), ("Blue", Theme.Hex("#2E8BFF")),
-            ("Yellow", Theme.Hex("#FFE600")), ("Magenta", Theme.Hex("#FF2BD6")), ("Cyan", Theme.Hex("#00E5FF")), ("White", Theme.Hex("#FFFFFF")),
-        };
-        static readonly (string name, Color c)[] Outputs =
-        {
-            ("Black", Theme.Hex("#000000")), ("Dark grey", Theme.Hex("#2A2A2A")), ("White", Theme.Hex("#FFFFFF")),
-            ("Green", Theme.Hex("#00FF6A")), ("Cyan", Theme.Hex("#00E5FF")), ("Yellow", Theme.Hex("#FFE600")),
-        };
+        ScrollPanel scroll;
+        DayNight scene;
+        Section secNight, secGame;
 
         public override void Build()
         {
             Children.Clear();
-            preview = Add(new HoloPreview());
-            right = Add(new ScrollPanel { Relayout = LayoutRight });
+            var s = Ctl.Settings;
+            scroll = Add(new ScrollPanel { Relayout = LayoutScroll });
+            scene = scroll.Add(new DayNight());
 
-            secMain = right.Add(new Section("Rust", "Black holo", Icons.Crosshair, Theme.Accent, null));
-            secMain.AddRow(new ControlRow("Black holo",
-                () => "Turns just the holosight's reticle black, in hip fire and when aiming. Nothing else on screen changes. Rust has to run in borderless or windowed mode.",
-                new Toggle { Get = () => H.Enabled, Set = v => Ctl.SetHoloEnabled(v) }, 44, 26));
-            secMain.AddRow(new ControlRow("Only while Rust is in front",
-                () => "Pauses whenever another window is in front, so nothing else on your screen changes.",
-                new Toggle { Get = () => H.OnlyInRust, Set = v => { H.OnlyInRust = v; Ctl.HoloChanged(); } }, 44, 26));
-            int n = Math.Max(1, Math.Min(4, Screen.AllScreens.Length));
-            var opts = new string[n];
-            opts[0] = "Main";
-            for (int i = 1; i < n; i++) opts[i] = "Display " + (i + 1);
-            var disp = secMain.AddRow(new WideRow("Display when Rust isn't in front", new Segmented { Options = opts, Get = () => Math.Min(H.Display, opts.Length - 1), Set = i => { H.Display = i; Ctl.HoloChanged(); } }, 120 * n));
-            disp.Visible = n > 1;
-            secMain.FooterNote = () => "How it finds the holo: aiming down sights, the reticle sits in the middle of your screen, so that spot is always watched. In hip fire it learns where the holo sits on your gun the first time you look around (about half a second of moving the mouse). Only those spots are recoloured, so red and orange things anywhere else stay as they are. It works from a copy of the picture on your graphics card and never touches Rust's files or memory.";
+            secNight = scroll.Add(new Section("Day and night", "Auto night mode", Icons.Moon, Theme.Blue));
+            secNight.AddRow(new ControlRow("Switch when it gets dark", () => "Puts your night profile on when the game goes dark and takes it off when it's light again.",
+                new Toggle { Get = () => s.AutoNight, Set = v => Ctl.SetAutoNight(v) }, 44, 24));
+            Button pick = null;
+            pick = new Button { TextFn = () => Ctl.NightProfile.Name, Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary, OnClick = () => Ui.Form.NightMenu(new PointF(pick.Bounds.X, pick.Bounds.Bottom + 4 * S)) };
+            secNight.AddRow(new ControlRow("Night profile", () => "Used while it's dark. The rest of the time you get the profile you picked.", pick, 170, 38));
+            secNight.FooterNote = () => "It checks three thin lines of the screen every 2 seconds, only while a game from the list is in front, and keeps nothing. Pick a profile yourself with a hotkey and it stays out of your way until morning.";
 
-            secColor = right.Add(new Section("Colours", "Reticle colour", Icons.Drop, Theme.Green, null));
-            secColor.AddRow(new WideRow("Reticle in Rust", Swatches(Reticles, () => H.Target, v => H.Target = v)));
-            secColor.AddRow(new WideRow("Turns into", Swatches(Outputs, () => H.Output, v => H.Output = v)));
-            secColor.AddRow(new SliderRow("Tolerance", 0, 100, 45, 1, () => H.Tolerance, v => { H.Tolerance = (int)Math.Round(v); Ctl.HoloChanged(); },
-                v => (int)v + "%", SliderLook.Neutral, Theme.Text));
-            secColor.FooterNote = () => "Pick the colour your holosight has in Rust. Raise Tolerance if parts of the reticle stay coloured, lower it if things right next to the reticle change.";
-
-            bar = Add(new Panel { Painter = PaintBar });
-            onToggle = Add(new Toggle { Get = () => H.Enabled, Set = v => Ctl.SetHoloEnabled(v) });
-            onLabel = Add(new Label { Text = "Black holo", Font = Theme.F(14) });
-            reset = Add(new Button { Text = "Reset", Icon = Icons.Reset, IconSize = 15, Style = BtnStyle.Secondary, Hint = "Back to the default settings", OnClick = () => Ctl.ResetHolo() });
-            bindKey = Add(new Button
+            secGame = scroll.Add(new Section("Games", "Only while you play", Icons.Bolt, Theme.Accent));
+            secGame.AddRow(new ControlRow("Filters only in game", () => "Your desktop, browser and Discord keep their normal colors. Filters come on when a game below is in front.",
+                new Toggle { Get = () => s.OnlyInGame, Set = v => Ctl.SetOnlyInGame(v) }, 44, 24));
+            foreach (var game in s.Games)
             {
-                TextFn = () => !Ctl.Settings.ToggleHoloKey.IsEmpty ? Ctl.Settings.ToggleHoloKey.ToString() : "Bind key",
-                Icon = Icons.Keyboard, Style = BtnStyle.Secondary, IconSize = 17, Hint = "Key that turns the black holo on or off",
-                OnClick = () => Ui.Form.BindKeyDialog("Black holo on / off", () => Ctl.Settings.ToggleHoloKey, k => Ctl.SetGlobalKey("holo", k))
-            });
-
-            // keep the live numbers in the status bar fresh
-            statsTimer.Tick -= OnStats;
-            statsTimer.Tick += OnStats;
-            statsTimer.Start();
-        }
-
-        void OnStats(object s, EventArgs e)
-        {
-            if (Ui.Form == null || Ui.Form.Current != PageId.Holo || !Ui.Form.Visible || !H.Enabled) return;
-            Ui.Form.Invalidate(Rectangle.Ceiling(bar.Bounds));
-        }
-
-        static SwatchRow Swatches((string name, Color c)[] list, Func<int> get, Action<int> set)
-        {
-            var sw = new SwatchRow();
-            foreach (var item in list)
-            {
-                var cc = item.c;
-                sw.Add(new Swatch { Color = cc, Hint = item.name, SelectedWhen = () => (get() & 0xFFFFFF) == (cc.ToArgb() & 0xFFFFFF), OnClick = () => { set(cc.ToArgb()); Ctl.HoloChanged(); } });
+                var name = game;
+                secGame.AddRow(new ControlRow(GameWatch.Pretty(name), () => name + ".exe",
+                    new Button { Icon = Icons.Trash, Style = BtnStyle.Ghost, IconSize = 16, Hint = "Remove from the list", OnClick = () => { Ctl.RemoveGame(name); Rebuild(); } }, 36, 36));
             }
-            var custom = sw.Add(new Swatch { IsCustom = true });
-            custom.Color = Color.FromArgb(get());
-            custom.SelectedWhen = () => list.All(p => (p.c.ToArgb() & 0xFFFFFF) != (get() & 0xFFFFFF));
-            custom.OnClick = () =>
-            {
-                using (var dlg = new ColorDialog { Color = Color.FromArgb(get()), FullOpen = true })
-                    if (dlg.ShowDialog(Ui.Form) == DialogResult.OK) { set(dlg.Color.ToArgb()); custom.Color = dlg.Color; Ctl.HoloChanged(); }
-            };
-            return sw;
+            Button add = null;
+            add = new Button { Text = "Add", Icon = Icons.Plus, IconSize = 14, Style = BtnStyle.Secondary, OnClick = () => Ui.Form.GameMenu(new PointF(add.Bounds.X, add.Bounds.Bottom + 4 * S), Rebuild) };
+            secGame.AddRow(new ControlRow(s.Games.Count == 0 ? "Add a game" : "Add another game", () => "Pick from the programs you have open.", add, 100, 38));
         }
+
+        void Rebuild() { Build(); Ui.Form.DoLayout(); Ui.Invalidate(); }
 
         public override void Layout(RectangleF area)
         {
             Area = area;
-            float gap = 16 * S;
             float top = area.Y + HeaderH * S;
-            float barH = 66 * S;
-            float barY = area.Bottom - barH;
-            float leftW = Math.Max(300 * S, Math.Min(520 * S, area.Width * 0.42f));
-            preview.Bounds = new RectangleF(area.X, top, leftW, barY - gap - top);
-            right.Bounds = new RectangleF(area.X + leftW + gap, top, area.Width - leftW - gap, barY - gap - top);
-            LayoutRight();
-            bar.Bounds = new RectangleF(area.X, barY, area.Width, barH);
-            float cy = bar.Bounds.Y + barH / 2, bh = 40 * S;
-            float x = bar.Bounds.Right - 12 * S;
-            float kw = Math.Max(118 * S, Theme.Measure(bindKey.TextFn(), Theme.F(13.5f, true)).Width + 56 * S);
-            bindKey.Bounds = new RectangleF(x - kw, cy - bh / 2, kw, bh); x = bindKey.Bounds.X - 10 * S;
-            float rw = Theme.Measure("Reset", Theme.F(13.5f, true)).Width + 52 * S;
-            reset.Bounds = new RectangleF(x - rw, cy - bh / 2, rw, bh); x = reset.Bounds.X - 18 * S;
-            float lw = Theme.Measure("Black holo", Theme.F(14)).Width + 4 * S;
-            onLabel.Bounds = new RectangleF(x - 8 * S - lw, bar.Bounds.Y, lw, barH);
-            onToggle.Bounds = new RectangleF(onLabel.Bounds.X - 10 * S - 42 * S, cy - 12 * S, 42 * S, 24 * S);
+            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
+            LayoutScroll();
         }
 
-        void LayoutRight()
+        void LayoutScroll()
         {
-            var r = right.Bounds;
-            float y = r.Y - right.Offset, gap = 14 * S;
-            var secs = new[] { secMain, secColor };
-            float total = secs.Sum(x => x.MeasureHeight(r.Width)) + gap * (secs.Length - 1);
-            float w = total > r.Height + 1 ? r.Width - 12 * S : r.Width;
-            foreach (var s in secs)
-            {
-                float h = s.MeasureHeight(w);
-                s.Layout(new RectangleF(r.X, y, w, h));
-                y += h + gap;
-            }
-            right.ContentHeight = y - gap + right.Offset - r.Y;
-            if (right.Offset > right.MaxOffset) { right.ClampOffset(); LayoutRight(); }
+            var r = scroll.Bounds;
+            float gap = 16 * S, w = Area.Width, y = r.Y - scroll.Offset, cw = (w - gap) / 2;
+            float below = Math.Max(secNight.MeasureHeight(cw), secGame.MeasureHeight(cw));
+            float sceneH = Math.Max(230 * S, Math.Min(340 * S, r.Height - gap - below));
+            scene.Layout(new RectangleF(r.X, y, w, sceneH));
+            y += sceneH + gap;
+            secNight.Layout(new RectangleF(r.X, y, cw, below));
+            secGame.Layout(new RectangleF(r.X + cw + gap, y, cw, below));
+            scroll.ContentHeight = sceneH + gap + below;
+            if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 
         public override void Paint(Graphics g)
         {
-            Layout(Area);
-            PaintHeader(g, "Black holo", "Turns the Rust holosight's reticle black on screen, whether you're aiming or not.");
+            PaintHeader(g, "Auto", "Set it once: the right filter at the right time, without touching a key.");
             base.Paint(g);
-        }
-
-        void PaintBar(Graphics g, RectangleF r)
-        {
-            Theme.Card(g, r, 18);
-            float x = r.X + 22 * S;
-            Theme.Txt(g, "STATUS", Theme.F(10.5f, semibold: true), Theme.TextDim, new RectangleF(x, r.Y + 12 * S, 200 * S, 16 * S));
-            var o = Ctl.Holo;
-            var st = o?.State ?? HoloOverlay.RunState.Off;
-            string text; Color c; bool pulse = false;
-            if (!H.Enabled) { text = "Off"; c = Theme.TextDim; }
-            else if (st == HoloOverlay.RunState.Unsupported) { text = !Native.IsWindows ? "Only works on Windows" : o.Problem ?? "Stopped: something went wrong (see error.log)"; c = Theme.Red; }
-            else if (st == HoloOverlay.RunState.WaitingForRust) { text = "On · waiting for Rust to be in front"; c = Theme.Amber; }
-            else if (st == HoloOverlay.RunState.Running)
-            {
-                string where = o.HoloFound ? "holo found" : o.HipLearned ? "watching for the holo" : "look around once to find the hip-fire holo";
-                text = "Working · " + where + " · " + o.Fps + " fps"; c = Theme.Green; pulse = true;
-            }
-            else { text = "Starting…"; c = Theme.Amber; }
-            Theme.PulseDot(g, new PointF(x + 4 * S, r.Y + 41 * S), 8 * S, c, pulse);
-            Theme.Txt(g, text, Theme.F(14, semibold: true), Theme.Text, new RectangleF(x + 22 * S, r.Y + 29 * S, Math.Max(20, onToggle.Bounds.X - x - 46 * S), 24 * S));
-            float sx = onLabel.Bounds.Right + 9 * S;
-            using (var p = new Pen(Theme.White(22), Math.Max(1, S))) g.DrawLine(p, sx, r.Y + 18 * S, sx, r.Bottom - 18 * S);
         }
     }
 
@@ -805,7 +722,7 @@ namespace Vivid
                 () => s.Engine == EngineMode.ScreenMatrix
                     ? "Screen matrix: full control over brightness, contrast, saturation and hue. Works in windowed and borderless fullscreen."
                     : "Gamma ramp: uses the monitor's lookup table, so it also works in exclusive fullscreen. No hue control; saturation uses NVIDIA Digital Vibrance.",
-                new Segmented { Options = new[] { "Screen matrix", "Gamma ramp" }, Get = () => (int)s.Engine, Set = i => { Ctl.SetEngine((EngineMode)i); Ui.Form.DoLayout(); } }, 300));
+                new Segmented { Options = new[] { "Screen matrix", "Gamma ramp" }, Get = () => (int)s.Engine, Set = i => { Ctl.SetEngine((EngineMode)i); Ui.Form.DoLayout(); } }, 250));
             eng.AddRow(new ControlRow("NVIDIA Digital Vibrance",
                 () => "In Gamma ramp mode, drive the Saturation slider with the driver's vibrance setting. Your own driver value is put back when you quit. Status: " + Ctl.Engine.NvStatus + ".",
                 new Toggle { Get = () => s.UseNvVibrance, Set = v => { Ctl.SetUseNv(v); Ui.Form.DoLayout(); } }, 44, 24));
@@ -817,11 +734,19 @@ namespace Vivid
             var keys = new Section("Keyboard", "Hotkeys", Icons.Keyboard, Theme.Blue);
             keys.AddRow(KeyRow("Filters on / off", "Turns every filter off and back on.", () => s.ToggleFiltersKey, "filters"));
             keys.AddRow(KeyRow("Next profile", "Cycles through Custom, the built-in presets and your profiles.", () => s.NextProfileKey, "next"));
-            keys.AddRow(KeyRow("Black holo on / off", "Turns the Rust black holo on or off.", () => s.ToggleHoloKey, "holo"));
             keys.AddRow(KeyRow("Show / hide " + AppInfo.Name, "Brings this window up from the tray.", () => s.ShowWindowKey, "window"));
             keys.FooterNote = () => "Hotkeys work while you play. A key bound here is reserved for " + AppInfo.Name + ", so pick keys your game doesn't use. Each profile can also get its own key from its ⋯ menu." +
                 (Ctl.HotkeyFailures.Count > 0 ? "  Already used by another app: " + string.Join(", ", Ctl.HotkeyFailures) + "." : "");
             sections.Add(scroll.Add(keys));
+
+            var eye = new Section("Accessibility", "Color vision", Icons.Drop, Theme.Blue);
+            Button mode = null;
+            mode = new Button { TextFn = () => ColorVisionName(s.ColorVision), Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ColorVisionMenu(new PointF(mode.Bounds.X, mode.Bounds.Bottom + 4 * S)) };
+            eye.AddRow(new ControlRow("Color blind mode", () => s.Engine == EngineMode.GammaRamp ? "Needs the Screen matrix method above."
+                : "Moves colors you have trouble telling apart into ones you can see. Works on top of every profile.", mode, 170, 38));
+            eye.AddRow(new SliderRow("Strength", 0, 100, 100, 5, () => s.ColorVisionStrength, v => Ctl.SetColorVision(s.ColorVision, (int)v), v => Math.Round(v) + "%",
+                SliderLook.Accent, Theme.Blue, () => s.ColorVision != ColorVision.Off && s.Engine == EngineMode.ScreenMatrix));
+            sections.Add(scroll.Add(eye));
 
             var beh = new Section("App", "Behavior", Icons.Gear, Theme.Green);
             beh.AddRow(new ControlRow("Launch with Windows", () => "Start " + AppInfo.Name + " in the tray when you sign in, with your last profile applied.",
@@ -832,6 +757,8 @@ namespace Vivid
                 new Toggle { Get = () => s.CloseToTray, Set = v => { s.CloseToTray = v; Ctl.SaveSoon(); Ui.Form.Invalidate(); } }, 44, 24));
             beh.AddRow(new ControlRow("On-screen messages", () => "Show a short message at the top of the screen when a hotkey changes something.",
                 new Toggle { Get = () => s.ShowOsd, Set = v => { s.ShowOsd = v; Ctl.SaveSoon(); } }, 44, 24));
+            beh.AddRow(new ControlRow("Smooth changes", () => "Fade between profiles instead of snapping.",
+                new Toggle { Get = () => s.SmoothChanges, Set = v => { s.SmoothChanges = v; Ctl.SaveSoon(); } }, 44, 24));
             sections.Add(scroll.Add(beh));
 
             var maint = new Section("Maintenance", "Restore and files", Icons.Shield, Theme.Amber);
@@ -862,6 +789,17 @@ namespace Vivid
             sections.Add(scroll.Add(upd));
         }
 
+        public static string ColorVisionName(ColorVision c)
+        {
+            switch (c)
+            {
+                case ColorVision.RedWeak: return "Red-blind";
+                case ColorVision.GreenWeak: return "Green-blind";
+                case ColorVision.BlueWeak: return "Blue-blind";
+                default: return "Off";
+            }
+        }
+
         static void OpenFolder()
         {
             try
@@ -880,22 +818,26 @@ namespace Vivid
         {
             Area = area;
             float top = area.Y + HeaderH * S;
-            float w = Math.Min(area.Width, 860 * S);
-            scroll.Bounds = new RectangleF(area.X, top, w + 10 * S, area.Bottom - top);
+            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
             LayoutScroll();
         }
 
         void LayoutScroll()
         {
             var r = scroll.Bounds;
-            float y = r.Y - scroll.Offset, gap = 14 * S;
+            float gap = 16 * S, w = Area.Width, top = r.Y - scroll.Offset;
+            // Two columns when there's room; each section goes to the shorter one.
+            int cols = w >= 960 * S ? 2 : 1;
+            float cw = (w - gap * (cols - 1)) / cols;
+            var y = new float[cols];
             foreach (var s in sections)
             {
-                float h = s.MeasureHeight(r.Width - 10 * S);
-                s.Layout(new RectangleF(r.X, y, r.Width - 10 * S, h));
-                y += h + gap;
+                int c = cols == 2 && y[1] < y[0] ? 1 : 0;
+                float h = s.MeasureHeight(cw);
+                s.Layout(new RectangleF(r.X + c * (cw + gap), top + y[c], cw, h));
+                y[c] += h + gap;
             }
-            scroll.ContentHeight = y - gap + scroll.Offset - r.Y;
+            scroll.ContentHeight = y.Max() - gap;
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 

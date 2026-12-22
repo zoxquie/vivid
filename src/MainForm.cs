@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Filters, Holo, Settings }
+    public enum PageId { Filters, Auto, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed class MainForm : Form
@@ -82,7 +82,7 @@ namespace Vivid
 
             topBar = new TopBar();
             pages[PageId.Filters] = new FiltersPage();
-            pages[PageId.Holo] = new HoloPage();
+            pages[PageId.Auto] = new AutoPage();
             pages[PageId.Settings] = new SettingsPage();
             foreach (var p in pages.Values) p.Build();
             topBar.Build();
@@ -182,6 +182,10 @@ namespace Vivid
         void HideToTray()
         {
             Hide();
+            // nobody is looking: give the memory back while you play
+            RenderCache.Clear();
+            bgCache?.Dispose(); bgCache = null;
+            GC.Collect();
             if (!Ctl.Settings.TrayHintShown && Native.IsWindows)
             {
                 Ctl.Settings.TrayHintShown = true;
@@ -320,6 +324,7 @@ namespace Vivid
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            if (!uiTimer.Enabled) uiTimer.Start();
             Anim.BeginFrame();
             Theme.Prepare(g);
             // Only the status pill is pulsing: repaint just the top bar for those frames.
@@ -524,7 +529,10 @@ namespace Vivid
 
         void UiTick(object s, EventArgs e)
         {
-            if (!Visible || WindowState == FormWindowState.Minimized) return;
+            if (!Visible || WindowState == FormWindowState.Minimized) { uiTimer.Stop(); return; } // the next paint starts it again
+            bool active = ActiveForm == this;
+            int pace = active || frameThread == null ? 15 : 150;
+            if (uiTimer.Interval != pace) uiTimer.Interval = pace;
             if (frameThread != null)
             {
                 if (WantsFrames()) { KickFrames(); return; }
@@ -537,7 +545,7 @@ namespace Vivid
                 if (ms > 550 && ms < 700) { Invalidate(); return; }
             }
             // gentle pulse on the status pill (~30 fps, top bar only)
-            if (Ctl.Settings.FiltersOn && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 33)
+            if (active && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 33)
             {
                 lastPulse = DateTime.UtcNow;
                 var pr = topBar.PillRect;
@@ -839,10 +847,84 @@ namespace Vivid
             Invalidate();
         }
 
+        /// <summary>
+        /// Takes a picture of this monitor for the preview: hides the window for a moment, switches filters off so
+        /// "before" really is before, and comes back.
+        /// </summary>
+        public void CaptureScreenForPreview()
+        {
+            if (!Native.IsWindows) return;
+            var area = Screen.FromHandle(Handle).Bounds;
+            Ctl.CapturePause(true);
+            Hide();
+            var t = new Timer { Interval = 450 }; // time for the window to go and the screen to redraw
+            t.Tick += (s, e) =>
+            {
+                t.Dispose();
+                try
+                {
+                    using (var b = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    {
+                        using (var g = Graphics.FromImage(b)) g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                        CardArt.SetPreview(b);
+                    }
+                    ShowToast("Preview now shows your screen");
+                }
+                catch (Exception ex) { Program.Log(ex); ShowToast("Couldn't take a picture of the screen"); }
+                Ctl.CapturePause(false);
+                ShowFromTray();
+                DoLayout();
+                Invalidate();
+            };
+            t.Start();
+        }
+
+        public void NightMenu(PointF at)
+        {
+            var m = CheckMenu();
+            foreach (var p in Ctl.AllProfiles().Where(p => p.Id != Presets.CustomId))
+            {
+                var pp = p;
+                m.Items.Add(new ToolStripMenuItem(p.Name, null, (s, e) => Ctl.SetNightProfile(pp.Id)) { Checked = Ctl.NightProfile.Id == p.Id });
+            }
+            ShowMenu(m, at);
+        }
+
+        public void ColorVisionMenu(PointF at)
+        {
+            var m = CheckMenu();
+            foreach (ColorVision c in Enum.GetValues(typeof(ColorVision)))
+            {
+                var cc = c;
+                m.Items.Add(new ToolStripMenuItem(SettingsPage.ColorVisionName(c), null, (s, e) => Ctl.SetColorVision(cc, Ctl.Settings.ColorVisionStrength)) { Checked = Ctl.Settings.ColorVision == c });
+            }
+            ShowMenu(m, at);
+        }
+
+        public void GameMenu(PointF at, Action done)
+        {
+            var m = NewMenu();
+            foreach (var n in GameWatch.OpenPrograms().Where(n => !GameWatch.Matches(Ctl.Settings.Games, n)).Take(25))
+            {
+                var name = n;
+                m.Items.Add(GameWatch.Pretty(name), null, (s, e) => { Ctl.AddGame(name); done(); });
+            }
+            if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Choose a program…", null, (s, e) =>
+            {
+                using (var dlg = new OpenFileDialog { Filter = "Programs (*.exe)|*.exe", Title = "Pick a game" })
+                    if (dlg.ShowDialog(this) == DialogResult.OK) { Ctl.AddGame(dlg.FileName); done(); }
+            });
+            ShowMenu(m, at);
+        }
+
+        ContextMenuStrip CheckMenu() { var m = NewMenu(); m.ShowCheckMargin = true; return m; }
+
         public void PreviewMenu(PointF at)
         {
             var m = NewMenu();
-            m.Items.Add("Use my own screenshot…", null, (s, e) => PickPreviewImage());
+            m.Items.Add("Take a picture of my screen", null, (s, e) => CaptureScreenForPreview());
+            m.Items.Add("Choose a screenshot…", null, (s, e) => PickPreviewImage());
             if (CardArt.HasCustomPreview)
                 m.Items.Add("Use the preset pictures", null, (s, e) => { CardArt.ClearPreview(); DoLayout(); Invalidate(); ShowToast("Preview reset"); });
             ShowMenu(m, at);
@@ -928,9 +1010,9 @@ namespace Vivid
                 open.Font = new Font(m.Font, FontStyle.Bold);
                 m.Items.Add(new ToolStripSeparator());
                 var f = new ToolStripMenuItem("Filters on", null, (a, b) => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn)) { Checked = Ctl.Settings.FiltersOn };
-                var c = new ToolStripMenuItem("Black holo", null, (a, b) => Ctl.SetHoloEnabled(!Ctl.Settings.Holo.Enabled)) { Checked = Ctl.Settings.Holo.Enabled };
                 m.Items.Add(f);
-                m.Items.Add(c);
+                m.Items.Add(new ToolStripMenuItem("Auto night mode", null, (a, b) => Ctl.SetAutoNight(!Ctl.Settings.AutoNight)) { Checked = Ctl.Settings.AutoNight });
+                m.Items.Add(new ToolStripMenuItem("Filters only in game", null, (a, b) => Ctl.SetOnlyInGame(!Ctl.Settings.OnlyInGame)) { Checked = Ctl.Settings.OnlyInGame });
                 var prof = new ToolStripMenuItem("Profile");
                 foreach (var p in Ctl.AllProfiles())
                 {

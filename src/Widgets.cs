@@ -123,6 +123,8 @@ namespace Vivid
         public float IconSize = 18;
         public Func<Color> IconColorFn;
         public string Hint;
+        /// <summary>Text on the left, icon at the right edge (menus).</summary>
+        public bool Dropdown;
 
         public override bool Interactive => true;
         public override string Tooltip => Hint;
@@ -136,7 +138,7 @@ namespace Vivid
             if (GetType() != typeof(Button)) return null; // subclasses draw extra things
             bool en = Enabled;
             return RenderCache.Key("btn", Style, TextFn?.Invoke(), Id(Icon), IconSize, IconColorFn != null && en ? IconColorFn() : Color.Empty,
-                en, IsPressed && en, Q(HoverT), Q(Anim.To(this, "sel", Selected ? 1 : 0, 14f)), Radius);
+                en, IsPressed && en, Q(HoverT), Q(Anim.To(this, "sel", Selected ? 1 : 0, 14f)), Radius, Dropdown);
         }
 
         protected override void PaintSelf(Graphics g)
@@ -199,6 +201,12 @@ namespace Vivid
             string text = TextFn?.Invoke();
             var font = Style == BtnStyle.Link ? Theme.F(13, semibold: true) : Theme.F(13.5f, semibold: true);
             float iconPx = IconSize * S;
+            if (Dropdown)
+            {
+                Theme.Txt(g, text, font, fg, new RectangleF(r.X + 16 * S, r.Y, r.Width - 44 * S, r.Height));
+                Icon?.Invoke(g, new RectangleF(r.Right - 14 * S - iconPx, r.Y + (r.Height - iconPx) / 2, iconPx, iconPx), Theme.Mix(Theme.TextMuted, fg, h));
+                return;
+            }
             var ts = string.IsNullOrEmpty(text) ? SizeF.Empty : Theme.Measure(text, font);
             float gap = (Icon != null && ts.Width > 0) ? 8 * S : 0;
             float total = (Icon != null ? iconPx : 0) + gap + ts.Width;
@@ -249,7 +257,7 @@ namespace Vivid
         }
     }
 
-    public enum SliderLook { Neutral, Green, Rainbow, Accent }
+    public enum SliderLook { Neutral, Green, Rainbow, Accent, Warmth, Tint }
 
     /// <summary>Horizontal slider with origin-based glowing fill, value bubble, wheel and double-click-to-reset.</summary>
     public class Slider : Widget
@@ -340,6 +348,18 @@ namespace Vivid
                 using (var br = Theme.Rainbow(t, Min, Max, en ? 255 : 90)) Theme.FillRound(g, t, rad, br);
                 ring = en ? Theme.HueColor(v, 0.65, 1) : Theme.TextDim;
                 if (en) using (var br = Theme.Rainbow(t, Min, Max, 40)) Theme.FillRound(g, RectangleF.Inflate(t, 0, 4 * S), rad + 4 * S, br);
+            }
+            else if (Look == SliderLook.Warmth || Look == SliderLook.Tint)
+            {
+                // the track shows where each end goes
+                Color a = Theme.Hex(Look == SliderLook.Warmth ? "#4E9BFF" : "#3FD07A"), z = Theme.Hex(Look == SliderLook.Warmth ? "#FF9A3C" : "#E45BD0"), mid = Theme.Hex("#9FB0B8");
+                float f = (float)((v - Min) / (Max - Min));
+                using (var lg = Theme.Gradient(t, a, z, 0f))
+                {
+                    lg.InterpolationColors = new ColorBlend(3) { Colors = new[] { Theme.WithAlpha(a, en ? 235 : 80), Theme.WithAlpha(mid, en ? 90 : 50), Theme.WithAlpha(z, en ? 235 : 80) }, Positions = new[] { 0f, 0.5f, 1f } };
+                    Theme.FillRound(g, t, rad, lg);
+                }
+                ring = en ? (f < 0.5f ? Theme.Mix(a, mid, f * 2) : Theme.Mix(mid, z, f * 2 - 1)) : Theme.TextDim;
             }
             else
             {
