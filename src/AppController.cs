@@ -23,6 +23,9 @@ namespace Vivid
         public GameRuns Runs { get; }
         public StatsOverlay Stats { get; }
         public Mixer Sound { get; }
+        public QuickMenu Quick { get; }
+        public Recorder Recorder { get; } = new Recorder();
+        public History History { get; } = new History();
 
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
@@ -62,6 +65,7 @@ namespace Vivid
             Screens = new ScreenSwitcher(s, Native.IsWindows ? new WindowsScreens() : (IScreens)new PretendScreens(), SaveNow);
             Runs = new GameRuns(this);
             Stats = new StatsOverlay(this);
+            Quick = new QuickMenu(this);
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
@@ -157,6 +161,7 @@ namespace Vivid
             Changed?.Invoke();
         }
 
+        static readonly string OwnName = GameWatch.CleanName(Application.ExecutablePath);
         bool gameLook;
         /// <summary>The filter last sent to the screen, or empty for none.</summary>
         public string Applied { get; private set; } = "";
@@ -165,6 +170,7 @@ namespace Vivid
         {
             bool wasGame = gameLook; // by now the front program has already changed, so this has to be remembered
             Runs.FrontChanged();
+            if (!string.Equals(Games.Front, OwnName, StringComparison.OrdinalIgnoreCase)) Quick.Close(); // you went somewhere else
             bool nowGame = gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
@@ -179,6 +185,7 @@ namespace Vivid
         void OnRunChanged()
         {
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
+            SyncRecorder();
             SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync();
             ApplyNow(FadeMs);
         }
@@ -193,6 +200,41 @@ namespace Vivid
             mine.Filter = g.Filter; mine.Crosshair = g.Crosshair; mine.Width = g.Width; mine.Height = g.Height; mine.Power = g.Power; mine.Stats = g.Stats; mine.Quiet = g.Quiet;
             SetupEdited(mine);
         }
+
+        // ---------------- history ----------------
+
+        DateTime recordedFrom; bool noted;
+        /// <summary>Starts a session's notes when a game opens and finishes them when it closes.</summary>
+        void SyncRecorder()
+        {
+            string g = Settings.Record ? Runs.Running : "";
+            if (Recorder.Now != null && !string.Equals(Recorder.Now.Game, g, StringComparison.OrdinalIgnoreCase))
+            {
+                var done = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds);
+                if (done != null) { History.Add(done); HistoryChanged?.Invoke(); }
+            }
+            if (g.Length == 0 || Recorder.Now != null) return;
+            recordedFrom = DateTime.Now; noted = false;
+            Recorder.Begin(new Session { Game = g, Start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds });
+        }
+        public event Action HistoryChanged;
+
+        public void RecordTick(StatValues v)
+        {
+            Recorder.Tick(v);
+            if (v == null || noted || (DateTime.Now - recordedFrom).TotalSeconds < 15) return;
+            noted = true; // a little into it, when the setup has settled
+            try
+            {
+                var s = Recorder.Now; var m = Screens.Sys.Current(Screens.Sys.DeviceOf(Games.FrontWindow));
+                if (m != null) { s.W = m.W; s.H = m.H; s.Hz = m.Hz; }
+                s.Filter = FilterShowing ? OnScreen.Name : "";
+                s.Boost = Booster.Tweaks.Where(t => Boost.IsOn(t)).Select(t => t.Id).ToList(); if (Boost.PowerIsUp) s.Boost.Add("power");
+            }
+            catch (Exception ex) { Program.Log(ex, quiet: true); }
+        }
+        public void SetRecord(bool on) { Settings.Record = on; SyncRecorder(); Stats.Sync(); SaveSoon(); Changed?.Invoke(); }
+        public static string BoostName(string id) => id == "power" ? "Full power" : Booster.Tweaks.FirstOrDefault(t => t.Id == id)?.Title ?? id;
 
         // ---------------- stats and sound ----------------
 
@@ -640,6 +682,7 @@ namespace Vivid
                 case "filters": Settings.ToggleFiltersKey = key; break;
                 case "next": Settings.NextProfileKey = key; break;
                 case "window": Settings.ShowWindowKey = key; break;
+                case "menu": Settings.Quick.Key = key; break;
                 case "stats": Settings.Stats.ToggleKey = key; Settings.Stats.Used = true; break;
                 case "quiet": Settings.Sound.QuietKey = key; Settings.Sound.Used = true; break;
                 case "crosshair": Settings.Crosshair.ToggleKey = key; break;
@@ -658,6 +701,7 @@ namespace Vivid
             if (Settings.ToggleFiltersKey.SameAs(key)) Settings.ToggleFiltersKey = new Hotkey();
             if (Settings.NextProfileKey.SameAs(key)) Settings.NextProfileKey = new Hotkey();
             if (Settings.ShowWindowKey.SameAs(key)) Settings.ShowWindowKey = new Hotkey();
+            if (Settings.Quick.Key.SameAs(key)) Settings.Quick.Key = new Hotkey();
             if (Settings.Stats.ToggleKey.SameAs(key)) Settings.Stats.ToggleKey = new Hotkey();
             if (Settings.Sound.QuietKey.SameAs(key)) Settings.Sound.QuietKey = new Hotkey();
             var c = Settings.Crosshair;
@@ -676,6 +720,7 @@ namespace Vivid
             Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!(Runs.Filter.Length > 0 ? FilterShowing : Settings.FiltersOn), true));
             Hotkeys.Add(Settings.NextProfileKey, "Next profile", NextProfile);
             Hotkeys.Add(Settings.ShowWindowKey, "Show window", () => ShowWindowRequested?.Invoke());
+            if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", Quick.Toggle);
             if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!(Runs.Stats != GameChoice.Keep ? Stats.Visible : Settings.Stats.On)));
             if (Settings.Sound.Used) Hotkeys.Add(Settings.Sound.QuietKey, "Quiet other apps", () => { SetQuiet(!QuietNow); ShowOsd(QuietNow ? "Other apps are quiet" : "Other apps are back", "", QuietNow ? Theme.Green : Theme.TextMuted); });
             if (Settings.Crosshair.Picked)
@@ -692,6 +737,7 @@ namespace Vivid
                 if (p == null) continue;
                 Hotkeys.Add(pk.Key, p.Name, () => ProfileHotkey(id));
             }
+            Quick.TakeKeys();
             Changed?.Invoke();
         }
 
@@ -804,6 +850,8 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
+            Quick.Dispose();
+            var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();
             if (Sound.Quiet) Sound.SetQuiet(false, "");

@@ -9,6 +9,9 @@ namespace Vivid
 {
     public class LayeredWindow : Form
     {
+        /// <summary>The mouse goes straight through to what's underneath.</summary>
+        protected bool ClickThrough = true;
+
         public LayeredWindow()
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -23,7 +26,7 @@ namespace Vivid
             get
             {
                 var cp = base.CreateParams;
-                cp.ExStyle |= Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE;
+                cp.ExStyle |= Native.WS_EX_LAYERED | (ClickThrough ? Native.WS_EX_TRANSPARENT : 0) | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE;
                 return cp;
             }
         }
@@ -32,7 +35,7 @@ namespace Vivid
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_NCHITTEST) { m.Result = new IntPtr(-1); return; } // HTTRANSPARENT
+            if (m.Msg == Native.WM_NCHITTEST && ClickThrough) { m.Result = new IntPtr(-1); return; } // HTTRANSPARENT
             base.WndProc(ref m);
         }
 

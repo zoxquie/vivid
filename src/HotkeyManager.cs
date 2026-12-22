@@ -41,6 +41,17 @@ namespace Vivid
             return ok;
         }
 
+        // ---- keys that are only ours for a moment (the quick menu's arrows)
+        readonly List<int> extra = new List<int>();
+        public void AddExtra(Keys key, Action action)
+        {
+            if (Handle == IntPtr.Zero || suspended) return;
+            int id = nextId++; if (nextId > 0xBFFF) nextId = 1;
+            if (!Native.RegisterHotKey(Handle, id, 0, (uint)key)) return; // held down, it repeats
+            actions[id] = action; extra.Add(id);
+        }
+        public void ClearExtra() { foreach (var id in extra) if (actions.Remove(id)) Native.UnregisterHotKey(Handle, id); extra.Clear(); }
+
         /// <summary>While the user is choosing a new key we must not swallow it.</summary>
         public bool Suspended
         {

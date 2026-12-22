@@ -114,6 +114,11 @@ namespace Vivid
             }
         }
 
+        public static void List(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) foreach (float y in new[] { 6.5f, 12f, 17.5f }) { g.FillEllipse(b, Circle(r, 5, y, 1.4f)); Line(g, p, r, 9.5f, y, 20, y); }
+        }
+
         public static void Clock(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c)) { g.DrawEllipse(p, Circle(r, 12, 12, 8.5f)); Poly(g, p, r, 12, 7.5f, 12, 12, 15.2f, 14); }

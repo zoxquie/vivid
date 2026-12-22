@@ -46,6 +46,12 @@ namespace Vivid
         public static readonly Color Red = Hex("#FF6568");
         public static readonly Color RedSoft = Hex("#3A161B");
 
+        /// <summary>Panels sit on a moving, blurred background, so they can be see-through.</summary>
+        public static bool Frosted;
+
+        /// <summary>Only how see-through panels are; fonts and sizes stay.</summary>
+        public static void SetGlass(LookSettings l) => Surface = WithAlpha(Solid, Frosted ? (int)(255 * l.Glass / 100f) : 232);
+
         /// <summary>How round corners are: 1 is normal.</summary>
         public static float Corner = 1f;
 
@@ -53,7 +59,7 @@ namespace Vivid
         public static void Apply(LookSettings l)
         {
             var b = System.Linq.Enumerable.First(Looks.Backs, x => x.Id == l.Back);
-            Bg = b.Bg; Solid = b.Card; Surface = WithAlpha(b.Card, 232); Surface2 = b.Inner; Surface3 = b.Raised;
+            Bg = b.Bg; Solid = b.Card; SetGlass(l); Surface2 = b.Inner; Surface3 = b.Raised;
             Border = b.Edge; BorderStrong = b.EdgeStrong; TextMuted = b.Muted; TextDim = b.Dim; keyEdge = b.Key;
             var c = Accent = Looks.AccentOf(l);
             if (l.Accent == "mint")

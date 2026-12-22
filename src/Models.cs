@@ -302,6 +302,9 @@ namespace Vivid
         /// <summary>The monitor whose resolution is changed right now, so it's put back even after a crash.</summary>
         public string ScreenChanged { get; set; } = "";
         public StatsSettings Stats { get; set; } = new StatsSettings();
+        public QuickSettings Quick { get; set; } = new QuickSettings();
+        /// <summary>Note how games ran, for the History page.</summary>
+        public bool Record { get; set; } = true;
         public SoundSettings Sound { get; set; } = new SoundSettings();
         public RustSettings Rust { get; set; } = new RustSettings();
 
@@ -316,7 +319,7 @@ namespace Vivid
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
         /// <summary>Something in the app already uses this key.</summary>
-        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k);
+        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k) || Quick.Key.SameAs(k);
 
         public void Sanitize()
         {
@@ -349,6 +352,10 @@ namespace Vivid
             Stats = Stats ?? new StatsSettings(); Stats.Sanitize();
             Sound = Sound ?? new SoundSettings(); Sound.Sanitize();
             Rust = Rust ?? new RustSettings(); Rust.Sanitize();
+            if (Quick == null) Quick = new QuickSettings();
+            Quick.Sanitize();
+            var qk = Quick.Key; Quick.Key = new Hotkey(); // new in 3.1: never takes over a key you already use
+            if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
             ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));

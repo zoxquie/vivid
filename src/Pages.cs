@@ -703,7 +703,7 @@ namespace Vivid
 
     // ================================================================== settings page
 
-    public sealed class SettingsPage : Page
+    public sealed partial class SettingsPage : Page
     {
         ScrollPanel scroll;
         readonly List<Section> sections = new List<Section>();
@@ -719,9 +719,10 @@ namespace Vivid
             sections.Clear();
             gammaUnlocked = ColorEngine.GammaRangeUnlocked;
             scroll = Add(new ScrollPanel { Relayout = LayoutScroll });
-            tabs = Add(new Segmented { Options = new[] { "Look", "General" }, Get = () => tab, Set = i => { if (tab == i) return; tab = i; Build(); Relayout(); Ui.Invalidate(); } });
+            tabs = Add(new Segmented { Options = new[] { "Look", "Background", "General" }, Get = () => tab, Set = i => { if (tab == i) return; Ui.Form.BlendPage(i > tab ? 12 : -12); tab = i; scroll.ToTop(); Build(); Relayout(); Ui.Invalidate(); } });
             var s = Ctl.Settings;
             if (tab == 0) { BuildLook(); return; }
+            if (tab == 1) { BuildBackground(); return; }
 
             var eng = new Section("Display", "Filter engine", Icons.Bolt, Theme.Accent);
             eng.AddRow(new ControlRow("Method",
@@ -838,10 +839,6 @@ namespace Vivid
                 Theme.FillRound(g, box, 5 * S, b.Bg); Theme.StrokeRound(g, box, 5 * S, b.EdgeStrong, Math.Max(1, S));
                 Theme.FillRound(g, new RectangleF(box.X + 5 * S, box.Y + 5 * S, box.Width - 10 * S, box.Height - 10 * S), 3 * S, b.Raised);
             }));
-            col.AddRow(new SliderRow("Glow", 0, 100, 100, 5, () => l.Glow, v => LookSlide(x => x.Glow = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
-            col.AddRow(new ControlRow("Your own picture", () => l.Picture.Length == 0 ? "A screenshot or wallpaper behind everything." : System.IO.Path.GetFileName(l.Picture),
-                new Button { Text = l.Picture.Length == 0 ? "Choose…" : "Remove", Style = BtnStyle.Secondary, OnClick = () => { if (l.Picture.Length > 0) { LookEdit(x => x.Picture = ""); return; } string f = Ui.Form.PickPicture("Pick a background"); if (f != null) LookEdit(x => x.Picture = f); } }, 110, 38));
-            if (l.Picture.Length > 0) col.AddRow(new SliderRow("Darken it", 20, 95, 70, 5, () => l.PictureDim, v => LookSlide(x => x.PictureDim = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
             sections.Add(scroll.Add(col));
 
             var shape = new Section("Shape", "Size and style", Icons.Stretch, Theme.Blue);
@@ -881,7 +878,7 @@ namespace Vivid
         static System.Windows.Forms.Timer MakeUsageTimer()
         {
             var t = new System.Windows.Forms.Timer { Interval = 2000 };
-            t.Tick += (s, e) => { if (Ui.Form.Current != PageId.Settings || tab != 1 || !Ui.Form.Visible) { t.Stop(); usageAt = default(DateTime); return; } Measure(); Ui.Form.DoLayout(); Ui.Invalidate(); };
+            t.Tick += (s, e) => { if (Ui.Form.Current != PageId.Settings || tab != 2 || !Ui.Form.Visible) { t.Stop(); usageAt = default(DateTime); return; } Measure(); Ui.Form.DoLayout(); Ui.Invalidate(); };
             return t;
         }
         static void Measure()
@@ -932,7 +929,7 @@ namespace Vivid
         {
             Area = area;
             float top = area.Y + HeaderH * S;
-            tabs.Bounds = new RectangleF(area.Right - 220 * S, area.Y + 6 * S, 220 * S, 38 * S);
+            tabs.Bounds = new RectangleF(area.Right - 330 * S, area.Y + 6 * S, 330 * S, 38 * S);
             scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
             LayoutScroll();
         }
@@ -945,6 +942,7 @@ namespace Vivid
             int cols = w >= 860 * S ? 2 : 1;
             float cw = (w - gap * (cols - 1)) / cols;
             var y = new float[cols];
+            if (gallery != null && gallery.Parent == scroll) { float gh = gallery.Measure(w); gallery.Layout(new RectangleF(r.X, top, w, gh)); for (int i = 0; i < cols; i++) y[i] = gh + gap; }
             foreach (var s in sections)
             {
                 int c = cols == 2 && y[1] < y[0] ? 1 : 0;
@@ -958,7 +956,7 @@ namespace Vivid
 
         public override void Paint(Graphics g)
         {
-            PaintHeader(g, "Settings", tab == 0 ? "Make " + AppInfo.Name + " look the way you like." : "How filters are applied, your hotkeys and startup.");
+            PaintHeader(g, "Settings", tab == 0 ? "Make " + AppInfo.Name + " look the way you like." : tab == 1 ? "What moves behind your panels, and how." : "How filters are applied, your hotkeys and startup.");
             base.Paint(g);
         }
     }

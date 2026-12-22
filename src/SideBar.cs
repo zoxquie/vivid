@@ -19,8 +19,10 @@ namespace Vivid
             new Item { Id = PageId.Auto, Name = "Day & night", Icon = Icons.Moon },
             new Item { Id = PageId.Boost, Name = "Boost", Icon = Icons.Gauge },
             new Item { Id = PageId.Stats, Name = "Stats overlay", Icon = Icons.Pulse },
+            new Item { Id = PageId.Quick, Name = "Quick menu", Icon = Icons.List },
             new Item { Id = PageId.Sound, Name = "Sound", Icon = Icons.Speaker },
             new Item { Id = PageId.Rust, Name = "Rust", Icon = Icons.Server },
+            new Item { Id = PageId.History, Name = "History", Icon = Icons.Clock },
             new Item { Id = PageId.Settings, Name = "Settings", Icon = Icons.Gear },
         };
         public static string NameOf(PageId id) => All.First(i => i.Id == id).Name;
@@ -36,12 +38,6 @@ namespace Vivid
                 float t = Anim.To(this, "sel", Ui.Form.Current == It.Id ? 1 : 0, 14f), h = HoverT;
                 var r = Bounds;
                 if (h > 0) Theme.FillRound(g, r, 11 * S, Theme.White((int)(13 * h * (1 - t))));
-                if (t > 0)
-                {
-                    using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.Accent, (int)(58 * t)), Theme.WithAlpha(Theme.Accent, (int)(16 * t)), 0f)) Theme.FillRound(g, r, 11 * S, b);
-                    float bh = (r.Height - 18 * S) * t;
-                    Theme.FillRound(g, new RectangleF(r.X, r.Y + (r.Height - bh) / 2, 3 * S, bh), 1.5f * S, Theme.Accent);
-                }
                 var c = Theme.Mix(Theme.Mix(Theme.TextMuted, Theme.Text, h), Theme.AccentLight, t);
                 float ic = 19 * S;
                 It.Icon(g, new RectangleF(Names ? r.X + 14 * S : r.X + (r.Width - ic) / 2, r.Y + (r.Height - ic) / 2, ic, ic), c);
@@ -63,19 +59,28 @@ namespace Vivid
         {
             Bounds = r;
             bool names = r.Width > 100 * S;
-            float pad = 10 * S, y = r.Y + 14 * S, h = 42 * S;
+            float pad = 10 * S, y = r.Y + 12 * S, h = 41 * S;
             foreach (Entry e in Children)
             {
                 e.Names = names;
-                if (e.It.Id == PageId.Settings) { e.Bounds = new RectangleF(r.X + pad, r.Bottom - 14 * S - h, r.Width - 2 * pad, h); continue; }
+                if (e.It.Id == PageId.Settings) { e.Bounds = new RectangleF(r.X + pad, r.Bottom - 12 * S - h, r.Width - 2 * pad, h); continue; }
                 e.Bounds = new RectangleF(r.X + pad, y, r.Width - 2 * pad, h);
-                y += h + 3 * S;
+                y += h + 2 * S;
             }
         }
 
         protected override void PaintSelf(Graphics g)
         {
-            using (var b = new SolidBrush(Theme.WithAlpha(Theme.Solid, 120))) g.FillRectangle(b, Bounds);
+            using (var b = new SolidBrush(Theme.WithAlpha(Theme.Solid, Theme.Frosted ? Math.Max(60, Theme.Surface.A - 20) : 120))) g.FillRectangle(b, Bounds);
+            // one highlight that glides to the page you picked
+            var on = Children.OfType<Entry>().FirstOrDefault(e => e.It.Id == Ui.Form.Current);
+            if (on != null)
+            {
+                var o = on.Bounds; float y = Bounds.Y + Anim.To(this, "at", (o.Y - Bounds.Y) / S, 15f) * S, gap = Math.Min(1, Math.Abs(y - o.Y) / (40 * S)); var r = new RectangleF(o.X, y, o.Width, o.Height);
+                using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.Accent, 62), Theme.WithAlpha(Theme.Accent, 16), 0f)) Theme.FillRound(g, r, 11 * S, b);
+                float bh = (r.Height - 18 * S) * (1 + gap * .35f); // the bar stretches a little on the way
+                Theme.FillRound(g, new RectangleF(r.X, r.Y + (r.Height - bh) / 2, 3 * S, bh), 1.5f * S, Theme.Accent);
+            }
             using (var p = new Pen(Theme.White(16), Math.Max(1, S))) g.DrawLine(p, Bounds.Right - 0.5f, Bounds.Y, Bounds.Right - 0.5f, Bounds.Bottom);
         }
     }

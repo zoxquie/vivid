@@ -26,10 +26,13 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   - **Play** sets the resolution first and then starts the game, through Steam if it's a Steam game.
 - **Stats overlay:** FPS, ping, CPU, GPU, GPU temperature (NVIDIA), memory, time played and a clock, in any corner, as a list or one line. It's a window on top like the crosshair. `Ctrl+Alt+S` shows and hides it once you've used it.
   - **FPS needs one permission.** Frame times come from Windows' own graphics log, which only some users may read. **Allow** adds you to the built-in *Performance Log Users* group (Windows asks you to confirm), then sign out and in once. It counts DirectX 10, 11 and 12 games.
+- **Quick menu:** `F10` opens a small panel over the game to change the filter, crosshair, stats overlay, quiet mode and volumes. Arrow keys choose and change, the game stays in front, and the mouse works too when the game shows its cursor. Those four keys are taken only while it's open. It can't be seen over exclusive fullscreen; use borderless. Pick its side, size and contents on its page.
+- **History:** notes average FPS, 1% lows, the longest hitch, load, temperature and time played for each session of 2 minutes or more, with a chart. Compare two sessions to see whether a setting helped, along with what was set differently. Kept only on your PC, in `%AppData%\Vivid\history.json`. FPS needs the permission described above.
 - **Sound:** a volume for every app, and **Turn other apps down**, which leaves only your game loud. Mark apps like Discord to keep them loud too. `Ctrl+Alt+M` once you've used it. Volumes are put back when you turn it off, when you quit, or at the next start after a crash.
 - **Rust:** favorite servers with players, queue, wipe time and ping, a **Join** button, server search, and a countdown to the monthly forced wipe (first Thursday, about 7 PM UK time; Facepunch can move it).
 - **Setup codes:** put filters, crosshairs, a game setup, the overlay and the theme into one `FJORD1:…` code or a `.fjord` file. Pasting one shows what's in it and asks first. A code is only settings: it can't run anything and never contains your folders.
-- **Themes (Settings → Look):** ten colors or your own, five backgrounds or your own picture, glow, corners, size, font, side bar, start page and which pages you see.
+- **Themes (Settings → Look):** ten colors or your own, five base colors, corners, size, font, side bar, start page and which pages you see.
+- **Moving backgrounds (Settings → Background):** Nebula, Galaxy, Northern lights, Star flight, Liquid metal, Ink, Water, Flow, Silk, Embers, Snowfall, Rain on glass, Neon grid and Contour map, or your own picture, GIF or video. Set speed, brightness, detail, stars and colors, shuffle a random one, and save your favorites. They react to your mouse, and panels on top are frosted glass. Your graphics card draws them; they stop as soon as another window or a game is in front. Without a DirectX 10 card, or with **Use the graphics card** off, the background stands still.
 - **Light on your PC:** pages load when you open them and are dropped when the window closes to the tray. There it does nothing until a game opens or you press a key. **Settings → General** shows what the app is using.
 - **Filters:** Brightness, Contrast, Shadows, Highlights, Saturation, Temperature, Tint, Hue rotation and Night vision. Click any number to type a value, double-click a slider to reset it, or use **Reset all**.
 - **Presets:** Grass, Winter, Desert and Night Vision, each with its own picture in the preview. If you edit a preset, your changes go into **Custom** and the preset itself stays the same.
@@ -70,6 +73,10 @@ The preset cards and the live preview can show your own game screenshots instead
 - **Built into the exe:** put the same files in `assets/presets` and rebuild.
 
 Any preset without an image keeps the generated artwork.
+
+## Changing the backgrounds
+
+They're HLSL shaders in `assets/shaders/backdrops.hlsl`. `tools/shaders/build.sh` compiles them into `assets/shaders.bin`, which is committed, so building the app itself doesn't need a shader compiler. Add new ones to the list in `src/Backdrops.cs`.
 
 ## The two filter engines (Settings → Filter engine)
 

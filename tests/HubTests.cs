@@ -246,7 +246,7 @@ public static class HubTests
         var a = New(s => s.UserProfiles.Add(new Profile { Id = "p1", Name = "Rust day", Values = FilterValues.Make(0.02, 1.12, 1.45, 0, 1.05) }));
         var cross = a.Cross.AddMade(SightCatalog.All[40].Sight, "Main dot");
         var g = a.Runs.SetupFor("RustClient"); g.Filter = "p1"; g.Crosshair = cross.Id; g.Width = 1440; g.Height = 1080; g.Quiet = true; g.Path = @"C:\Users\someone\secret\RustClient.exe";
-        var pack = Pack.ForGame(a, g); pack.Look = new LookSettings { Accent = "rust", Picture = @"C:\Users\someone\pic.png" }; pack.Stats = new StatsSettings { Corner = 2, PingTo = "1.2.3.4:28015" };
+        var pack = Pack.ForGame(a, g); pack.Look = new LookSettings { Accent = "rust", Backdrop = new BackdropSettings { Kind = "media", File = @"C:\Users\someone\pic.png" } }; pack.Stats = new StatsSettings { Corner = 2, PingTo = "1.2.3.4:28015" };
         string code = pack.Code();
         Check(code.StartsWith("FJORD1:") && code.Length < 1900, "a whole setup fits in one Discord message (" + code.Length + ")");
         var back = Pack.Read("here you go ```" + code + "``` enjoy");
@@ -254,7 +254,7 @@ public static class HubTests
         back = Pack.Read("```\n" + code + "\n```");
         Check(back != null && back.Filters.Count == 1 && back.Crosshairs.Count == 1 && back.Game.Width == 1440, "the code reads back");
         Check(back.Game.Path == "" && !Pack.ForGame(a, g).Json().Contains("secret"), "your folders are never in a code");
-        Check(back.Look.Picture == "" && back.Stats.PingTo == "", "nor your picture or server");
+        Check(back.Look.Backdrop.File == "" && back.Stats.PingTo == "", "nor your picture or server");
         var b = New(); back.Use(b);
         var bg = b.Runs.SetupFor("RustClient");
         Check(b.Find(bg.Filter)?.Name == "Rust day" && b.Find(bg.Filter).Values.Saturation == 1.45 && b.Cross.Find(bg.Crosshair)?.Data == cross.Data && bg.Width == 1440, "on another PC the setup points at the new filter and crosshair");

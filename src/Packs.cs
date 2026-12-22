@@ -30,11 +30,13 @@ namespace Vivid
         public const string Prefix = "FJORD1:";
         const int MaxSize = 4 << 20;
 
-        public string Json() => new JavaScriptSerializer { MaxJsonLength = MaxSize }.Serialize(this);
+        public string Json() { if (Look != null) { Look = Look.Clone(); NoFiles(Look); } return Write(); }
+        string Write() => new JavaScriptSerializer { MaxJsonLength = MaxSize }.Serialize(this);
 
         public string Code()
         {
-            var raw = Encoding.UTF8.GetBytes(Json());
+            if (Look != null) { Look = Look.Clone(); NoFiles(Look); }
+            var raw = Encoding.UTF8.GetBytes(Write());
             using (var m = new MemoryStream())
             {
                 using (var z = new DeflateStream(m, CompressionLevel.Optimal, true)) z.Write(raw, 0, raw.Length);
@@ -81,7 +83,13 @@ namespace Vivid
             foreach (var c in Crosshairs) { c.Name = Sight.CleanName(c.Name); c.Data = Sight.Unpack(c.Data).Pack(); } // re-written from what could be read
             if (Game != null) { Game.Sanitize(); Game.Path = ""; if (Game.Program.Length == 0) Game = null; }
             if (Stats != null) { Stats.Sanitize(); Stats.PingTo = ""; }
-            if (Look != null) { Look.Sanitize(); Look.Picture = ""; }
+            if (Look != null) { Look.Sanitize(); NoFiles(Look); }
+        }
+        /// <summary>A file on one PC means nothing on another, and its folder is nobody's business.</summary>
+        static void NoFiles(LookSettings l)
+        {
+            l.Picture = ""; l.MyBackdrops.RemoveAll(m => m.Look.Kind == "media");
+            foreach (var b in l.MyBackdrops.Select(m => m.Look).Concat(new[] { l.Backdrop })) { b.File = ""; b.Sanitize(); }
         }
         static string Clean(string s) { s = Regex.Replace(s ?? "", @"[\p{C}\s]+", " ").Trim(); return s.Length > 40 ? s.Substring(0, 40) : s; }
 
@@ -135,7 +143,7 @@ namespace Vivid
                 o.Show = n.Show; o.Corner = n.Corner; o.Line = n.Line; o.Size = n.Size; o.Back = n.Back; o.Colors = n.Colors;
                 c.StatsEdited();
             }
-            if (Look != null && look) { var n = Look.Clone(); var was = c.Settings.Look; n.Picture = was.Picture; n.PictureDim = was.PictureDim; n.Hidden = was.Hidden; n.StartPage = was.StartPage; n.Size = was.Size; n.Sanitize(); c.Settings.Look = n; }
+            if (Look != null && look) { var n = Look.Clone(); var was = c.Settings.Look; foreach (var m in was.MyBackdrops) if (!n.MyBackdrops.Any(x => x.Look.SameAs(m.Look))) n.MyBackdrops.Add(m); n.UseGpu = was.UseGpu; n.BackFps = was.BackFps; n.BackAway = was.BackAway; n.Hidden = was.Hidden; n.StartPage = was.StartPage; n.Size = was.Size; n.Sanitize(); c.Settings.Look = n; }
             c.SaveSoon();
         }
     }

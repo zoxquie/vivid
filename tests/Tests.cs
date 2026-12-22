@@ -33,6 +33,7 @@ public static class VividTests
         CrosshairTests();
         BrandTests();
         HubTests.Run(Check);
+        NewTests.Run(Check);
         Console.WriteLine($"{passes} passed, {fails} failed");
         return fails == 0 ? 0 : 1;
     }

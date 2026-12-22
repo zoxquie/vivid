@@ -8,10 +8,10 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Stats, Sound, Rust, Settings }
+    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Stats, Quick, Sound, Rust, History, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
-    public sealed class MainForm : Form
+    public sealed partial class MainForm : Form
     {
         public AppController Ctl { get; }
         public PageId Current { get; private set; } = PageId.Home;
@@ -158,6 +158,7 @@ namespace Vivid
                 Native.DwmSetWindowAttribute(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, 4);
             }
             catch { }
+            if (allowShow) EnsureGpu();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -174,6 +175,8 @@ namespace Vivid
         {
             allowShow = true;
             Ctl.Quietly(false);
+            EnsureGpu();
+            comp?.Open();
             DoLayout();
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -198,6 +201,7 @@ namespace Vivid
         void Unload()
         {
             CloseDialog();
+            DropGpu();
             Ui.Hover = Ui.Pressed = null;
             foreach (var p in pages.Values) p.Release();
             pages.Clear();
@@ -218,7 +222,7 @@ namespace Vivid
         }
 
         /// <summary>Only what's behind the pages changed.</summary>
-        public void BackgroundChanged() { bgCache?.Dispose(); bgCache = null; Invalidate(); }
+        public void BackgroundChanged() { bgCache?.Dispose(); bgCache = null; SyncBackdrop(); if (comp == null) Invalidate(); }
 
         // ---------------- setup codes ----------------
 
@@ -278,12 +282,14 @@ namespace Vivid
         public void LookChanged()
         {
             float was = Theme.Scale;
+            Blend();
             Theme.Apply(Ctl.Settings.Look);
             RenderCache.Clear();
             bgCache?.Dispose(); bgCache = null;
             edit.BackColor = Theme.Surface3; edit.ForeColor = Theme.Text; BackColor = Theme.Bg;
             if (Ctl.Osd != null) Ctl.Osd.Low = Ctl.Settings.Look.MessagesLow;
             if (Theme.Scale != was) FitMinimum();
+            SyncBackdrop();
             tray.ContextMenuStrip?.Dispose();
             tray.ContextMenuStrip = BuildTrayMenu();
             RebuildAll();
@@ -374,7 +380,7 @@ namespace Vivid
             if (Current != id) cameFrom = Current;
             Current = id;
             if (Current == PageId.Settings) Ctl.Engine.ProbeNv(); // fills in the vibrance status line
-            if (Current != before && Anim.Enabled) pageFadeAt = DateTime.UtcNow;
+            if (Current != before) BlendPage(Current > before ? 18 : -18);
             DoLayout();
             Invalidate();
             KickFrames();
@@ -405,6 +411,8 @@ namespace Vivid
                 case PageId.Stats: return new StatsPage();
                 case PageId.Sound: return new SoundPage();
                 case PageId.Rust: return new RustPage();
+                case PageId.Quick: return new QuickPage();
+                case PageId.History: return new HistoryPage();
                 case PageId.Settings: return new SettingsPage();
                 default: return new HomePage();
             }
@@ -435,6 +443,7 @@ namespace Vivid
             float sw = SideBar.Width(cs.Width);
             side.Layout(new RectangleF(0, TopBarH * S, sw, cs.Height - TopBarH * S));
             var area = new RectangleF(sw + 24 * S, TopBarH * S + 22 * S, cs.Width - sw - 48 * S, cs.Height - TopBarH * S - 44 * S);
+            comp?.SetTitle(new RectangleF(sw, TopBarH * S, (cs.Width - sw) * 0.62f, 130 * S));
             var cur = CurrentPage;
             foreach (var p in pages.Values) p.Visible = false;
             cur.Visible = true;
@@ -453,8 +462,9 @@ namespace Vivid
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics;
             if (!uiTimer.Enabled) uiTimer.Start();
+            if (comp != null) { PaintGpu(e.ClipRectangle); return; }
+            var g = e.Graphics;
             Anim.BeginFrame();
             Theme.Prepare(g);
             // Only the status pill is pulsing: repaint just the top bar for those frames.
@@ -563,7 +573,7 @@ namespace Vivid
         Bitmap picture; string pictureOf;
         Bitmap Picture()
         {
-            string f = Ctl.Settings.Look.Picture;
+            var b = Ctl.Settings.Look.Backdrop; string f = b.Kind == "media" && !Backdrops.IsVideo(b.File) ? b.File : "";
             if (f.Length == 0) return null;
             if (pictureOf == f && picture != null) return picture;
             picture?.Dispose(); picture = null; pictureOf = f;
@@ -590,14 +600,15 @@ namespace Vivid
                         float k = Math.Max(w / pic.Width, h / pic.Height), pw = pic.Width * k, ph = pic.Height * k;
                         bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
                         bg.DrawImage(pic, (w - pw) / 2, (h - ph) / 2, pw, ph);
-                        using (var b = new SolidBrush(Theme.WithAlpha(Theme.Bg, (int)(255 * look.PictureDim / 100f)))) bg.FillRectangle(b, 0, 0, w, h);
+                        using (var b = new SolidBrush(Theme.WithAlpha(Theme.Bg, (int)(255 * (1 - look.Backdrop.Strength * 0.6f / 100f))))) bg.FillRectangle(b, 0, 0, w, h);
                         picture.Dispose(); picture = null; pictureOf = null; // the finished background is all that's needed
                     }
-                    float glow = look.Glow / 100f;
+                    bool ownPicture = look.Backdrop.Kind == "media" && !Backdrops.IsVideo(look.Backdrop.File);
+                    float glow = Math.Min(1, look.Backdrop.Strength / 75f);
                     Theme.RadialGlow(bg, new PointF(w * 0.82f, h * 0.02f), w * 0.55f, h * 0.70f, Theme.Cyan, (int)(85 * glow));
                     Theme.RadialGlow(bg, new PointF(w * 0.06f, h * 0.28f), w * 0.40f, h * 0.55f, Theme.Accent, (int)(26 * glow));
                     Theme.RadialGlow(bg, new PointF(w * 0.95f, h * 1.05f), w * 0.40f, h * 0.45f, Theme.AccentEnd, (int)(30 * glow));
-                    if (look.Picture.Length > 0) goto done;
+                    if (ownPicture) goto done;
                     float step = 34 * S;
                     using (var line = new Pen(Theme.WithAlpha(Theme.Border, 20), Math.Max(1, S)))
                     {
@@ -686,6 +697,7 @@ namespace Vivid
         {
             if (!Visible || WindowState == FormWindowState.Minimized) { uiTimer.Stop(); return; } // the next paint starts it again
             bool active = ActiveForm == this;
+            SyncMoving();
             int pace = active || frameThread == null ? 15 : 150;
             if (uiTimer.Interval != pace) uiTimer.Interval = pace;
             if (frameThread != null)
@@ -721,6 +733,7 @@ namespace Vivid
         {
             base.OnMouseMove(e);
             mouse = e.Location;
+            comp?.MouseAt(e.Location);
             if (Ui.Pressed != null) { Ui.Pressed.MouseDrag(e.Location); Invalidate(); return; }
             UpdateHover(e.Location);
         }
@@ -747,6 +760,7 @@ namespace Vivid
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            comp?.Click(e.Location);
             var h = HitTest(e.Location);
             if (Ui.Capturing != null && h != Ui.Capturing) CancelKeyCapture();
             if (edit.Visible && !editRect.Contains(e.Location) && !editPersistent) EndTextEdit(true);
@@ -825,6 +839,7 @@ namespace Vivid
         {
             base.OnDeactivate(e);
             CancelKeyCapture();
+            SyncMoving();
         }
 
         // ---------------- text editing ----------------
@@ -899,6 +914,7 @@ namespace Vivid
         {
             EndTextEdit(true);
             CancelKeyCapture();
+            Blend();
             var was = dialog;
             dialog = d;
             was?.Closed();
@@ -915,6 +931,7 @@ namespace Vivid
             editPersistent = false;
             EndTextEdit(false);
             CancelKeyCapture();
+            Blend();
             var d = dialog;
             dialog = null;
             d.Closed();
@@ -977,6 +994,10 @@ namespace Vivid
         const string ImageFilter = "Images (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp|All files (*.*)|*.*";
 
         public string PickPicture(string title) => PickImage(title);
+        public string PickBackdropFile()
+        {
+            using (var dlg = new OpenFileDialog { Filter = Backdrops.FileFilter, Title = "Pick a picture, GIF or video" }) return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+        }
 
         string PickImage(string title)
         {
@@ -1252,7 +1273,7 @@ namespace Vivid
                 closingFrames = true;
                 framesOn.Set();
                 if (hiResTimer) { try { Native.timeEndPeriod(1); } catch { } hiResTimer = false; }
-                uiTimer.Dispose(); edit.Dispose(); bgCache?.Dispose();
+                DropGpu(); uiTimer.Dispose(); edit.Dispose(); bgCache?.Dispose();
             }
             base.Dispose(disposing);
         }

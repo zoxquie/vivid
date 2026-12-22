@@ -407,7 +407,7 @@ namespace Vivid
             Shot("waiting", () => typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { "chrome" }));
             s.AutoNight = s.OnlyInGame = false; s.Games.Remove("cs2"); form.RebuildAll();
             var normal = size;
-            Shot("settings-tall", () => { size = new Size(normal.Width, (int)(2000 * scale)); form.ClientSize = size; form.ShowPage(PageId.Settings); ((SettingsPage)form.CurrentPage).Demo(1); });
+            Shot("settings-tall", () => { size = new Size(normal.Width, (int)(2000 * scale)); form.ClientSize = size; form.ShowPage(PageId.Settings); ((SettingsPage)form.CurrentPage).Demo(2); });
             size = normal; form.ClientSize = size;
             typeof(Updater).GetProperty("Status").GetSetMethod(true).Invoke(null, new object[] { Updater.State.Ready });
             typeof(Updater).GetProperty("ReadyVersion").GetSetMethod(true).Invoke(null, new object[] { "1.3.1" });

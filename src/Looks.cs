@@ -14,11 +14,19 @@ namespace Vivid
         public int CustomAccent { get; set; } = 0x65E4C4;
         /// <summary>One of <see cref="Looks.Backs"/>.</summary>
         public string Back { get; set; } = "navy";
-        /// <summary>A picture of your own behind the pages. Empty for none.</summary>
+        /// <summary>From 3.0, where a picture was the only choice. Moved into <see cref="Backdrop"/>.</summary>
         public string Picture { get; set; } = "";
         public int PictureDim { get; set; } = 70;
-        /// <summary>0–100: the colored light in the background.</summary>
-        public int Glow { get; set; } = 100;
+        public BackdropSettings Backdrop { get; set; } = new BackdropSettings();
+        public List<SavedBackdrop> MyBackdrops { get; set; } = new List<SavedBackdrop>();
+        /// <summary>How solid panels are, percent, and how blurred the background is behind them.</summary>
+        public int Glass { get; set; } = 72;
+        public int Frost { get; set; } = 100;
+        /// <summary>Frames a second for the background: 30, 60 or 0 for every refresh.</summary>
+        public int BackFps { get; set; } = 60;
+        /// <summary>Keep moving while another window is in front (never while a game runs).</summary>
+        public bool BackAway { get; set; }
+        public bool UseGpu { get; set; } = true;
         /// <summary>0 sharp, 1 normal, 2 extra round.</summary>
         public int Corners { get; set; } = 1;
         /// <summary>Percent.</summary>
@@ -34,7 +42,7 @@ namespace Vivid
         /// <summary>On-screen messages at the bottom instead of the top.</summary>
         public bool MessagesLow { get; set; }
 
-        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); return c; }
+        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
 
         public void Sanitize()
         {
@@ -42,8 +50,13 @@ namespace Vivid
             if (!Looks.Backs.Any(b => b.Id == Back)) Back = "navy";
             CustomAccent &= 0xFFFFFF;
             Picture = Picture ?? ""; Font = Font ?? "";
-            PictureDim = Math.Max(20, Math.Min(95, PictureDim));
-            Glow = Math.Max(0, Math.Min(100, Glow));
+            Backdrop = Backdrop ?? new BackdropSettings();
+            if (Picture.Length > 0) { if (Backdrop.Kind == "") { Backdrop.Kind = "media"; Backdrop.File = Picture; Backdrop.Strength = Math.Max(10, 100 - PictureDim); } Picture = ""; }
+            Backdrop.Sanitize();
+            MyBackdrops = (MyBackdrops ?? new List<SavedBackdrop>()).Where(m => m != null && m.Look != null).Take(40).ToList();
+            foreach (var m in MyBackdrops) { m.Look.Sanitize(); m.Name = Sight.CleanName(m.Name); if (m.Name.Length == 0) m.Name = Backdrops.Find(m.Look.Kind).Name; }
+            Glass = Math.Max(30, Math.Min(100, Glass)); Frost = Math.Max(0, Math.Min(100, Frost));
+            if (BackFps != 0 && BackFps != 30) BackFps = 60;
             Corners = Math.Max(0, Math.Min(2, Corners));
             Size = Math.Max(85, Math.Min(130, Size));
             Hidden = (Hidden ?? new List<string>()).Where(h => Enum.TryParse(h, out PageId p) && p != PageId.Home && p != PageId.Settings).Distinct().ToList();

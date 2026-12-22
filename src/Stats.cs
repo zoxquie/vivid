@@ -329,9 +329,11 @@ namespace Vivid
         void Record(IntPtr r)
         {
             int id = Marshal.ReadInt16(r, 40);
-            if ((id == 42 || id == 55) && Marshal.ReadInt32(r, 12) == pid) { Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); }
+            if ((id == 42 || id == 55) && Marshal.ReadInt32(r, 12) == pid) { Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); Count?.Add(newest); }
         }
 
+        /// <summary>Also gets every frame's time, for the 1% low.</summary>
+        public volatile FrameCounter Count;
         double smooth = -1; int quiet;
         /// <summary>Frames a second since the last call, or -1.</summary>
         public double Read()
@@ -394,35 +396,34 @@ namespace Vivid
 
         public void Sync()
         {
-            if (!Wanted || S.Show.Count == 0) { Hide(); return; }
+            if (!Wanted || S.Show.Count == 0) { HidePanel(); if (!Recording) { Stop(); return; } }
             if (!timer.Enabled) { meter.Read(); ticks = 0; timer.Start(); }
             shown = "";
             Tick();
         }
 
-        public void Hide()
-        {
-            timer.Stop();
-            if (Fps.Running) Fps.Stop();
-            if (Visible) win.Hide();
-            shown = "";
-        }
+        /// <summary>A session is being noted, so readings are needed even with the panel hidden.</summary>
+        bool Recording => ctl.Recorder.Now != null;
+        void HidePanel() { if (Visible) win.Hide(); shown = ""; }
+        void Stop() { timer.Stop(); Fps.Count = null; if (Fps.Running) Fps.Stop(); }
 
         void Tick()
         {
-            bool game = ctl.GameInFront;
-            if (S.Shows(StatKind.Cpu) || S.Shows(StatKind.Memory)) meter.Read();
-            if (S.Shows(StatKind.Fps) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
-            if ((S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
+            bool game = ctl.GameInFront, rec = Recording && game, panel = Wanted && S.Show.Count > 0;
+            if (rec || S.Shows(StatKind.Cpu) || S.Shows(StatKind.Memory)) meter.Read();
+            Fps.Count = rec ? ctl.Recorder.Frames : null;
+            if ((rec || S.Shows(StatKind.Fps)) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
+            if ((rec || S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
-            if (S.Shows(StatKind.Ping) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping();
+            if (panel && S.Shows(StatKind.Ping) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping();
             ticks++;
             var v = Last = new StatValues
             {
                 Cpu = meter.Cpu, Memory = meter.MemoryTotal > 0 ? meter.MemoryUsed / (double)meter.MemoryTotal : -1, Gpu = gpu.Load, GpuTemp = gpu.Temp,
                 Fps = Fps.Read(), Ping = ping, Session = ctl.Runs.Running.Length > 0 ? DateTime.Now - ctl.Runs.Since : TimeSpan.MinValue,
             };
-            Draw(v);
+            if (Recording) ctl.RecordTick(game ? v : null);
+            if (panel) Draw(v);
         }
 
         void Ping()
@@ -515,6 +516,6 @@ namespace Vivid
             }
         }
 
-        public void Dispose() { Hide(); timer.Dispose(); Fps.Dispose(); gpu.Dispose(); if (win != null && !win.IsDisposed) win.Close(); }
+        public void Dispose() { HidePanel(); Stop(); timer.Dispose(); Fps.Dispose(); gpu.Dispose(); if (win != null && !win.IsDisposed) win.Close(); }
     }
 }
