@@ -194,6 +194,7 @@ namespace Vivid
             return r;
         }
 
+        static readonly uint own = (uint)Process.GetCurrentProcess().Id;
         public List<SoundApp> Apps()
         {
             Flush();
@@ -206,6 +207,7 @@ namespace Vivid
                     s.State(out int state);
                     if (state == 2) return; // already closed
                     s.Pid(out uint pid); s.Id(out string key); v.Get(out float vol); v.GetMute(out bool mute);
+                    if (pid == own) return; // our own bass isn't an app to turn down
                     bool sys = s.IsSystem() == 0 || pid == 0;
                     string name = "Windows";
                     if (!sys)

@@ -48,8 +48,8 @@ namespace Vivid
         }
 
         public static readonly string[] Usual = { "Filters", "Crosshair", "Clips", "Screen", "Stats", "Quiet", "Power" };
-        public static readonly string[] TileIds = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power", "Mute", "Mic", "Quick", "Record", "Clips" };
-        public static string TileName(string id) { switch (id) { case "Screen": return "Resolution"; case "Stats": return "Stats overlay"; case "Quiet": return "Quiet others"; case "Power": return "Full power"; case "Mute": return "All sound"; case "Mic": return "Microphone"; case "Quick": return "Quick menu"; case "Record": return "Recording"; default: return id; } }
+        public static readonly string[] TileIds = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power", "Mute", "Mic", "Quick", "Record", "Clips", "Bass" };
+        public static string TileName(string id) { switch (id) { case "Screen": return "Resolution"; case "Stats": return "Stats overlay"; case "Quiet": return "Quiet others"; case "Power": return "Full power"; case "Mute": return "All sound"; case "Mic": return "Microphone"; case "Quick": return "Quick menu"; case "Bass": return "Bass boost"; case "Record": return "Recording"; default: return id; } }
 
         static HubTile Make(string id)
         {
@@ -68,6 +68,7 @@ namespace Vivid
                 case "Quick": return T(Icons.List, () => s.Quick.On ? s.Quick.Key.IsEmpty ? "No key yet" : s.Quick.Key.ToString() : "Off", () => s.Quick.On, () => { s.Quick.On = !s.Quick.On; Ctl.RegisterHotkeys(); Ctl.SaveSoon(); Ui.Invalidate(); }, "The panel over your game");
                 case "Clips": return T(Icons.Film, () => !s.Clips.On ? "Off" : Ctl.Clips.Trouble.Length > 0 ? "Can't record" : Ctl.Clips.Recording ? "Recording" : "On while you play", () => s.Clips.On, () => { s.Clips.On = !s.Clips.On; if (s.Clips.On && !s.Clips.Used) { s.Clips.Used = true; Ctl.RegisterHotkeys(); } Ctl.Clips.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps the last seconds of your game ready to save");
                 case "Record": return T(Icons.Clock, () => s.Record ? "Notes how games run" : "Off", () => s.Record, () => { s.Record = !s.Record; Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps notes for the History page");
+                case "Bass": return T(Icons.Pulse, () => Ctl.Bass.Wanted ? Ctl.Bass.Trouble.Length > 0 ? "Not working" : "+" + s.Bass.Gain.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " dB" : s.Bass.On ? "On while you play" : "Off", () => s.Bass.On, () => { Ctl.Bass.Toggle(!s.Bass.On); Ui.Invalidate(); }, "More punch for everything you hear");
                 default: return null;
             }
         }
@@ -286,6 +287,7 @@ namespace Vivid
             if (g.Stats == GameChoice.On) l.Add("stats");
             if (g.Quiet) l.Add("others quiet");
             if (g.Speaker.Length > 0) l.Add("own headset"); if (g.Pointer > 0 || g.NoAccel) l.Add("own mouse settings"); if (g.Hdr != GameChoice.Keep) l.Add(g.Hdr == GameChoice.On ? "HDR" : "no HDR");
+            if (g.Bass != GameChoice.Keep) l.Add(g.Bass == GameChoice.On ? "bass boost" : "no bass boost");
             if (g.Layout != null) l.Add("own layout");
             return l.Count == 0 ? "Uses your normal filter and crosshair." : string.Join(", ", l) + ".";
         }
@@ -327,6 +329,7 @@ namespace Vivid
             run.AddRow(new ControlRow("Stats overlay", () => "FPS, ping and temperatures.", Choice(() => G.Stats, v => Edit(g => g.Stats = v)), 210));
             run.AddRow(SwitchRow("Turn other apps down", () => "Music, browser and chat go quiet until you're done.", () => G.Quiet, v => Edit(g => g.Quiet = v)));
 
+            run.AddRow(new ControlRow("Bass boost", () => "As set on the Sound page.", Choice(() => G.Bass, v => Edit(g => g.Bass = v)), 210));
             run.AddRow(new ControlRow("HDR", () => "Windows' HDR on this game's screen, if the screen has it.", Choice(() => G.Hdr, v => Edit(g => g.Hdr = v)), 210));
             run.AddRow(new ControlRow("Overlay layout", () => G.Layout != null ? "Its own: " + string.Join(", ", G.Layout.Keys.Select(OverlayEditor.NameOf)) + "." : "Where stats, messages and the quick menu go.", new Button { Text = G.Layout != null ? "Change" : "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, open, Rebuild) }, 124, 38));
 
@@ -588,18 +591,19 @@ namespace Vivid
         }
     }
 
-    public sealed class SoundPage : FlowPage
+    public sealed partial class SoundPage : FlowPage
     {
         readonly Timer timer = new Timer { Interval = 1500 };
-        List<SoundApp> apps; readonly SoundApp all = new SoundApp { Title = "Everything", Active = true }, mic = new SoundApp { Title = "Microphone", Active = true }; bool hasMic; readonly List<SoundRow> rows = new List<SoundRow>();
+        List<SoundApp> apps; readonly SoundApp all = new SoundApp { Title = "Everything", Active = true }, mic = new SoundApp { Title = "Microphone", Active = true }; bool hasMic, way; readonly List<SoundRow> rows = new List<SoundRow>();
         SoundSettings T => Ctl.Settings.Sound; List<SoundDevice> outs = new List<SoundDevice>(), ins = new List<SoundDevice>(); string outId = "", inId = "";
 
-        public SoundPage() { Title = "Sound"; Subtitle = "A volume for every app, and one key that turns everything but your game down."; Split = 0.58f; timer.Tick += (s, e) => Tick(); }
+        public SoundPage() { Title = "Sound"; Subtitle = "More bass, a volume for every app, and one key that turns everything but your game down."; Split = 0.58f; timer.Tick += (s, e) => Tick(); }
 
         void Tick()
         {
             if (!Showing(PageId.Sound)) { timer.Stop(); return; }
-            if (rows.Any(r => r.Dragging)) return;
+            if (rows.Any(r => r.Dragging) || Ui.Pressed != null) return;
+            Ctl.Bass.Look(); if (way != Ctl.Bass.HasApo) Rebuild();
             Read(); Ui.Invalidate();
         }
 
@@ -618,7 +622,7 @@ namespace Vivid
 
         protected override void BuildCards()
         {
-            rows.Clear(); if (apps == null) Load(); var sys = Ctl.Sound.Sys;
+            rows.Clear(); if (apps == null) Load(); var sys = Ctl.Sound.Sys; way = Ctl.Bass.HasApo;
             var mix = Card(0, "Mixer", "Volumes", Icons.Speaker, Theme.Accent);
             rows.Add(mix.AddRow(new SoundRow(() => all, (a, v) => sys.Master = v, (a, m) => sys.MasterMute = m, null, null, "Main volume")));
             if (hasMic) rows.Add(mix.AddRow(new SoundRow(() => mic, (a, v) => sys.Mic = v, (a, m) => sys.MicMute = m, null, null, "How loud others hear you", Icons.Mic)));
@@ -632,6 +636,8 @@ namespace Vivid
                 })));
             }
             mix.FooterNote = () => apps == null ? "Windows' sound couldn't be read." : apps.Count == 0 ? "Apps show up here once they play something." : "These are Windows' own volumes, so they stay how you set them.";
+
+            BassCards();
 
             var dev = Card(1, "Devices", "Headset and microphone", Icons.Mic, Theme.Amber);
             Button Which(bool m) => Picker(() => { string id = m ? inId : outId; return (m ? ins : outs).FirstOrDefault(d => d.Id == id)?.Name ?? "None"; }, () => (m ? ins : outs).Select(d => (d.Name, d.Id == (m ? inId : outId), (Action)(() => { if (!sys.UseDevice(d.Id)) Ui.Form.ShowToast("Windows didn't switch"); apps = null; Load(); Rebuild(); }))));

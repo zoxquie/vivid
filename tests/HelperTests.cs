@@ -8,7 +8,7 @@ using Vivid;
 static class Batware50
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); Raids(); }
+    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); MoreBass(); Raids(); }
 
     static Tweak T(string id) => Booster.Tweaks.First(t => t.Id == id);
 
@@ -202,6 +202,34 @@ static class Batware50
         var gate = new NoiseGate(); short[] Tone(double level, int n) => Enumerable.Range(0, n).SelectMany(i => { short v = (short)(level * 32767 * Math.Sin(i * .1)); return new[] { v, v }; }).ToArray(); var hum = Tone(.002, 9600); gate.Run(hum, 9600); Check(hum.All(v => v == 0), "room noise is shut out"); var talk = Tone(.2, 9600); var was = (short[])talk.Clone(); gate.Run(talk, 9600); Check(talk.Skip(2000).SequenceEqual(was.Skip(2000)), "talking comes through untouched");
         hum = Tone(.002, 9600); gate.Run(hum, 9600); Check(hum.Any(v => v != 0), "it stays open for a moment after a word"); for (int i = 0; i < 3; i++) { hum = Tone(.002, 9600); gate.Run(hum, 9600); } Check(hum.All(v => v == 0), "and then closes");
         Check(KeyActions.Find("clip.record") != null && KeyActions.Find("clip.shot") != null && KeyActions.Find("clip.minute") != null, "keys for all of it"); var p = Movie.Plan(1920, 1080, 240, 5, 20000000); Check(p.fps == 120 && p.h == 1080, "five short seconds keep 120 frames in 20 MB");
+    }
+
+    static AppController New(Action<AppSettings> set = null)
+    {
+        var s = new AppSettings(); s.Sanitize(); s.SelectedProfileId = "builtin.summer"; set?.Invoke(s);
+        var c = new AppController(s); c.Engine.Init(s, () => { }); c.Runs.StillOpen = (a, b) => true; return c;
+    }
+    static void MoreBass()
+    {
+        double Near(double a, double b) => Math.Abs(a - b); var shelf = Biquad.LowShelf(100, 9, .7); Check(Near(shelf.Db(20), 9) < .5 && Near(shelf.Db(100), 4.5) < .1 && Near(shelf.Db(2000), 0) < .1, "the shelf lifts what's low and leaves the rest"); Check(Near(Biquad.Peak(1000, -6, 1.41).Db(1000), -6) < .01 && Near(Biquad.LowPass(100).Db(100), -3.01) < .05 && Near(Biquad.HighPass(24).Db(200), 0) < .1, "the other shapes");
+        double Tone(double f, double db, double level, out double peak) { var b = new BassFilter(); double sum = 0; peak = 0; int n = 0; for (int k = 0; k < 40; k++) { var d = new float[4800]; for (int i = 0; i < 2400; i++) d[i * 2] = d[i * 2 + 1] = (float)(level * Math.Sin(2 * Math.PI * f * (k * 2400 + i) / 48000)); peak = Math.Max(peak, b.Run(d, 2400, db, 100)); if (k >= 20) for (int i = 0; i < 4800; i++) { sum += d[i] * (double)d[i]; n++; } } return Math.Sqrt(sum / n) / (level / Math.Sqrt(2)); }
+        double low = Tone(50, 9, .05, out _), high = Tone(2000, 9, .05, out _); Check(Near(10 * Math.Log10(1 + low * low), 9) < .6, "together with the sound it's as much louder as you asked: " + (10 * Math.Log10(1 + low * low)).ToString("0.0")); Check(high < .02, "voices and steps aren't in it: " + high.ToString("0.000")); Tone(50, 15, 1, out double top); Check(top > .8 && top < 1, "a loud explosion never goes over the top");
+
+        var s = new BassSettings(); Check(!s.On && Equalizer.Lines(s).IndexOf("Filter ") < 0 && Equalizer.Lines(s).IndexOf("Preamp") < 0, "off means nothing is changed"); s.On = true; string t = Equalizer.Lines(s); Check(t.Contains("\r\nFilter 1: ON LSC Fc 100 Hz Gain 8.0 dB Q 0.7\r\n") && Equalizer.Loudest(s) > 7.95 && Equalizer.Loudest(s) < 9, "bass for Equalizer APO: " + t);
+        var was = System.Threading.Thread.CurrentThread.CurrentCulture; System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE"); s.Gain = 7.5; s.EqOn = true; s.Eq[5] = -2.5; t = Equalizer.Lines(s); System.Threading.Thread.CurrentThread.CurrentCulture = was; Check(t.Contains("Gain 7.5 dB") && t.Contains("Filter 2: ON PK Fc 1000 Hz Gain -2.5 dB Q 1.41") && !t.Contains(","), "numbers have a dot in every language");
+        foreach (var p in Equalizer.Presets) { var x = new BassSettings { EqOn = true, Eq = p.db }; double m = Enumerable.Range(0, 200).Max(i => Equalizer.Db(x, 20 * Math.Pow(1000, i / 199.0))); Check(p.db.Length == 10 && m - Equalizer.Loudest(x) < .1, p.name + " can't clip"); }
+        s = new BassSettings { Gain = 99, Freq = 1, For = BassFor.App, App = "", Eq = new[] { 50.0, double.NaN } }; s.Sanitize(); Check(s.Gain == 15 && s.Freq == 40 && s.For == BassFor.Everything && s.Eq.Length == 10 && s.Eq[0] == 12 && s.Eq[1] == 0, "strange values are cleaned"); foreach (var p in BassSettings.Presets) { var x = new BassSettings { Gain = p.gain, Freq = p.freq }; x.Sanitize(); Check(x.Is(p), p.name + " is within the limits"); }
+
+        string dir = Temp(); try
+        {
+            string main = Path.Combine(dir, "config.txt"), mine = Path.Combine(dir, "batware.txt"); var a = new EqualizerApo(dir); Check(!a.Installed, "an empty folder isn't Equalizer APO"); var yours = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes("Preamp: -6 dB\r\n# größer\r\nDevice: Headset\r\nInclude: example.txt")).ToArray(); File.WriteAllBytes(main, yours); Check(a.Installed, "found");
+            a.Put(Equalizer.Lines(new BassSettings())); Check(!File.Exists(mine) && File.ReadAllBytes(main).SequenceEqual(yours), "nothing is touched before you use it"); string on = Equalizer.Lines(new BassSettings { On = true }); a.Put(on); a.Put(on); var now = File.ReadAllBytes(main); var line = System.Text.Encoding.ASCII.GetBytes("Include: batware.txt\r\n");
+            Check(File.ReadAllText(mine) == on && now.SequenceEqual(yours.Take(3).Concat(line).Concat(yours.Skip(3))), "one line is added at the top, once, and yours stays byte for byte"); a.Put(Equalizer.Lines(new BassSettings())); Check(!File.ReadAllText(mine).Contains("Filter ") && Directory.GetFiles(dir).Length == 2, "off empties our file and leaves nothing behind");
+
+            var c = New(null); c.Bass.Apo.Demo(dir); c.Bass.Look(); Check(c.Bass.HasApo && c.Bass.ByApo, "the app sees it's installed"); c.Bass.Toggle(true); Check(File.ReadAllText(mine).Contains("LSC") && c.Bass.Working, "the switch writes it"); c.Settings.Bass.Playing = true; c.Bass.Sync(); Check(!File.ReadAllText(mine).Contains("LSC") && !c.Bass.Wanted, "only while you play"); c.Settings.Bass.Playing = false; c.Settings.Bass.BuiltIn = true; c.Bass.Sync(); Check(!File.ReadAllText(mine).Contains("LSC"), "the built-in way doesn't do it twice"); c.Settings.Bass.BuiltIn = false; c.Bass.Sync();
+            KeyActions.Find("bass.up").Do(c, new KeyBind { Amount = 10 }); Check(c.Settings.Bass.Gain == 9, "a key gives more: " + c.Settings.Bass.Gain); KeyActions.Find("bass.toggle").Do(c, new KeyBind()); Check(!c.Settings.Bass.On && !File.ReadAllText(mine).Contains("LSC"), "and switches it off"); c.Bass.Toggle(true); c.Bass.Dispose(); Check(!File.ReadAllText(mine).Contains("LSC"), "closing the app gives the normal sound back");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     static void Raids()

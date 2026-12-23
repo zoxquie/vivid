@@ -28,6 +28,7 @@ namespace Vivid
         public History History { get; } = new History();
 
         public ClipKeeper Clips { get; }
+        public BassBoost Bass { get; }
         public Cleaner Cleaner { get; } = new Cleaner(Native.IsWindows ? new WindowsClean() : (ICleanSystem)new PretendClean());
         public ServerWatch Servers { get; }
         public FocusMode Focus { get; }
@@ -74,6 +75,7 @@ namespace Vivid
             Stats = new StatsOverlay(this);
             Quick = new QuickMenu(this);
             Clips = new ClipKeeper(this);
+            Bass = new BassBoost(this, new EqualizerApo(Native.IsWindows ? null : ""));
             Servers = new ServerWatch(this);
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Extras = new Extras(this);
@@ -186,7 +188,7 @@ namespace Vivid
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
             Clips.Sync();
-            Focus.Sync(); Extras.Sync();
+            Focus.Sync(); Extras.Sync(); if (Settings.Bass.For == BassFor.Game) Bass.Sync();
             SyncNight();
             SyncPower();
             if (Settings.Crosshair.OnlyInGame || wasGame || nowGame) Cross.Sync(); else Cross.KeepOnTop();
@@ -199,12 +201,12 @@ namespace Vivid
         {
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             SyncRecorder();
-            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Focus.Sync(); Extras.Sync();
+            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Focus.Sync(); Extras.Sync(); Bass.Sync();
             ApplyNow(FadeMs);
         }
 
         /// <summary>A game's setup was edited on the Games page.</summary>
-        public void SetupEdited(GameSetup g) { Runs.SetupEdited(g); gameLook = true; AutoChanged(); Stats.Sync(); Focus.Sync(); }
+        public void SetupEdited(GameSetup g) { Runs.SetupEdited(g); gameLook = true; AutoChanged(); Stats.Sync(); Focus.Sync(); Bass.Sync(); }
 
         public void UseSetup(GameSetup g)
         {
@@ -371,6 +373,7 @@ namespace Vivid
             Stats.Sync();
             Clips.Sync();
             Focus.Sync(); // also puts back what a crash left behind
+            Bass.Sync();
             Servers.Sync();
             SyncNight();
             SyncPower();
@@ -922,7 +925,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Quick.Dispose(); Clips.Dispose(); Servers.Dispose(); Focus.Dispose(); Extras.Dispose();
+            Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Servers.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

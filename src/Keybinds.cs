@@ -53,6 +53,13 @@ namespace Vivid
             c.ShowOsd(name, spec.Format(v), Theme.Accent, (v - spec.Min) / (spec.Max - spec.Min));
         }
 
+        static string BassDb(BassSettings s) => "+" + s.Gain.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " dB";
+        static void Bass(AppController c, double by)
+        {
+            var s = c.Settings.Bass; double span = BassSettings.Most - BassSettings.Least; if (!s.On) { if (by < 0) { c.ShowOsd("Bass boost is off", "", Theme.TextMuted); return; } c.Bass.Toggle(true); }
+            else s.Gain = Math.Max(BassSettings.Least, Math.Min(BassSettings.Most, Math.Round((s.Gain + by * span) * 2) / 2)); c.Bass.Edited(); c.ShowOsd("Bass", BassDb(s), Theme.Accent, (s.Gain - BassSettings.Least) / span);
+        }
+
         public static readonly KeyAction[] All =
         {
             A("Volume", "main.down", "Everything down", Icons.Speaker, (c, b) => Main(c, -By(b)), true, hint: "The main volume."),
@@ -72,6 +79,9 @@ namespace Vivid
                 if (a == null) { c.ShowOsd(t, "isn't playing anything", Theme.Amber); return; }
                 c.Sound.SetMute(a, !a.Muted); c.ShowOsd(t, a.Muted ? "muted" : "is back", a.Muted ? Theme.Red : Theme.Green);
             }, false, BindTarget.App),
+            A("Bass", "bass.toggle", "Bass boost on / off", Icons.Pulse, (c, b) => { var s = c.Settings.Bass; c.Bass.Toggle(!s.On); c.ShowOsd(s.On ? "Bass boost" : "Bass boost off", s.On ? BassDb(s) : "", s.On ? Theme.Green : Theme.TextMuted); }, hint: "What you set on the Sound page."),
+            A("Bass", "bass.up", "More bass", Icons.Pulse, (c, b) => Bass(c, By(b)), true),
+            A("Bass", "bass.down", "Less bass", Icons.Pulse, (c, b) => Bass(c, -By(b)), true),
             A("Microphone", "mic.mute", "Mute the microphone", Icons.Mic, (c, b) => { if (c.Sound.Sys.Mic < 0) { c.ShowOsd("No microphone", "", Theme.Amber); return; } bool m = !c.Sound.Sys.MicMute; c.Sound.Sys.MicMute = m; c.ShowOsd(m ? "Microphone off" : "Microphone on", "", m ? Theme.Red : Theme.Green); }, hint: "For every app at once."),
             A("Saved mix", "mix", "Load a mix", Icons.Sliders, (c, b) => { var m = c.Settings.Sound.Mixes.FirstOrDefault(x => x.Id == b.Target); if (m == null) { c.ShowOsd("That mix is gone", "", Theme.Amber); return; } c.Sound.Load(m); c.SaveSoon(); c.ShowOsd(m.Name, "volumes loaded", Theme.Green); }, false, BindTarget.Mix),
             A("Screen", "size.toggle", "Stretched on / off", Icons.Stretch, (c, b) => c.ToggleStretch(), hint: "The size picked on the Resolution page."),

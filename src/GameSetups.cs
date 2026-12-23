@@ -40,6 +40,7 @@ namespace Vivid
         public int Pointer { get; set; }
         public bool NoAccel { get; set; }
         public GameChoice Hdr { get; set; }
+        public GameChoice Bass { get; set; }
         /// <summary>Its own overlay layout. Null: the usual one.</summary>
         public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Where the game is, for the Play button. Learned the first time it's seen or picked.</summary>

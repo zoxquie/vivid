@@ -313,6 +313,7 @@ namespace Vivid
         /// <summary>Note how games ran, for the History page.</summary>
         public bool Record { get; set; } = true;
         public SoundSettings Sound { get; set; } = new SoundSettings();
+        public BassSettings Bass { get; set; } = new BassSettings();
         public RustSettings Rust { get; set; } = new RustSettings();
 
         // ---- Boost page
@@ -373,7 +374,7 @@ namespace Vivid
             Binds = (Binds ?? new List<KeyBind>()).Where(b => b != null && KeyActions.Find(b.Action) != null).Take(60).ToList();
             foreach (var b in Binds) b.Sanitize();
             Stats = Stats ?? new StatsSettings(); Stats.Sanitize();
-            Sound = Sound ?? new SoundSettings(); Sound.Sanitize();
+            Sound = Sound ?? new SoundSettings(); Sound.Sanitize(); Bass = Bass ?? new BassSettings(); Bass.Sanitize();
             Rust = Rust ?? new RustSettings(); Rust.Sanitize();
             if (Quick == null) Quick = new QuickSettings();
             Quick.Sanitize();

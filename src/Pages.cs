@@ -839,6 +839,7 @@ namespace Vivid
 
             var bar = new Section("Layout", "Side bar and pages", Icons.Sliders, Theme.Green);
             bar.AddRow(new ControlRow("Page names", () => "Off shows only icons and leaves more room.", new Toggle { Get = () => l.SideNames, Set = v => LookEdit(x => x.SideNames = v) }, 44, 24));
+            bar.AddRow(new ControlRow("Groups", () => "Pages that belong together, under a name you can click to close.", new Toggle { Get = () => l.Grouped, Set = v => LookEdit(x => x.Grouped = v) }, 44, 24));
             bar.AddRow(new ChoiceRow("Side", 2, 34, 2, i => i == 0 ? "Left" : "Right", i => l.SideRight == (i == 1), i => LookEdit(x => x.SideRight = i == 1)));
             Button start = null;
             start = new Button { TextFn = () => SideBar.All.First(i => i.Id.ToString() == l.StartPage).Name, Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary };

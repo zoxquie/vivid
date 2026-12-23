@@ -74,6 +74,7 @@ namespace Vivid
             }
             { var td = new TrimDialog(new ClipFile { Path = "x", Name = "Rust 2026-12-22 20.41.07" }, null); Shot("trim", () => { form.ShowPage(PageId.Clips); form.OpenDialog(td); td.Demo(new System.Drawing.Bitmap(Scene.PreviewPicture(ctl.OnScreen, Presets.All[1])), 30.6); }); form.CloseDialog(); }
             Shot("sound", () => form.ShowPage(PageId.Sound));
+            { string d = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "apo-preview"); System.IO.Directory.CreateDirectory(d); System.IO.File.WriteAllText(System.IO.Path.Combine(d, "config.txt"), ""); s.Bass.On = true; ctl.Bass.Apo.Demo(d); s.Bass.EqOn = true; s.Bass.Eq = (double[])Equalizer.Presets[1].db.Clone(); ctl.Bass.Look(); Shot("sound-eq", () => ((SoundPage)form.CurrentPage).Rebuild()); ctl.Bass.Apo.Demo(""); s.Bass.On = s.Bass.EqOn = false; ctl.Bass.Look(); Shot("groups", () => { s.Look.Folded.Add("Overlays"); s.Look.Folded.Add("PC"); form.ShowPage(PageId.Home); }); s.Look.Folded.Clear(); form.ShowPage(PageId.Sound); }
             Shot("sound-quiet", () => { ctl.SetQuiet(true); form.CurrentPage.Refreshed(); });
             ctl.SetQuiet(false);
             RustServer Sv(string n, int p, int m, int q, double days, double ms) => new RustServer { Name = n, Address = "10.0.0." + (s.Rust.Servers.Count + 1) + ":28015", Query = "10.0.0.1:28017", Asked = true, Now = m == 0 ? null : new RustStatus { Name = n, Players = p, Max = m, Queue = q, Ms = ms, Wiped = HomePage.Now.AddDays(-days) } };

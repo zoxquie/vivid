@@ -107,7 +107,9 @@ static class Batware4
         }
         Check(true, "button text reads on every pair of colors");
         var o = new LookSettings { Order = new List<string> { "Sound", "Nope", "Home", "Sound" }, Tiles = new List<string> { "Mic", "zz" }, OsdPlace = 9, OsdSize = 1, Glows = 999, Accent2 = -5 }; o.Sanitize();
-        var order = SideBar.Ordered(o).Select(i => i.Id).ToList();
+        Check(o.Grouped && SideBar.Ordered(o)[0].Id == PageId.Home && SideBar.Ordered(o).Last().Id == PageId.Settings, "with groups Home is on top and Settings at the bottom");
+        { var gs = SideBar.Ordered(o).Select(i => i.Group).ToList(); Check(gs.Where((g, i) => i == 0 || gs[i - 1] != g).SequenceEqual(new[] { "" }.Concat(SideBar.Groups).Concat(new[] { "" })) && SideBar.All.Select(i => i.Id).Distinct().Count() == Enum.GetValues(typeof(PageId)).Length, "every page is in one group, and groups stay together"); o.Folded = new List<string> { "PC", "zz", "PC" }; o.Order.Add("Focus"); o.Sanitize(); Check(o.Folded.SequenceEqual(new[] { "PC" }) && SideBar.Ordered(o).First(i => i.Group == "PC").Id == PageId.Focus && !ReferenceEquals(o.Clone().Folded, o.Folded), "your order counts inside a group"); o.Order.Remove("Focus"); }
+        o.Grouped = false; var order = SideBar.Ordered(o).Select(i => i.Id).ToList();
         Check(order[0] == PageId.Sound && order[1] == PageId.Home && order.Last() == PageId.Settings && order.Count == SideBar.All.Length, "your page order comes first, the rest follows, Settings stays last");
         Check(o.Tiles.SequenceEqual(new[] { "Mic" }) && o.OsdPlace == 5 && o.OsdSize == 70 && o.Glows == 200 && o.Accent2 == -1, "strange values are cleaned");
         var c = New(s => { s.Look.SideRight = true; s.Look.Tiles = HomeTop.TileIds.Take(7).ToList(); });

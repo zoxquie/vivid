@@ -22,8 +22,8 @@ namespace Vivid
         public int Wait { get; set; } = 8;
         public List<string> Hide { get; set; } = new List<string>();
 
-        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Screen", "Quiet", "Master", "Apps", "Music", "Timers", "Record" };
-        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Resolution", "Quiet others", "Main volume", "App volumes", "Music", "Timers", "Recording" };
+        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Screen", "Quiet", "Master", "Apps", "Music", "Timers", "Record", "Bass" };
+        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Resolution", "Quiet others", "Main volume", "App volumes", "Music", "Timers", "Recording", "Bass boost" };
 
         public void Sanitize()
         {
@@ -87,6 +87,7 @@ namespace Vivid
             if (q.Shows("Music") && song != null) l.Add(new Item { Name = "Play / pause", Icon = Icons.Speaker, Value = () => c.Extras.Music.Now?.Playing == true ? "Playing" : "Paused", On = () => c.Extras.Music.Now?.Playing == true, Change = d => c.Extras.Music.Press(0) });
             if (q.Shows("Record") && c.Settings.Clips.On) l.Add(new Item { Name = "Record", Icon = Icons.Film, Value = () => c.Clips.Filing ? Extras.Clock(c.Clips.FileSeconds) : "Start", On = () => c.Clips.Filing, Change = d => c.Clips.ToggleFile() });
             if (q.Shows("Timers") && c.Settings.Extras.TimersUsed) foreach (var t in c.Settings.Extras.Timers.Take(3)) { var x = t; l.Add(new Item { Name = x.Name, Icon = Icons.Clock, Value = () => { var r = c.Extras.Clocks.FirstOrDefault(k => k.Timer.Id == x.Id); return r == null ? "Start" : Extras.Clock((r.End - DateTime.UtcNow).TotalSeconds); }, On = () => c.Extras.IsRunning(x), Change = d => c.Extras.Toggle(x) }); }
+            if (q.Shows("Bass") && c.Settings.Bass.On) l.Add(new Item { Name = "Bass", Icon = Icons.Pulse, Value = () => "+" + c.Settings.Bass.Gain.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " dB", Level = () => (c.Settings.Bass.Gain - 3) / 12, Change = d => { c.Settings.Bass.Gain = Math.Max(3, Math.Min(15, c.Settings.Bass.Gain + d)); c.Bass.Edited(); } });
             if (q.Shows("Master") && main != null) l.Add(new Item { Name = "Main volume", Icon = Icons.Speaker, Value = () => Pct(main.Volume), Level = () => main.Volume, Change = d => c.Sound.Sys.Master = main.Volume = Snap(main.Volume, d) });
             if (q.Shows("Apps") && apps != null)
                 foreach (var a in apps.Where(a => !a.System).OrderByDescending(a => GameWatch.Matches(c.Settings.Games, a.Program)).ThenByDescending(a => a.Active).Take(5))

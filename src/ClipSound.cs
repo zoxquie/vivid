@@ -34,14 +34,14 @@ namespace Vivid
     {
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator { }
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { [PreserveSig] int List(int flow, int mask, out IntPtr l); [PreserveSig] int Default(int flow, int role, out IDevice d); }
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { [PreserveSig] int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Props(int a, out IntPtr p); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface IDevice { [PreserveSig] int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Props(int a, out IntPtr p); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); }
         [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IClient
+        internal interface IClient
         {
             [PreserveSig] int Initialize(int mode, uint flags, long length, long period, byte* format, IntPtr session); [PreserveSig] int BufferSize(out uint n); [PreserveSig] int Latency(out long l); [PreserveSig] int Padding(out uint n);
             [PreserveSig] int Supported(int mode, IntPtr f, IntPtr c); [PreserveSig] int MixFormat(out IntPtr f); [PreserveSig] int Period(out long a, out long b); [PreserveSig] int Start(); [PreserveSig] int Stop(); [PreserveSig] int Reset(); [PreserveSig] int Event(IntPtr h); [PreserveSig] int Service(ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object o);
         }
-        [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICapture { [PreserveSig] int Get(out IntPtr d, out uint n, out uint flags, out long pos, out long qpc); [PreserveSig] int Release(uint n); [PreserveSig] int Next(out uint n); }
+        [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface ICapture { [PreserveSig] int Get(out IntPtr d, out uint n, out uint flags, out long pos, out long qpc); [PreserveSig] int Release(uint n); [PreserveSig] int Next(out uint n); }
 
         // one program's sound (Windows 10 from 2020, and 11)
         [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IOpening { [PreserveSig] int Result(out int hr, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
@@ -49,6 +49,23 @@ namespace Vivid
         [ComImport, Guid("94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAnyThread { }
         sealed class Opened : IOpened, IAnyThread { public readonly ManualResetEvent Done = new ManualResetEvent(false); public void Completed(IOpening op) => Done.Set(); }
         [DllImport("mmdevapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] static extern int ActivateAudioInterfaceAsync(string path, ref Guid id, byte* how, IOpened done, out IOpening op);
+
+        /// <summary>What one program and everything it started plays, or everything except that. Null when this Windows can't; not started yet.</summary>
+        internal static IClient OpenProgram(int program, bool others, out string why)
+        {
+            why = "this Windows can't separate programs"; var id = typeof(IClient).GUID;
+            var a = stackalloc int[3]; a[0] = 1; a[1] = program; a[2] = others ? 1 : 0; var v = stackalloc byte[24]; for (int i = 0; i < 24; i++) v[i] = 0; *(ushort*)v = 65; *(uint*)(v + 8) = 12; *(int**)(v + 16) = a;
+            var done = new Opened();
+            try { if (ActivateAudioInterfaceAsync("VAD\\Process_Loopback", ref id, v, done, out var op) < 0) return null; if (!done.Done.WaitOne(3000)) { why = "Windows' sound took too long"; return null; } int r = op.Result(out int hr, out object o); Marshal.ReleaseComObject(op); return r < 0 || hr < 0 ? null : o as IClient; }
+            catch (EntryPointNotFoundException) { return null; }
+        }
+        internal static IDevice Speakers() => Source.Default(false);
+        /// <summary>The first process of a program: the others hang below it. 0 when it isn't running.</summary>
+        internal static int FirstOf(string program)
+        {
+            int best = 0; DateTime when = DateTime.MaxValue; foreach (var p in Process.GetProcessesByName(program)) using (p) try { if (p.StartTime < when) { when = p.StartTime; best = p.Id; } } catch { }
+            return best;
+        }
 
         const int Rate = 48000, Len = Rate * 2; // two seconds to put things in place
 
@@ -66,17 +83,13 @@ namespace Vivid
             bool One => Is >= What.Game;
             void Close() { try { c?.Stop(); } catch { } if (cap != null) Marshal.ReleaseComObject(cap); if (c != null) Marshal.ReleaseComObject(c); c = null; cap = null; next = -1; }
             public void Dispose() => Close();
-            static IDevice Default(bool mic) { object e = new Enumerator(); try { return ((IDevices)e).Default(mic ? 1 : 0, mic ? 2 : 0, out var d) == 0 ? d : null; } finally { Marshal.ReleaseComObject(e); } }
+            internal static IDevice Default(bool mic) { object e = new Enumerator(); try { return ((IDevices)e).Default(mic ? 1 : 0, mic ? 2 : 0, out var d) == 0 ? d : null; } finally { Marshal.ReleaseComObject(e); } }
 
             static bool Alive(int id) { try { using (var p = Process.GetProcessById(id)) return true; } catch { return false; } }
             /// <summary>The first of its processes: the others hang below it.</summary>
             static int VoiceApp()
             {
-                foreach (var n in VoiceApps)
-                {
-                    int best = 0; DateTime when = DateTime.MaxValue; foreach (var p in Process.GetProcessesByName(n)) using (p) try { if (p.StartTime < when) { when = p.StartTime; best = p.Id; } } catch { }
-                    if (best != 0) return best;
-                }
+                foreach (var n in VoiceApps) { int id = FirstOf(n); if (id != 0) return id; }
                 return 0;
             }
 
@@ -86,10 +99,7 @@ namespace Vivid
                 if (One)
                 {
                     program = Is == What.Voice ? VoiceApp() : Game; if (program == 0) { Error = Is == What.Voice ? "" : "no game"; return; }
-                    var a = stackalloc int[3]; a[0] = 1; a[1] = program; a[2] = Is == What.Others ? 1 : 0; var v = stackalloc byte[24]; for (int i = 0; i < 24; i++) v[i] = 0; *(ushort*)v = 65; *(uint*)(v + 8) = 12; *(int**)(v + 16) = a;
-                    var done = new Opened(); try { hr = ActivateAudioInterfaceAsync("VAD\\Process_Loopback", ref id, v, done, out var op); if (hr < 0) { Error = "this Windows can't separate programs"; return; } if (!done.Done.WaitOne(3000)) { Error = "sound took too long"; return; } int r = op.Result(out hr, out o); Marshal.ReleaseComObject(op); if (r < 0 || hr < 0 || o == null) { Error = "this Windows can't separate programs"; return; } }
-                    catch (EntryPointNotFoundException) { Error = "this Windows can't separate programs"; return; }
-                    c = (IClient)o;
+                    c = OpenProgram(program, Is == What.Others, out string why); if (c == null) { Error = why; return; }
                 }
                 else
                 {
