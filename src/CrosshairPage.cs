@@ -74,6 +74,7 @@ namespace Vivid
         void Tick()
         {
             if (!Showing) { timer.Stop(); Cross.ShowLive(null); return; } // the next paint starts it again
+            if (Form.ActiveForm != Ui.Form && Ctl.Settings.Look.Use < 2 && ++slow % 30 != 0) return; // behind another window: once a second is enough
             if (++slow % 90 == 0) oldApp?.Check();
             if (view == View.Design ? stage.Moving : preview.Moving) Ui.Form.Invalidate(Rectangle.Ceiling((view == View.Design ? stage : preview).Bounds));
             if (view != View.Design && grid.Moving) Ui.Form.Invalidate(Rectangle.Ceiling(grid.HoverRect));

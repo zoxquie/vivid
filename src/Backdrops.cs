@@ -46,6 +46,8 @@ namespace Vivid
     public sealed class Backdrop
     {
         public string Id, Name, Shader;
+        /// <summary>One of <see cref="Backdrops.Groups"/>.</summary>
+        public string Group => Backdrops.GroupOf(Id);
         /// <summary>Share of the window's pixels it's drawn at. Soft ones don't need all of them.</summary>
         public float Scale = 0.5f;
         /// <summary>Has room for the extra layer of stars.</summary>
@@ -60,6 +62,18 @@ namespace Vivid
 
         public static readonly Backdrop[] All =
         {
+            N("mesh", "Soft colors", "Mesh", 0.35f, false, 0x7C8CFF, 0xFF8FB8, 0xFFC890),
+            N("glass", "Ribbed glass", "Glass", 0.9f, false, 0x4F7BFF, 0xB26BFF, 0xFF8A6B),
+            N("dunes", "Dunes", "Dunes", 1, false, 0xFFAE7A, 0xB85C8E, 0xFFE0B0),
+            N("horizon", "Horizon", "Horizon", 1, false, 0x6FB8FF, 0x4A5CFF, 0xFFB27A),
+            N("halo", "Halo", "Halo", 0.9f, false, 0x8FA8FF, 0xE27BFF, 0x7BF0FF),
+            N("bokeh", "Bokeh", "Bokeh", 0.6f, false, 0xFFB56B, 0xFF6FA0, 0x7FC4FF),
+            N("waves", "Paper waves", "Waves", 1, false, 0x7FD8E8, 0x3C6FD0, 0xF4E6D0),
+            N("dots", "Dot wave", "Dots", 1, false, 0x9FB4FF, 0x4E5BB8, 0xFFFFFF),
+            N("blossom", "Cherry blossom", "Blossom", 1, false, 0xFF9CC0, 0x9A7BFF, 0xFFD6E4),
+            N("city", "Night city", "City", 1, false, 0x7C9CFF, 0x5B4FC8, 0xFFD08A),
+            N("orbits", "Orbits", "Orbits", 1, true, 0x9CC4FF, 0x8F7BFF, 0xFFD29A),
+            N("beams", "Light beams", "Beams", 0.6f, false, 0xA8D8FF, 0x4F6FE0, 0xFFF0D0),
             N("nebula", "Nebula", "Nebula", 0.5f, true, 0xE05CFF, 0x3A5BFF, 0xFF7A6B),
             N("galaxy", "Galaxy", "Galaxy", 0.75f, true, 0x7FA8FF, 0xB05CFF, 0xFF6FA8),
             N("aurora", "Northern lights", "Aurora", 0.7f, true, 0x4DFFB0, 0x37C6FF, 0xB66BFF),
@@ -76,6 +90,24 @@ namespace Vivid
             N("contours", "Contour map", "Contours", 1, false, 0x65E4C4, 0x2E6F8E, 0xE8FFF8),
             N("still", "Still", "Still", 0.5f, false, 0x65E4C4, 0x207C87, 0x38BDBB),
         };
+        public static readonly string[] Groups = { "Clean", "Space", "Scenes", "Abstract" };
+        internal static string GroupOf(string id)
+        {
+            switch (id)
+            {
+                case "mesh": case "glass": case "halo": case "waves": case "dots": case "bokeh": case "beams": case "still": return "Clean";
+                case "nebula": case "galaxy": case "stars": case "horizon": case "orbits": return "Space";
+                case "dunes": case "blossom": case "city": case "aurora": case "snow": case "rain": case "water": case "embers": return "Scenes";
+                default: return "Abstract";
+            }
+        }
+        /// <summary>For "a new one every day" or every start. Returns whether it changed.</summary>
+        public static bool Next(LookSettings l, DateTime now, Random r)
+        {
+            string day = now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture); if (l.Shuffle == 0 || l.Shuffle == 2 && l.Shuffled == day) return false; bool first = l.Shuffled.Length == 0; l.Shuffled = day; if (first) return false; // starts tomorrow, or with the next start
+            var pool = All.Where(b => b.Id != "still" && b.Id != l.Backdrop.Kind).ToArray(); var d = pool[r.Next(pool.Length)]; l.Backdrop.Kind = d.Id; if (!l.Backdrop.ThemeColors) { l.Backdrop.ColorA = d.A; l.Backdrop.ColorB = d.B; l.Backdrop.ColorC = d.C; } return true;
+        }
+
         public static readonly Backdrop Media = N("media", "Your own", "Media", 1, false, 0, 0, 0);
         public static Backdrop Find(string id) => id == "media" ? Media : All.FirstOrDefault(b => b.Id == id) ?? All[0];
         public static bool Moves(BackdropSettings b) => b.Kind != "still" && (b.Speed > 0 || b.Kind == "media");

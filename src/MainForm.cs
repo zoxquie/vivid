@@ -732,7 +732,8 @@ namespace Vivid
             if (!Visible || WindowState == FormWindowState.Minimized) { uiTimer.Stop(); return; } // the next paint starts it again
             bool active = ActiveForm == this;
             SyncMoving();
-            int pace = active || frameThread == null ? 15 : 150;
+            bool idle = Idle > 12 && Use < 2, behind = !active && Use < 2 && Ctl.GameInFront; // nothing to react to: look less often
+            int pace = frameThread == null ? 15 : behind ? 1000 : active && !idle ? 15 : 150;
             if (uiTimer.Interval != pace) uiTimer.Interval = pace;
             if (frameThread != null)
             {
@@ -746,7 +747,7 @@ namespace Vivid
                 if (ms > 550 && ms < 700) { Invalidate(); return; }
             }
             // gentle pulse on the status pill (~16 fps, top bar only)
-            if (active && Anim.Enabled && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 62)
+            if (active && !idle && Anim.Enabled && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 62)
             {
                 lastPulse = DateTime.UtcNow;
                 var pr = topBar.PillRect;
@@ -765,7 +766,7 @@ namespace Vivid
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseMove(e);
+            base.OnMouseMove(e); if (mouse != e.Location) Touched();
             mouse = e.Location;
             comp?.MouseAt(e.Location);
             if (Ui.Pressed != null) { Ui.Pressed.MouseDrag(e.Location); Invalidate(); return; }
@@ -787,13 +788,13 @@ namespace Vivid
 
         protected override void OnMouseLeave(EventArgs e)
         {
-            base.OnMouseLeave(e);
+            base.OnMouseLeave(e); comp?.MouseAway();
             if (Ui.Pressed == null && Ui.Hover != null) { Ui.Hover = null; Invalidate(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            base.OnMouseDown(e);
+            base.OnMouseDown(e); Touched();
             comp?.Click(e.Location);
             var h = HitTest(e.Location);
             if (Ui.Capturing != null && h != Ui.Capturing) CancelKeyCapture();
@@ -829,7 +830,7 @@ namespace Vivid
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            base.OnMouseWheel(e);
+            base.OnMouseWheel(e); Touched();
             var h = HitTest(e.Location);
             // Scroll the nearest scrollable panel first, so the wheel never changes a slider by accident.
             for (var w = h; w != null; w = w.Parent)
@@ -859,6 +860,7 @@ namespace Vivid
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            Touched();
             if (Ui.Capturing is KeyBindButton kb)
             {
                 if (kb.HandleKey(keyData)) CancelKeyCapture();

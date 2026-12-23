@@ -31,6 +31,16 @@ namespace Vivid
         /// <summary>Keep moving while another window is in front (never while a game runs).</summary>
         public bool BackAway { get; set; }
         public bool UseGpu { get; set; } = true;
+        /// <summary>How much of the PC the window may use: 0 light, 1 balanced, 2 full.</summary>
+        public int Use { get; set; } = 1;
+        /// <summary>How a page follows another: 0 one after the other from the top, 1 rise, 2 from the side, 3 zoom, 4 fade.</summary>
+        public int PageStyle { get; set; }
+        /// <summary>Panels: 0 glass, 1 flat, 2 outline, 3 raised.</summary>
+        public int CardStyle { get; set; }
+        /// <summary>Percent: panels light up under the mouse.</summary>
+        public int MouseLight { get; set; } = 60;
+        /// <summary>A different background: 0 never, 1 every start, 2 every day.</summary>
+        public int Shuffle { get; set; } public string Shuffled { get; set; } = "";
         /// <summary>0 sharp, 1 normal, 2 extra round.</summary>
         public int Corners { get; set; } = 1;
         /// <summary>Percent.</summary>
@@ -92,6 +102,7 @@ namespace Vivid
             foreach (var m in MyBackdrops) { m.Look.Sanitize(); m.Name = Sight.CleanName(m.Name); if (m.Name.Length == 0) m.Name = Backdrops.Find(m.Look.Kind).Name; }
             Glass = Math.Max(30, Math.Min(100, Glass)); Frost = Math.Max(0, Math.Min(100, Frost));
             if (BackFps != 0 && BackFps != 30) BackFps = 60;
+            Use = Math.Max(0, Math.Min(2, Use)); PageStyle = Math.Max(0, Math.Min(4, PageStyle)); CardStyle = Math.Max(0, Math.Min(3, CardStyle)); MouseLight = Math.Max(0, Math.Min(100, MouseLight)); Shuffle = Math.Max(0, Math.Min(2, Shuffle)); Shuffled = Shuffled ?? "";
             Corners = Math.Max(0, Math.Min(2, Corners));
             Size = Math.Max(85, Math.Min(130, Size));
             Hidden = (Hidden ?? new List<string>()).Where(h => Enum.TryParse(h, out PageId p) && p != PageId.Home && p != PageId.Settings).Distinct().ToList();
@@ -105,6 +116,15 @@ namespace Vivid
     {
         public string Id, Name;
         public Color Bg, Card, Inner, Raised, Edge, EdgeStrong, Muted, Dim, Key;
+    }
+
+    /// <summary>A complete look: colors, background and panels that belong together.</summary>
+    public sealed class WholeLook
+    {
+        public string Name, Accent, Back, Kind; public int BackColor, Corners = 1, Cards, Pages; public bool Own;
+        public BackdropSettings Backdrop(BackdropSettings was) { var b = was.Clone(); var d = Backdrops.Find(Kind); b.Kind = Kind; b.ThemeColors = !Own; b.ColorA = d.A; b.ColorB = d.B; b.ColorC = d.C; b.Detail = 100; b.Speed = b.Speed < 10 ? 100 : b.Speed; return b; }
+        public void Use(LookSettings l) { l.Accent = Accent; l.Accent2 = -1; l.Back = Back; if (Back == "custom") l.CustomBack = BackColor; l.Backdrop = Backdrop(l.Backdrop); l.Corners = Corners; l.CardStyle = Cards; l.PageStyle = Pages; }
+        public bool Is(LookSettings l) => l.Accent == Accent && l.Back == Back && l.Backdrop.Kind == Kind && l.Backdrop.ThemeColors == !Own && l.CardStyle == Cards && l.Corners == Corners;
     }
 
     /// <summary>The built-in colors, and working out a full palette from one accent.</summary>
@@ -124,6 +144,15 @@ namespace Vivid
             new AccentLook { Id = "rust", Name = "Rust", Color = H("#FF8A4C") },
             new AccentLook { Id = "gold", Name = "Gold", Color = H("#FFC94D") },
             new AccentLook { Id = "lime", Name = "Lime", Color = H("#A6E84F") },
+        };
+
+        static WholeLook W(string name, string accent, string back, string kind, bool own, int corners = 1, int cards = 0, int pages = 0, int color = 0) => new WholeLook { Name = name, Accent = accent, Back = back, Kind = kind, Own = own, Corners = corners, Cards = cards, Pages = pages, BackColor = color };
+        public static readonly WholeLook[] Whole =
+        {
+            W("Original", "white", "black", "nebula", false), W("Eclipse", "white", "black", "halo", false, 2), W("Midnight", "sky", "navy", "horizon", true, 1, 0, 1), W("Sakura", "pink", "plum", "blossom", true, 2, 3),
+            W("Desert", "rust", "custom", "dunes", true, 1, 0, 0, 0x140B09), W("Night city", "gold", "custom", "city", true, 0, 1, 2, 0x090A14), W("Reeded", "blue", "black", "glass", true, 1, 0, 3), W("Paper", "sky", "navy", "waves", true, 2, 1),
+            W("Forest", "mint", "moss", "beams", false), W("Dot matrix", "white", "black", "dots", false, 0, 2, 2), W("Violet", "violet", "plum", "mesh", true, 2, 3, 3), W("Orbit", "gold", "black", "orbits", true, 1, 2),
+            W("Northern", "mint", "navy", "aurora", true, 1, 0, 1), W("Campfire", "rust", "black", "embers", true, 1, 3), W("Arcade", "pink", "plum", "grid", true, 0, 2, 2),
         };
 
         public static BackLook BackOf(LookSettings l) => l.Back == "custom" ? FromColor(l.CustomBack) : Backs.FirstOrDefault(b => b.Id == l.Back) ?? Backs[0];

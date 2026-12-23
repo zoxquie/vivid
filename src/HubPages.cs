@@ -177,7 +177,7 @@ namespace Vivid
 
         void Tick()
         {
-            if (!Showing(PageId.Home)) { timer.Stop(); return; }
+            if (!Showing(PageId.Home)) { timer.Stop(); return; } if (Ui.Form.Rest()) return;
             Meter.Read();
             void Note(List<float> l, double v) { if (v < 0) return; l.Add((float)Math.Min(1, v)); if (l.Count > Past) l.RemoveAt(0); }
             Note(Cpus, Meter.Cpu); Note(Gpus, Gpu.Load); if (Meter.MemoryTotal > 0) Note(Mems, Meter.MemoryUsed / (double)Meter.MemoryTotal);
@@ -601,7 +601,7 @@ namespace Vivid
 
         void Tick()
         {
-            if (!Showing(PageId.Sound)) { timer.Stop(); return; }
+            if (!Showing(PageId.Sound)) { timer.Stop(); return; } if (Ui.Form.Rest()) return;
             if (rows.Any(r => r.Dragging) || Ui.Pressed != null) return;
             Ctl.Bass.Look(); if (way != Ctl.Bass.HasApo) Rebuild();
             Read(); Ui.Invalidate();

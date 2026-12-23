@@ -93,7 +93,14 @@ namespace Vivid
         /// <summary>Off: the background stands still and costs nothing.</summary>
         public bool Moving { get => moving; set { if (moving == value) return; moving = value; wake.Set(); } }
 
-        public void MouseAt(Point p) { mouse = p; if (moving && want.React && !Backdrops.Moves(want) && want.Kind != "still") wake.Set(); }
+        /// <summary>How pages change (<see cref="LookSettings.PageStyle"/>) and how strong the light under the mouse is (0–1).</summary>
+        public void SetFeel(int style, float light) { lock (gate) { pageStyle = style; wantLight = light; } wake.Set(); }
+        /// <summary>Nobody touched the window for a while: the background slows down and stops, or runs at half speed ("cap" frames a second).</summary>
+        public void Rest(bool still, int cap) { if (calm == still && idleCap == cap) return; calm = still; idleCap = cap; wake.Set(); }
+        /// <summary>The mouse left the window.</summary>
+        public void MouseAway() { inside = false; if (wantLight > 0) wake.Set(); }
+        volatile bool calm, inside; volatile int idleCap; int pageStyle; float wantLight, light, lx, ly, run = 1;
+        public void MouseAt(Point p) { mouse = p; if (!inside) { inside = true; } if (wantLight > 0) wake.Set(); if (moving && want.React && !Backdrops.Moves(want) && want.Kind != "still") wake.Set(); }
         public void Click(Point p)
         {
             lock (gate) { int k = ripAt++ % 6; rip[k * 4] = p.X / (float)Math.Max(1, fh); rip[k * 4 + 1] = p.Y / (float)Math.Max(1, fh); rip[k * 4 + 3] = 1; ripTime[k] = clock.Elapsed.TotalSeconds; }
@@ -124,7 +131,7 @@ namespace Vivid
         readonly Stopwatch clock = Stopwatch.StartNew(); double now;
         IntPtr cb0, cb1, compose; readonly Dictionary<string, IntPtr> shaders = new Dictionary<string, IntPtr>();
         Gpu.Tex page, old, bg, mediaTex;
-        readonly float[] p = new float[48], q = new float[20];
+        readonly float[] p = new float[48], q = new float[24];
         string kind = ""; double time = 40, pageStart = -9, openStart; float dim, slide, mx, my, mspeed, quality = 1; RectangleF area; double lastFrame;
         readonly float[] col = new float[13]; float strength, detail = 1, stars, frost = 1; bool haveBg; double slowFor;
 
@@ -194,7 +201,8 @@ namespace Vivid
             bool stirred = react && b.Kind != "still" && (Math.Abs(tx - mx) + Math.Abs(ty - my) > .002f || mspeed > .02f);
             if (react && b.Kind != "still") for (int i = 0; i < 6; i++) stirred |= p[24 + i * 4 + 3] > 0;
             bool anim = moving && (Backdrops.Moves(b) || stirred);
-            if (moving) time += dt * b.Speed / 100.0;
+            run += ((calm ? 0 : 1) - run) * (1 - (float)Math.Exp(-dt * 2.5)); if (calm && run < .01f) run = 0; else if (!calm && run > .99f) run = 1;
+            anim = moving && (Backdrops.Moves(b) && run > 0 || stirred); if (moving) time += dt * b.Speed / 100.0 * run;
             var kd = Backdrops.Find(kind);
             if (anim || !settled || !haveBg)
             {
@@ -207,20 +215,25 @@ namespace Vivid
                 gpu.Target(null); gpu.Blur(bg); haveBg = true;
             }
 
-            float fade = old == null ? 1 : (float)Math.Min(1, (now - pageStart) / (slide == 0 ? .20 : .30)), open = (float)Math.Min(1, (now - openStart) / .45);
+            float fade = old == null ? 1 : (float)Math.Min(1, (now - pageStart) / (slide == 0 ? .20 : pageStyle == 0 ? .44 : .30)), open = (float)Math.Min(1, (now - openStart) / .45);
             q[0] = fw; q[1] = fh; q[2] = frost; q[3] = stars * dim; q[4] = area.X; q[5] = area.Y; q[6] = area.Right; q[7] = area.Bottom;
-            q[8] = fade; q[9] = slide; q[10] = open; q[11] = (float)(time % 1000); q[12] = col[9]; q[13] = col[10]; q[14] = col[11]; q[15] = strength; q[16] = title.X; q[17] = title.Y; q[18] = title.Width; q[19] = title.Height;
+            q[8] = fade; q[9] = slide; q[10] = open; q[11] = (float)(time % 1000); q[12] = col[9]; q[13] = col[10]; q[14] = col[11]; q[15] = strength; q[20] = title.X; q[21] = title.Y; q[22] = title.Width; q[23] = title.Height;
+            // the light glides after the mouse and goes out when it leaves
+            float lk = 1 - (float)Math.Exp(-dt * 13), wl = inside ? wantLight : 0; if (light < .01f && wl > 0) { lx = mouse.X; ly = mouse.Y; } lx += (mouse.X - lx) * lk; ly += (mouse.Y - ly) * lk; bool glide = wantLight > 0 && light > 0 && Math.Abs(mouse.X - lx) + Math.Abs(mouse.Y - ly) > .6f; glide |= !Near(ref light, wl, lk);
+            q[16] = pageStyle; q[17] = light; q[18] = lx; q[19] = ly;
             gpu.Set(cb1, q); gpu.Target(null); gpu.Draw(compose, cb0, cb1, null, bg, page, old ?? page);
             if (fade >= 1 && old != null) { gpu.Target(null); gpu.Free(old); old = null; }
 
-            bool more = anim || !settled || fade < 1 || open < 1 || thumb.done != null;
+            bool more = anim || glide || !settled || fade < 1 || open < 1 || thumb.done != null;
             // while pages move, every refresh counts; the background alone can follow the frame limit
             int every = 1, hz = ScreenHz;
-            if (fade >= 1 && open >= 1 && limit > 0) every = Math.Max(1, Math.Min(4, (int)Math.Round(hz / (double)limit)));
+            int most = limit; if (idleCap > 0 && (most == 0 || most > idleCap)) most = idleCap; double gap = 0; // fast screens can't wait long enough by themselves
+            if (fade >= 1 && open >= 1 && most > 0) { double n = hz / (double)most; if (n > 4.4) gap = 1.0 / most; else every = Math.Max(1, Math.Min(4, (int)Math.Round(n))); }
             double before = clock.Elapsed.TotalSeconds;
             if (!gpu.Present(every)) Thread.Sleep(120); // completely covered by another window
             else if (more && clock.Elapsed.TotalSeconds - now < .003) Thread.Sleep(6); // the screen doesn't keep time for us
             Pace(every / (double)hz, anim);
+            if (gap > 0 && more && !glide) { int ms = (int)((gap - (clock.Elapsed.TotalSeconds - now)) * 1000) - 1; if (ms > 0) wake.WaitOne(ms); }
 
             if (thumb.done != null) MakeThumb(thumb);
             return more;

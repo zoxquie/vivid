@@ -724,6 +724,12 @@ namespace Vivid
             if (tab == 0) { BuildLook(); return; }
             if (tab == 1) { BuildBackground(); return; }
 
+            var lk = s.Look; var use = new Section("System use", "How much it may use", Icons.Gauge, Theme.Green);
+            use.AddRow(new ChoiceRow("Level", 3, 38, 3, i => new[] { "Light", "Balanced", "Full" }[i], i => lk.Use == i, i => { lk.Use = i; Ctl.SaveSoon(); Ui.Form.SyncBackdrop(); Ui.Form.DoLayout(); Ui.Invalidate(); }));
+            use.AddRow(new ControlRow("Right now", Usage, new Label(), 1, 1));
+            use.FooterNote = () => (Ui.Form.OnBattery ? "You're on battery, so it's Light until you plug in. " : "") + (lk.Use == 0 ? "The background stands still and pages read less often. Best for older PCs." : lk.Use == 1 ? "Slows down after 12 seconds without you, stops after 2 minutes, and rests while a game is in front." : "Always at full speed, also on a second screen while you play.");
+            sections.Add(scroll.Add(use));
+
             var eng = new Section("Display", "Filter engine", Icons.Bolt, Theme.Accent);
             eng.AddRow(new ControlRow("Method",
                 () => s.Engine == EngineMode.ScreenMatrix
@@ -768,7 +774,6 @@ namespace Vivid
             maint.AddRow(new ControlRow("Preview screenshot",
                 () => "Use one of your own game screenshots for the before/after preview. " + (CardArt.HasCustomPreview ? "Currently: your screenshot." : "Currently: each preset's picture."),
                 new Button { Text = "Choose…", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.PickPreviewImage() }, 110, 38));
-            maint.AddRow(new ControlRow("What " + AppInfo.Name + " uses", Usage, new Label(), 1, 1));
             maint.AddRow(new ControlRow("Settings folder", () => Storage.Folder,
                 new Button { Text = "Open", Style = BtnStyle.Secondary, Icon = Icons.Folder, IconSize = 16, OnClick = OpenFolder }, 110, 38));
             maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ". Filters change colors at the display level, and Boost only changes Windows settings. It never reads or modifies game files or game memory.",
@@ -810,6 +815,9 @@ namespace Vivid
         void BuildLook()
         {
             var l = Ctl.Settings.Look;
+            gallery = scroll.Add(new BackdropGallery());
+            foreach (var w in Looks.Whole) { var whole = w; gallery.Card_(whole.Name, whole.Backdrop(new BackdropSettings()), () => whole.Is(l), () => LookEdit(x => whole.Use(x)), null, null, whole); }
+
             var col = new Section("Colors", "Theme", Icons.Brush, Theme.Accent);
             (string, int)[] Named() => Looks.Accents.Select(a => (a.Name, a.Color.ToArgb() & 0xFFFFFF)).ToArray();
             col.AddRow(new PaletteRow("Main color", Named(), () => l.Accent == "custom" ? l.CustomAccent : Looks.Accents.First(a => a.Id == l.Accent).Color.ToArgb() & 0xFFFFFF, v => LookEdit(x => { var a = Looks.Accents.FirstOrDefault(y => (y.Color.ToArgb() & 0xFFFFFF) == v); if (a != null) x.Accent = a.Id; else { x.Accent = "custom"; x.CustomAccent = v; } })));
@@ -829,11 +837,17 @@ namespace Vivid
 
             var shape = new Section("Shape", "Size and style", Icons.Stretch, Theme.Blue);
             shape.AddRow(new ChoiceRow("Corners", 3, 34, 3, i => new[] { "Sharp", "Normal", "Extra round" }[i], i => l.Corners == i, i => LookEdit(x => x.Corners = i)));
+            shape.AddRow(new ChoiceRow("Panels", 4, 34, 4, i => new[] { "Glass", "Flat", "Outline", "Raised" }[i], i => l.CardStyle == i, i => LookEdit(x => x.CardStyle = i)));
             var sizes = new[] { 85, 90, 100, 110, 125 };
             shape.AddRow(new ChoiceRow("Size of everything", 5, 34, sizes.Length, i => sizes[i] + "%", i => l.Size == sizes[i], i => LookEdit(x => x.Size = sizes[i])));
             var fonts = Looks.Fonts();
             if (fonts.Count > 1) shape.AddRow(new ChoiceRow("Font", 3, 34, fonts.Count, i => fonts[i], i => (l.Font.Length == 0 ? "Segoe UI" : l.Font) == fonts[i], i => LookEdit(x => x.Font = fonts[i])));
-            shape.AddRow(new ControlRow("Animations", () => "Fades and sliding switches in this window. Off uses a little less power.", new Toggle { Get = () => l.Motion, Set = v => LookEdit(x => x.Motion = v) }, 44, 24));
+            sections.Add(scroll.Add(shape));
+
+            shape = new Section("Animations", "How it moves", Icons.Pulse, Theme.Amber);
+            shape.AddRow(new ControlRow("Animations", () => "Fades, sliding switches and moving pages in this window.", new Toggle { Get = () => l.Motion, Set = v => LookEdit(x => x.Motion = v) }, 44, 24));
+            shape.AddRow(new ChoiceRow("Changing pages", 5, 34, 5, i => new[] { "Cascade", "Rise", "Side", "Zoom", "Fade" }[i], i => l.PageStyle == i, i => { l.PageStyle = i; Ctl.SaveSoon(); Ui.Form.SyncBackdrop(); Ui.Form.BlendPage(18); Ui.Invalidate(); }));
+            shape.AddRow(new SliderRow("Light under the mouse", 0, 100, 60, 5, () => l.MouseLight, v => { l.MouseLight = (int)v; Ctl.SaveSoon(); Ui.Form.SyncBackdrop(); Ui.Invalidate(); }, v => v < 1 ? "Off" : Math.Round(v) + "%", SliderLook.Accent, null, () => Ui.Form.OnGpu));
             shape.AddRow(new ChoiceRow("Animation speed", 3, 34, 3, i => new[] { "Slow", "Normal", "Fast" }[i], i => l.Pace == new[] { 60, 100, 180 }[i], i => LookEdit(x => x.Pace = new[] { 60, 100, 180 }[i])));
             sections.Add(scroll.Add(shape));
 
@@ -946,6 +960,7 @@ namespace Vivid
             int cols = w >= 860 * S ? 2 : 1;
             float cw = (w - gap * (cols - 1)) / cols;
             var y = new float[cols];
+            if (groups != null && groups.Parent == scroll) { groups.Bounds = new RectangleF(r.X, top, Math.Min(w, 520 * S), 36 * S); top += 50 * S; }
             if (gallery != null && gallery.Parent == scroll) { float gh = gallery.Measure(w); gallery.Layout(new RectangleF(r.X, top, w, gh)); for (int i = 0; i < cols; i++) y[i] = gh + gap; }
             foreach (var s in sections)
             {
@@ -954,7 +969,7 @@ namespace Vivid
                 s.Layout(new RectangleF(r.X + c * (cw + gap), top + y[c], cw, h));
                 y[c] += h + gap;
             }
-            scroll.ContentHeight = y.Max() - gap;
+            scroll.ContentHeight = y.Max() - gap + (groups != null && groups.Parent == scroll ? 50 * S : 0);
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 

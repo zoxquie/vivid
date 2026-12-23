@@ -58,11 +58,13 @@ namespace Vivid
 
         /// <summary>How round corners are: 1 is normal.</summary>
         public static float Corner = 1f;
+        /// <summary><see cref="LookSettings.CardStyle"/>.</summary>
+        public static int CardStyle;
 
         /// <summary>Switches every color, the corners, the font and the size over to a look.</summary>
         public static void Apply(LookSettings l)
         {
-            var b = Looks.BackOf(l); Outline = l.Outline / 100f; GlowPower = l.Glows / 100f; Anim.Pace = l.Pace / 100f; LogoTint = l.LogoTint;
+            var b = Looks.BackOf(l); Outline = l.Outline / 100f; GlowPower = l.Glows / 100f; Anim.Pace = l.Pace / 100f; LogoTint = l.LogoTint; CardStyle = l.CardStyle;
             Bg = b.Bg; Solid = b.Card; SetGlass(l); Surface2 = b.Inner; Surface3 = b.Raised;
             Border = b.Edge; BorderStrong = b.EdgeStrong; TextMuted = b.Muted; TextDim = b.Dim; keyEdge = b.Key;
             var c = Accent = Looks.AccentOf(l);
@@ -256,16 +258,17 @@ namespace Vivid
             float rad = radius * Scale;
             using (var path = Round(r, rad))
             {
-                using (var b = new SolidBrush(fill ?? Surface)) g.FillPath(b, path);
-                using (var sheen = Gradient(r, White(14), White(0), 90f))
+                var body = fill ?? Surface; if (CardStyle == 2) body = WithAlpha(body, Frosted ? body.A * 45 / 100 : 120);
+                using (var b = new SolidBrush(body)) g.FillPath(b, path);
+                if (CardStyle == 0 || CardStyle == 3) using (var sheen = Gradient(r, White(14), White(0), 90f))
                 {
-                    var cb = new ColorBlend(3) { Colors = new[] { White(13), White(0), White(0) }, Positions = new[] { 0f, 0.45f, 1f } };
+                    var cb = CardStyle == 3 ? new ColorBlend(3) { Colors = new[] { White(26), White(8), Black(40) }, Positions = new[] { 0f, 0.5f, 1f } } : new ColorBlend(3) { Colors = new[] { White(13), White(0), White(0) }, Positions = new[] { 0f, 0.45f, 1f } };
                     sheen.InterpolationColors = cb;
                     g.FillPath(sheen, path);
                 }
             }
-            float w = Math.Max(1f, Scale);
-            using (var lg = Gradient(r, border ?? White((int)(40 * Outline)), White((int)(9 * Outline)), 90f))
+            float w = Math.Max(1f, Scale); int hi = CardStyle == 1 ? 14 : CardStyle == 2 ? 58 : CardStyle == 3 ? 70 : 40, lo = CardStyle == 1 ? 14 : CardStyle == 2 ? 58 : CardStyle == 3 ? 4 : 9;
+            using (var lg = Gradient(r, border ?? White(Math.Min(255, (int)(hi * Outline))), White(Math.Min(255, (int)(lo * Outline))), 90f))
                 StrokeRound(g, r, rad, lg, w);
         }
 

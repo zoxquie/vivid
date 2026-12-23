@@ -14,8 +14,10 @@ namespace Vivid
 
         LookSettings Look => Ctl.Settings.Look;
 
+        static bool shuffled;
         void EnsureGpu()
         {
+            if (Look.Shuffle == 2 || !shuffled) { shuffled = true; if (Backdrops.Next(Look, DateTime.Now, new Random())) { Ctl.SaveSoon(); if (comp != null) SyncBackdrop(); } }
             if (comp != null || noGpu || !Native.IsWindows || !IsHandleCreated || !Look.UseGpu || IntPtr.Size != 8) return;
             try
             {
@@ -65,7 +67,7 @@ namespace Vivid
         {
             if (comp == null) return;
             var b = Look.Backdrop;
-            comp.SetLook(b, Backdrops.ColorsOf(b), Theme.Bg, Look.Frost / 100f, Look.BackFps);
+            comp.SetLook(b, Backdrops.ColorsOf(b), Theme.Bg, Look.Frost / 100f, Look.BackFps); comp.SetFeel(Look.PageStyle, Look.Motion && Use > 0 ? Look.MouseLight / 100f : 0);
             string file = b.Kind == "media" ? b.File : "";
             if (media != null && media.File != file) { media.Dispose(); media = null; comp.ForgetMedia(); }
             if (media == null && file.Length > 0)
@@ -76,13 +78,34 @@ namespace Vivid
             SyncMoving();
         }
 
+        DateTime touched = DateTime.UtcNow, pageTick, powerAt; bool battery;
+        /// <summary>Seconds since you last did something in this window.</summary>
+        double Idle => (DateTime.UtcNow - touched).TotalSeconds;
+        void Touched() { touched = DateTime.UtcNow; if (uiTimer.Interval != 15 && uiTimer.Enabled) uiTimer.Interval = 15; }
+        /// <summary>How much this window may use right now. A laptop on battery always goes light.</summary>
+        int Use
+        {
+            get
+            {
+                if (Native.IsWindows && (DateTime.UtcNow - powerAt).TotalSeconds > 30) { powerAt = DateTime.UtcNow; bool b = false; try { b = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline; } catch { } if (b != battery) { battery = b; if (comp != null) BeginInvoke(new Action(SyncBackdrop)); } }
+                return battery ? 0 : Look.Use;
+            }
+        }
+        public bool OnBattery => battery;
+        /// <summary>A page that reads something every second asks here first: behind a game or another window it doesn't need to that often.</summary>
+        public bool Rest()
+        {
+            double every = Use == 2 ? 0 : Ctl.GameInFront ? 6 : ActiveForm != this ? 3 : Use == 0 ? 2.9 : 0; if (every == 0) return false;
+            if ((DateTime.UtcNow - pageTick).TotalSeconds < every) return true; pageTick = DateTime.UtcNow; return false;
+        }
+
         /// <summary>The background only moves while you're looking at this window.</summary>
         void SyncMoving()
         {
             if (comp == null) return;
             bool seen = Visible && WindowState != FormWindowState.Minimized, front = ActiveForm == this || (Look.BackAway && Ctl.Runs.Running.Length == 0);
-            bool on = seen && front && Look.Motion && !edit.Visible; // typing: the text box is Windows' own, keep still under it
-            comp.Moving = on;
+            bool on = seen && front && Look.Motion && Use > 0 && !edit.Visible; // typing: the text box is Windows' own, keep still under it
+            comp.Moving = on; double idle = Idle; comp.Rest(Use == 1 && idle > 120, Use == 1 && idle > 12 ? 30 : 0);
             if (media != null) media.Playing = on;
         }
 
@@ -112,6 +135,6 @@ namespace Vivid
             if (edit.Visible) edit.Invalidate();
         }
 
-        protected override void OnActivated(EventArgs e) { base.OnActivated(e); SyncMoving(); }
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); Touched(); SyncMoving(); }
     }
 }

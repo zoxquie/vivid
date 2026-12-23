@@ -8,7 +8,7 @@ using Vivid;
 static class Batware50
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); MoreBass(); Raids(); }
+    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); MoreBass(); Looking(); Raids(); }
 
     static Tweak T(string id) => Booster.Tweaks.First(t => t.Id == id);
 
@@ -230,6 +230,15 @@ static class Batware50
             KeyActions.Find("bass.up").Do(c, new KeyBind { Amount = 10 }); Check(c.Settings.Bass.Gain == 9, "a key gives more: " + c.Settings.Bass.Gain); KeyActions.Find("bass.toggle").Do(c, new KeyBind()); Check(!c.Settings.Bass.On && !File.ReadAllText(mine).Contains("LSC"), "and switches it off"); c.Bass.Toggle(true); c.Bass.Dispose(); Check(!File.ReadAllText(mine).Contains("LSC"), "closing the app gives the normal sound back");
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    static void Looking()
+    {
+        Check(Backdrops.All.Length == 27 && Backdrops.All.Select(b => b.Id).Distinct().Count() == 27 && Backdrops.All.Select(b => b.Name).Distinct().Count() == 27, "27 backgrounds, each its own"); Check(Backdrops.Groups.All(g => Backdrops.All.Count(b => b.Group == g) >= 5) && Backdrops.All.All(b => Backdrops.Groups.Contains(b.Group)), "every one is in a group");
+        using (var z = new System.IO.Compression.GZipStream(File.OpenRead("assets/shaders.bin"), System.IO.Compression.CompressionMode.Decompress)) using (var r = new BinaryReader(z)) { var names = new List<string>(); int n = r.ReadInt32(); for (int i = 0; i < n; i++) { names.Add(r.ReadString()); int len = r.ReadInt32(); Check(len > 100, names.Last() + " is compiled"); r.ReadBytes(len); } Check(Backdrops.All.All(b => names.Contains(b.Shader)), "and has its drawing"); }
+        foreach (var w in Looks.Whole) { var l = new LookSettings { Size = 110, SideRight = true }; w.Use(l); var was = l.Backdrop.Clone(); l.Sanitize(); Check(w.Is(l) && l.Backdrop.SameAs(was) && l.Size == 110 && l.SideRight && Looks.Whole.Count(x => x.Is(l)) == 1, w.Name + " is a complete look and leaves the rest alone"); }
+        { var fresh = new LookSettings(); fresh.Sanitize(); Check(Looks.Whole[0].Is(fresh), "the first one is how it comes"); } var o = new LookSettings { Use = 9, PageStyle = -1, CardStyle = 7, MouseLight = 500, Shuffle = 5, Shuffled = null }; o.Sanitize(); Check(o.Use == 2 && o.PageStyle == 0 && o.CardStyle == 3 && o.MouseLight == 100 && o.Shuffle == 2 && o.Shuffled == "", "strange values are cleaned");
+        var s = new LookSettings(); var day = new DateTime(2026, 12, 23); var rnd = new Random(1); Check(!Backdrops.Next(s, day, rnd) && s.Backdrop.Kind == new LookSettings().Backdrop.Kind, "nothing changes unless you ask"); s.Sanitize(); s.Shuffle = 2; Check(!Backdrops.Next(s, day, rnd) && !Backdrops.Next(s, day, rnd), "not on the day you switch it on"); string k = s.Backdrop.Kind; Check(Backdrops.Next(s, day.AddDays(1), rnd) && s.Backdrop.Kind != k && !Backdrops.Next(s, day.AddDays(1), rnd), "a new one the next day, once"); s.Shuffle = 1; Check(Backdrops.Next(s, day.AddDays(1), rnd), "or with every start");
     }
 
     static void Raids()

@@ -143,7 +143,7 @@ namespace Vivid
                 o.Show = n.Show; o.Corner = n.Corner; o.Style = n.Style; o.Graph = n.Graph; o.Names = n.Names; o.Tint = n.Tint; o.GapX = n.GapX; o.GapY = n.GapY; o.Size = n.Size; o.Back = n.Back; o.Colors = n.Colors;
                 c.StatsEdited();
             }
-            if (Look != null && look) { var n = Look.Clone(); var was = c.Settings.Look; foreach (var m in was.MyBackdrops) if (!n.MyBackdrops.Any(x => x.Look.SameAs(m.Look))) n.MyBackdrops.Add(m); n.UseGpu = was.UseGpu; n.BackFps = was.BackFps; n.BackAway = was.BackAway; n.Hidden = was.Hidden; n.StartPage = was.StartPage; n.Size = was.Size; n.Sanitize(); c.Settings.Look = n; }
+            if (Look != null && look) { var n = Look.Clone(); var was = c.Settings.Look; foreach (var m in was.MyBackdrops) if (!n.MyBackdrops.Any(x => x.Look.SameAs(m.Look))) n.MyBackdrops.Add(m); n.Use = was.Use; n.UseGpu = was.UseGpu; n.BackFps = was.BackFps; n.BackAway = was.BackAway; n.Hidden = was.Hidden; n.StartPage = was.StartPage; n.Size = was.Size; n.Sanitize(); c.Settings.Look = n; }
             c.SaveSoon();
         }
     }

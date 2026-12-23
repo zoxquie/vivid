@@ -457,7 +457,7 @@ namespace Vivid
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
             if (panel && S.Shows(StatKind.Net)) net.Read();
             if ((rec || panel && S.Shows(StatKind.Ping)) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping(rec);
-            if (rec && ticks % 2 == 0 && Interlocked.CompareExchange(ref looking, 1, 0) == 0)
+            if (rec && ticks % (ctl.Settings.Look.Use == 2 ? 2 : ctl.Settings.Look.Use == 1 ? 4 : 8) == 0 && Interlocked.CompareExchange(ref looking, 1, 0) == 0)
             {
                 var games = ctl.Settings.Games.ToList(); // which other program is busy, for the lag finder
                 ThreadPool.QueueUserWorkItem(_ => { try { var t = BusyPrograms.Top(programs.Read(), games); busyName = t.Key ?? ""; busyShare = t.Value; } catch (Exception ex) { Program.Log(ex, quiet: true); } finally { looking = 0; } });

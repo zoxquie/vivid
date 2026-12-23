@@ -220,6 +220,186 @@ float4 PS_Silk(V i) : SV_Target
     return Out(col);
 }
 
+// ------------------------------------------------------------------ clean ones
+
+// a few quiet stars; the backgrounds below only put them where there's sky
+float Sky(float2 p)
+{
+    float c = 0, u = min(1, Res.y / 640); // smaller and fainter in small pictures [loop] for (int k = 0; k < 2; k++) { float s = 15 + k * 11; float2 q = p * s + k * 13.7, id = floor(q), o = h2(id + k * 71); float d = length(q - id - .12 - .76 * o) / s * Res.y, r = (.7 + o.x * o.x) * u; c += u * u * step(.62, h1(id + 5)) * (.6 + .4 * sin(Time * (.5 + o.x) + o.y * 40)) * (smoothstep(r + .9, r - .4, d) * .75 + exp(-d) * .12); }
+    return c;
+}
+// soft colors flowing into each other, nothing else
+float3 Mesh(float2 p, float t, float tight)
+{
+    float ax = Res.x / Res.y; float4 w; float2 d;
+    d = p - float2(ax * (.20 + .12 * sin(t * .9)), .25 + .16 * cos(t * .7)); w.x = exp(-dot(d, d) * tight);
+    d = p - float2(ax * (.80 + .10 * cos(t * .8 + 1)), .30 + .20 * sin(t * .6 + 2)); w.y = exp(-dot(d, d) * tight);
+    d = p - float2(ax * (.55 + .20 * sin(t * .5 + 4)), .95 + .12 * cos(t * .9 + 1)); w.z = exp(-dot(d, d) * tight);
+    d = p - float2(ax * (.45 + .25 * cos(t * .4)), .52 + .18 * sin(t * .75 + 5)); w.w = exp(-dot(d, d) * tight * 1.3) * 1.25 + .10;
+    return (A.rgb * w.x + B.rgb * w.y + C.rgb * w.z * .85 + Base.rgb * .35 * w.w) / (w.x + w.y + w.z + w.w);
+}
+float4 PS_Mesh(V i) : SV_Target
+{
+    float2 m = P(i), p = m + Pull(m, .30) + Rings(m) * .03; float t = Time * .16;
+    p += .10 * float2(sin(p.y * 3.1 * Zoom + t), cos(p.x * 2.7 * Zoom - t * .8));
+    float3 c = Mesh(p, t, 5.2); float l = dot(c, float3(.3, .59, .11)); c = max(0, l + (c - l) * 1.35);
+    return Out(Base.rgb * .2 + c * .74);
+}
+
+// the same colors behind ribbed glass
+float4 PS_Glass(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float t = Time * .20, n = 17 * Zoom, x = p.x * n, f = frac(x) - .5;
+    p.x = (floor(x) + .5) / n - f * 5.5 / n; p += Pull(p, .35) + Rings(m) * .03;     // each rib shows a wider piece, mirrored
+    p = mul(rot(.35), p - .5) + .5; float3 c = Mesh(p, t, 9); float l = dot(c, float3(.3, .59, .11)); c = max(0, l + (c - l) * 1.4);
+    float blob = smoothstep(.42, .10, length(p - float2(Res.x / Res.y * (.5 + .22 * sin(t * .6)), .5 + .2 * cos(t * .5)))); c = lerp(c, lerp(C.rgb, 1, .15), blob * .75);
+    float edge = pow(abs(f) * 2, 5), lit = smoothstep(-.5, .5, f);
+    return Out(c * (.40 + .28 * lit) + Base.rgb * .2 + lerp(A.rgb, 1, .6) * pow(saturate(1 - abs(f + .36) * 11), 2) * .10 - edge * .05);
+}
+
+float4 PS_Dunes(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float up = 1 - i.uv.y, ax = Res.x / Res.y; p.x += (Mouse.x - ax * .5) * .03 * B.w; float2 sun = float2(ax * .70, .66);
+    float d = length(float2(p.x, up) - sun); float3 col = lerp(lerp(B.rgb, A.rgb, .35) * .46, Base.rgb * .9 + B.rgb * .10, smoothstep(.30, 1.05, up));
+    col += lerp(C.rgb, 1, .25) * (smoothstep(.088, .084, d) * .62 + exp(-d * 4.6) * .30);
+    [loop] for (int k = 0; k < 6; k++)
+    {
+        float z = k / 5.0, s = lerp(2.3, .85, z) * Zoom, x = p.x * s + k * 7.31 + Time * (.004 + .010 * z);
+        float e = .02, h0 = n2(float2(x, k)) * .7 + n2(float2(x * 2.1 + 3, k + 9)) * .3, h1_ = n2(float2(x + e, k)) * .7 + n2(float2((x + e) * 2.1 + 3, k + 9)) * .3;
+        float h = lerp(.50, -.03, z) + (h0 - .5) * lerp(.16, .34, z), slope = (h1_ - h0) / e;
+        float3 far = lerp(B.rgb, A.rgb, .45) * .42, near_ = Base.rgb * .45 + B.rgb * .05, c = lerp(far, near_, pow(z, .7));
+        float depth = h - up; c += lerp(A.rgb, C.rgb, .5) * smoothstep(-.4, 1.1, -slope) * (1 - z * .72) * .24 * exp(-max(depth, 0) * 20); c += far * (1 - z) * .25 * smoothstep(.0, .22, depth);
+        col = lerp(col, c, smoothstep(-.0015, .0015, depth));
+    }
+    return Out(col + dot(Rings(m), 1) * .02 * A.rgb);
+}
+
+float4 PS_Horizon(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float ax = Res.x / Res.y, R = 1.75 / Zoom; p += Rings(m) * .008; float2 c = float2(ax * .5 + (Mouse.x - ax * .5) * -.03 * B.w, .74 + R);
+    float2 q = p - c; float d = length(q) - R, a = atan2(q.x, -q.y), t = Time * .05; float at = .22 * sin(t), g = exp(-pow((a - at) * 2.6, 2)), wide = exp(-pow((a - at) * 1.25, 2));
+    float3 col = Base.rgb * .32;
+    if (d > 0)
+    {
+        col += lerp(A.rgb, 1, .55) * exp(-d * 190) * (.18 + 1.0 * g) + A.rgb * exp(-d * 34) * (.10 + .75 * g) + B.rgb * exp(-d * 9) * (.07 + .42 * wide) + C.rgb * exp(-d * 3.6) * .13 * wide + Sky(m) * .55 * smoothstep(.02, .30, d);
+    }
+    else
+    {
+        float n = fbm(float2(a * 9 + t * .4, d * 14 + 4), 5); col = Base.rgb * .20 + A.rgb * exp(d * 26) * (.05 + .34 * g) * (.6 + .8 * n) + B.rgb * exp(d * 7) * .10 * wide * n;
+        col += lerp(A.rgb, 1, .6) * exp(d * 240) * (.10 + .9 * g);
+    }
+    return Out(col);
+}
+
+float4 PS_Halo(V i) : SV_Target
+{
+    float2 m = P(i), p = Centered(i) + Pull(m, .10) + Rings(m) * .012; float t = Time * .16, l = length(p), a = atan2(p.y, p.x), R = .33 / Zoom, d = l - R;
+    float br = .30 + .70 * pow(.5 + .5 * cos(a - t), 2) + .45 * pow(.5 + .5 * cos(a + t * .6 + 2.4), 4); float3 c = lerp(A.rgb, B.rgb, .5 + .5 * sin(a + t * .7)); c = lerp(c, C.rgb, smoothstep(.2, 1, sin(a - t * .5 + 2)) * .85);
+    float3 col = Base.rgb * lerp(.30, .55, smoothstep(R * .6, R * 2.4, l));
+    if (d > 0) col += c * br * (exp(-d * 26) * .55 + exp(-d * 7) * .30 + exp(-d * 2.6) * .10); else col += c * br * (exp(d * 60) * .45 + exp(d * 15) * .10);
+    return Out(col + lerp(c, 1, .60) * smoothstep(.0055, .0010, abs(d)) * (.25 + .85 * br));
+}
+
+float4 PS_Bokeh(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float t = Time; float3 col = Base.rgb * .62 + B.rgb * .13 * smoothstep(1.1, 0, length(p - float2(Res.x / Res.y * .8, .1))) + A.rgb * .10 * smoothstep(1.0, 0, length(p - float2(Res.x / Res.y * .15, .95)));
+    [loop] for (int k = 0; k < 5; k++)
+    {
+        float s = (1.7 + k * .95) * Zoom; float2 q = p + Pull(m, .22) / (1 + k * .5) + Rings(m) * .01; q = mul(rot(k * .9), q) * s + float2(k * 9.3, k * 4.1) + t * float2(.010, .016) * (k % 2 ? 1 : -1);
+        float2 id = floor(q), f = q - id, o = h2(id + k * 23), o2 = h2(id + k * 41 + 7); float r = .10 + .17 * o2.x; float2 c = r + .02 + (1 - 2 * r - .04) * o; float d = length(f - c), soft = lerp(.10, .012, k / 4.0);
+        float on = step(.38, o2.y) * (.45 + .55 * sin(t * (.18 + .25 * o.x) + o.y * 40)); float3 cc = o.x < .45 ? A.rgb : o.x < .78 ? B.rgb : C.rgb;
+        col += cc * max(on, 0) * (smoothstep(r + soft * .5, r - soft, d) * .17 + smoothstep(r + .012, r - .006, d) * smoothstep(r - .07, r, d) * .13 * (k / 4.0));
+    }
+    return Out(col);
+}
+
+float4 PS_Waves(V i) : SV_Target
+{
+    float2 m = P(i), p = m; p.y += Rings(m).y * .012; float t = Time * .20; float3 col = lerp(A.rgb, C.rgb, .25) * lerp(.40, .52, i.uv.x) + Base.rgb * .2;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        float z = k / 7.0, x = p.x * (1.15 + .25 * sin(k * 2.3)) * Zoom; float y = .10 + .118 * k + .060 * sin(x * 2.0 + t * (.6 + .12 * k) + k * 1.9) + .030 * sin(x * 3.7 - t * .7 + k * 3.1) + (Mouse.y - .5) * .03 * B.w * z;
+        float d = p.y - y; float3 c = lerp(lerp(A.rgb, B.rgb, smoothstep(0, .65, z)) * .44, Base.rgb * .55, smoothstep(.25, 1, z)) + lerp(A.rgb, C.rgb, z) * .05 * (1 - z);
+        col *= 1 - .42 * exp(-max(-d, 0) * 26) * step(d, 0);                          // each sheet throws a soft shadow on the one behind it
+        c += lerp(A.rgb, 1, .3) * exp(-max(d, 0) * 38) * .055 * (1 - z * .6); col = lerp(col, c, smoothstep(-.0012, .0012, d));
+    }
+    return Out(col);
+}
+
+float4 PS_Dots(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float t = Time * .45, n = 34 * Zoom; float2 g = p * n, id = floor(g) + .5, f = g - id, c = id / n, d = c - Mouse;
+    float w = .5 + .5 * sin(c.x * 4.2 + sin(c.y * 3.1 + t * .7) * 1.4 - t), w2 = .5 + .5 * sin(c.y * 5.0 - c.x * 2.2 + t * .8 + 2); float v = w * w2 + exp(-dot(d, d) * 26) * .65 * B.w + dot(Rings(c), Rings(c)) * .35; v = saturate(v);
+    float r = .055 + .20 * v, aa = n / Res.y * .8; float3 cc = lerp(B.rgb, A.rgb, saturate(v * 1.4)); cc = lerp(cc, C.rgb, smoothstep(.65, 1, v) * .7);
+    float3 col = Base.rgb * .75 + lerp(B.rgb, A.rgb, w) * .07 * w2; col += cc * smoothstep(r + aa, r - aa, length(f)) * (.13 + .85 * v);
+    return Out(col);
+}
+
+// one petal around the origin, tip up, from -1 to 1
+float petal(float2 p, float soft)
+{
+    float y = saturate(p.y * .5 + .5), w = .74 * pow(y, .62) * sqrt(saturate(1 - pow(y, 3.2)));       // narrow at the stem, round at the top
+    float notch = smoothstep(-soft, soft + .03, length(float2(p.x * 1.9, p.y - 1.06)) - .30); return smoothstep(soft, -soft, abs(p.x) - w) * notch * step(abs(p.y), 1.0);
+}
+float4 PS_Blossom(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float t = Time, ax = Res.x / Res.y; float2 g1 = p - float2(ax * .80, .08), g2 = p - float2(ax * .08, .95);
+    float3 col = Base.rgb * lerp(.95, .5, i.uv.y) + lerp(A.rgb, C.rgb, .3) * .34 * exp(-dot(g1, g1) * 1.7) + B.rgb * .20 * exp(-dot(g2, g2) * 1.8);
+    [loop] for (int b = 0; b < 3; b++) { float s0 = 2.0 + b; float2 q0 = p * s0 + float2(t * .02, -t * .03) + b * 5.3, id0 = floor(q0), f0 = q0 - id0, o0 = h2(id0 + b * 17); float r0 = .16 + .14 * o0.x; col += lerp(A.rgb, C.rgb, o0.y) * smoothstep(r0, r0 - .14, length(f0 - .32 - .36 * o0)) * .055 * step(.4, o0.y); }
+    [loop] for (int k = 0; k < 6; k++)
+    {
+        float z = k / 5.0, s = lerp(6.4, 2.1, z) * Zoom, soft = k == 5 ? .30 : k == 4 ? .10 : .05; float2 q = p + Pull(m, .45) * (.3 + z); q = q * s + float2(-t * (.08 + .04 * k), -t * (.13 + .05 * k)) + k * 6.7; q.x += sin(q.y * .8 + t * .3 + k) * .25;
+        float2 id = floor(q), f = q - id, o = h2(id + k * 29), o2 = h2(id + k * 53 + 3); float2 c = .30 + .40 * o; float a = o2.x * 6.28 + t * (.18 + .4 * o.y) * (o2.x < .5 ? 1 : -1), size = .13 + .07 * o.y;
+        float2 l = mul(rot(a), f - c) / size; float turn = .42 + .58 * abs(cos(t * (.3 + .3 * o.x) + o.y * 20)); l.x /= turn; float a_ = petal(l, soft) * step(.62, o2.y);
+        float3 cc = lerp(lerp(A.rgb, 1, .22), lerp(C.rgb, 1, .40), saturate(l.y * .5 + .5)) * (.66 + .34 * turn) * (1 - .06 * smoothstep(.10, 0, abs(l.x)) * step(l.y, .5)); col = lerp(col, cc * lerp(.60, .98, z), a_ * (k == 5 ? .28 : lerp(.40, .90, z)));
+    }
+    return Out(col);
+}
+
+float4 PS_City(V i) : SV_Target
+{
+    float2 m = P(i), p = m; float up = 1 - i.uv.y, ax = Res.x / Res.y, t = Time; float2 moon = float2(ax * .76, .80); float dm = length(float2(p.x, up) - moon);
+    float3 col = lerp(lerp(B.rgb, A.rgb, .4) * .36, Base.rgb * .75, smoothstep(.10, .85, up)) + lerp(C.rgb, 1, .5) * (smoothstep(.052, .049, dm) * .70 + exp(-dm * 6.5) * .16) + Sky(m) * .45 * smoothstep(.45, .85, up) * step(.07, dm);
+    [loop] for (int k = 0; k < 5; k++)
+    {
+        float z = k / 4.0, s = lerp(17, 6.5, z) * Zoom, x = p.x * s + k * 37 + (Mouse.x - ax * .5) * .22 * z * B.w + t * .012 * (1 - z); float id = floor(x), f = x - id; float2 o = h2(float2(id, k * 7 + 1)), o2 = h2(float2(id + 40, k * 3));
+        float h = lerp(.46, .10, z) + (o.x * o.x) * lerp(.22, .30, z), top = h; float inset = .05 + .16 * o2.x; top -= (f < inset || f > 1 - inset * .8) ? .03 + .05 * o2.y : 0;   // stepped roofs
+        float mast = step(.80, o.y) * step(abs(f - .5), .016 * s / 9) * step(up, h + .05); float in_ = max(step(up, top), mast); float3 body = lerp(lerp(B.rgb, A.rgb, .4) * .24 + Base.rgb * .3, Base.rgb * .30, pow(z, .6));
+        body += lerp(B.rgb, A.rgb, .4) * .16 * (1 - z) * smoothstep(.35, 0, up);                             // haze gathers at the bottom
+        float wn = lerp(5, 9, z); float2 g = float2(f * wn, up * s * wn * .62), gi = floor(g), gf = g - gi; float2 r = h2(gi + float2(id * 13.1, k * 91)); float lit = step(.70, r.x) * smoothstep(.0, .12, sin(t * .05 * (1 + r.y) + r.y * 60) + .75);
+        float wmask = step(.24, gf.x) * step(gf.x, .78) * step(.30, gf.y) * step(gf.y, .76) * step(up, top - .012) * step(.07, f) * step(f, .93); float3 wc = lerp(lerp(C.rgb, 1, .35), lerp(A.rgb, 1, .3), step(.72, r.y));
+        col = lerp(col, body + wc * lit * wmask * lerp(.16, .62, z), in_);
+    }
+    return Out(col + dot(Rings(m), 1) * .015 * A.rgb);
+}
+
+float4 PS_Orbits(V i) : SV_Target
+{
+    float2 m = P(i), p = Centered(i); p -= (Mouse - float2(Res.x / Res.y, 1) * .5) * .03 * B.w; p += Rings(m) * .01; float px = 1.2 / Res.y; float3 col = Base.rgb * .62 + B.rgb * .10 * exp(-dot(p, p) * 3);
+    p = mul(rot(-.28), p); p.y *= 2.3; p *= Zoom; float l = length(p * float2(1, .75)), a = atan2(p.y, p.x), t = Time * .22; float L = length(p), aa = length(float2(ddx(L), ddy(L)));
+    col += lerp(C.rgb, 1, .6) * smoothstep(.040, .034, length(p * float2(1, 1 / 2.3))) + C.rgb * exp(-length(p * float2(1, 1 / 2.3)) * 13) * .50;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        float r = .13 + .105 * k + .012 * k * k, at = t / (.35 + r * 1.5) * 1.1 + k * 2.4, d = abs(L - r); float3 c = lerp(A.rgb, B.rgb, frac(k * .39)); if (k == 3 || k == 6) c = C.rgb;
+        float behind = frac((at - a) / 6.28318); float trail = pow(1 - behind, 5); float ln = smoothstep(aa * 1.5, aa * .3, d); col += lerp(c, 1, .2) * ln * (.10 + .75 * trail);
+        float2 b = r * float2(cos(at), sin(at)); float2 e = (p - b) * float2(1, 1 / 2.3); float dd = length(e), rad = .007 + .006 * h1(float2(k, 4)); col += lerp(c, 1, .45) * smoothstep(rad + px * 1.5, rad - px, dd) + c * exp(-dd * 52) * .45;
+    }
+    return Out(col);
+}
+
+float4 PS_Beams(V i) : SV_Target
+{
+    float2 m = P(i), p = m + Rings(m) * .01; float ax = Res.x / Res.y, t = Time * .10; float2 o = p - float2(ax * .24, -.42); float a = atan2(o.x, o.y), l = length(o); a += (Mouse.x - ax * .5) * -.04 * B.w;
+    float n = n2(float2(a * 7 * Zoom + t, t * .6)) * .55 + n2(float2(a * 17 * Zoom - t * 1.3, t + 5)) * .30 + n2(float2(a * 39 * Zoom + t, 9)) * .15, r = pow(saturate(n * 1.55 - .42), 1.7);
+    float fall = exp(-(l - .42) * 1.25) * smoothstep(1.25, .1, abs(a - .42)); float3 c = lerp(A.rgb, B.rgb, saturate(l * .9 - .35)); float3 col = Base.rgb * lerp(.85, .42, i.uv.y) + c * r * fall * 1.05 + lerp(C.rgb, A.rgb, .4) * fall * fall * .22;
+    [loop] for (int k = 0; k < 4; k++)
+    {
+        float s = (5 + k * 3) * Zoom; float2 q = (p + Pull(m, .3)) * s + float2(Time * .05 * (k % 2 ? 1 : -1), Time * (.035 + .012 * k)) + k * 11; float2 id = floor(q), f = q - id, h = h2(id + k * 17); float d = length(f - .15 - .7 * h);
+        col += lerp(C.rgb, 1, .6) * smoothstep(.030 + .02 * h.x, .0, d) * (.10 + r * fall * 1.5) * (.55 + .45 * sin(Time * (.4 + h.x) + h.y * 40)) * step(.35, h.y);
+    }
+    return Out(col);
+}
+
 // ------------------------------------------------------------------ others
 
 float4 PS_Embers(V i) : SV_Target
@@ -318,6 +498,7 @@ cbuffer Compose : register(b1)
     float4 Area;                                // the part that changes when you switch pages (pixels)
     float Fade; float Slide; float Open; float Now; // Fade 0-1: old page to new; Slide: pixels; Open 0-1: window appearing
     float4 Tint;                                // window base color
+    float4 Fx;                                  // page style, light under the mouse (0-1), and where that light is (pixels)
     float4 Title;                               // where the page title is: it gets a soft shade so it stays readable
 };
 Texture2D Back : register(t1); Texture2D Page : register(t2); Texture2D Old : register(t3);
@@ -339,12 +520,13 @@ float4 PS_Compose(V i) : SV_Target
     float2 px = i.pos.xy; int3 at = int3(px, 0); float4 ui = Page.Load(at);
     if (Fade < 1 && all(px >= Area.xy) && all(px < Area.zw))
     {
-        float e = 1 - pow(1 - Fade, 3); float2 sh = float2(0, Slide);
-        float4 a = Page.SampleLevel(Lin, (px - sh * (1 - e)) / Win, 0), b = Old.SampleLevel(Lin, px / Win, 0);
-        float from = px.y - Slide * (1 - e);
-        if (from < Area.y || from >= Area.w) a = 0;
+        int mode = (int)Fx.x; float2 rel = (px - Area.xy) / max(Area.zw - Area.xy, 1); float f = Slide == 0 || mode != 0 ? Fade : saturate(Fade * 1.6 - rel.y * .6); // 0: what's further down follows a little later
+        float e = 1 - pow(1 - f, 3); float2 from = px;
+        if (Slide != 0) { if (mode < 2) from.y -= Slide * (mode == 0 ? 1.8 : 1) * (1 - e); else if (mode == 2) from.x -= Slide * 3.2 * (1 - e); else if (mode == 3) { float2 mid = (Area.xy + Area.zw) * .5; from = mid + (px - mid) / lerp(.955, 1, e); } }
+        float4 a = Page.SampleLevel(Lin, from / Win, 0), b = Old.SampleLevel(Lin, px / Win, 0);
+        if (any(from < Area.xy) || any(from >= Area.zw)) a = 0;
         // a plain fade keeps what's the same on both rock steady; a page change lets the old one leave first
-        ui = Slide == 0 ? lerp(b, a, e) : a * smoothstep(.05, .9, Fade) + b * (1 - smoothstep(0, .5, Fade)) * (1 - smoothstep(.05, .9, Fade));
+        ui = Slide == 0 ? lerp(b, a, e) : a * smoothstep(.05, .9, f) + b * (1 - smoothstep(0, .5, Fade)) * (1 - smoothstep(.05, .9, f));
     }
     float fr = smoothstep(.22, .62, ui.a); float3 bg = Back.SampleLevel(Lin, i.uv, 0).rgb;
     if (fr > 0 && Frost > 0)
@@ -361,6 +543,7 @@ float4 PS_Compose(V i) : SV_Target
     float2 v = i.uv - .5; bg *= 1 - dot(v, v) * .35;
     ui *= lerp(.0, 1, smoothstep(0, .8, Open));
     float3 c = bg * (1 - ui.a) + ui.rgb;
+    if (Fx.y > 0) { float2 d = (px - Fx.zw) / Win.y; float near_ = exp(-dot(d, d) * 34) * Fx.y, panel = smoothstep(.15, .5, ui.a); c += (lerp(A.rgb, 1, .35) * .050 * panel * (1 - lum) + ui.rgb * .55 * (1 - ui.a * ui.a)) * near_; } // panels and their edges catch the light
     c = lerp(Tint.rgb, c, smoothstep(0, .6, Open));
     c += (h1(px + frac(Now) * 91) + h1(px + 37) - 1) / 255;   // hides the steps in dark gradients
     return float4(c, 1);

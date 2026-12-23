@@ -184,6 +184,7 @@ namespace Vivid
         void Tick()
         {
             if (!Showing) { timer.Stop(); return; } // costs nothing while you play
+            if (Ui.Form.Rest()) return;
             Meter.Read();
             if (++ticks % 3 == 0) { ReadApps(); ReadSettings(); }
             Ui.Invalidate();
