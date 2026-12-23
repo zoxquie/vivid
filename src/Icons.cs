@@ -47,6 +47,8 @@ namespace Vivid
             }
         }
 
+        public static void Dot(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(Theme.Red)) g.FillEllipse(b, Circle(r, 12, 12, 8)); }
+
         public static void Home(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c)) { Poly(g, p, r, 3.5f, 11.5f, 12, 4, 20.5f, 11.5f); Poly(g, p, r, 6, 9.8f, 6, 20, 18, 20, 18, 9.8f); Poly(g, p, r, 10, 20, 10, 14, 14, 14, 14, 20); }

@@ -35,16 +35,16 @@ namespace Vivid
     /// </summary>
     public sealed class OverlayEditor : IDisposable
     {
-        public static readonly string[] Ids = { "stats", "message", "menu", "notes", "timers", "music" };
-        public static string NameOf(string id) => id == "stats" ? "Stats" : id == "menu" ? "Quick menu" : id == "notes" ? "Notes" : id == "timers" ? "Timers" : id == "music" ? "Music" : "Messages";
-        static bool Small(string id) => id == "notes" || id == "timers" || id == "music";
+        public static readonly string[] Ids = { "stats", "message", "menu", "notes", "timers", "music", "rec" };
+        public static string NameOf(string id) => id == "stats" ? "Stats" : id == "menu" ? "Quick menu" : id == "notes" ? "Notes" : id == "timers" ? "Timers" : id == "music" ? "Music" : id == "rec" ? "Recording" : "Messages";
+        static bool Small(string id) => id == "notes" || id == "timers" || id == "music" || id == "rec";
         static (int min, int max) Range(string id) => id == "stats" ? (70, 200) : id == "menu" ? (80, 160) : (70, 180);
 
         /// <summary>Where it goes when you haven't put it anywhere: the corner or side set on its page.</summary>
         public static Rectangle Usual(AppController c, string id, Rectangle scr, Size s)
         {
             int x, y;
-            if (Small(id)) { int m = (int)(24 * Theme.Dpi); return new Rectangle(id == "timers" ? scr.Right - m - s.Width : scr.X + m, scr.Y + (int)(scr.Height * (id == "music" ? .2 : id == "notes" ? .34 : .28)), s.Width, s.Height); }
+            if (Small(id)) { int m = (int)(24 * Theme.Dpi); return new Rectangle(id == "rec" ? scr.X + (scr.Width - s.Width) / 2 : id == "timers" ? scr.Right - m - s.Width : scr.X + m, scr.Y + (int)(scr.Height * (id == "rec" ? .02 : id == "music" ? .2 : id == "notes" ? .34 : .28)), s.Width, s.Height); }
             if (id == "stats")
             {
                 var t = c.Settings.Stats; int mx = (int)(t.GapX * Theme.Dpi), my = (int)(t.GapY * Theme.Dpi);
@@ -58,7 +58,7 @@ namespace Vivid
 
         static Bitmap Draw(AppController c, string id, int size)
         {
-            if (Small(id)) return Extras.Sample(c.Settings.Extras, id, size);
+            if (id == "rec") return Extras.Dot(size, "12:34"); if (Small(id)) return Extras.Sample(c.Settings.Extras, id, size);
             if (id == "stats") { var t = c.Settings.Stats.With(size); if (t.Show.Count == 0) t.Show = new List<string>(StatsSettings.Usual); return StatsOverlay.Render(t, StatsPage.Sample); }
             if (id == "message") return OsdToast.Render(c.Settings.Look.With(size), "Everything", "40%", Theme.Accent, .4);
             var apps = new List<SoundApp> { new SoundApp { Program = "RustClient", Title = "Rust", Volume = 1, Active = true }, new SoundApp { Program = "Discord", Title = "Discord", Volume = .8, Active = true } };
@@ -130,7 +130,7 @@ namespace Vivid
         }
         static Dictionary<string, Spot> Copy(Dictionary<string, Spot> d) => d == null ? new Dictionary<string, Spot>() : d.ToDictionary(p => p.Key, p => new Spot { X = p.Value.X, Y = p.Value.Y, Size = p.Value.Size });
         Spot Spotted(string id) => work[scope].TryGetValue(id, out var s) || work[""].TryGetValue(id, out s) ? s : null;
-        IEnumerable<string> Shown => Ids.Where(i => i == "menu" ? ctl.Settings.Quick.On : i == "notes" ? ctl.Settings.Extras.Notes : i == "timers" ? ctl.Settings.Extras.TimersUsed : i != "music" || ctl.Settings.Extras.Music);
+        IEnumerable<string> Shown => Ids.Where(i => i == "menu" ? ctl.Settings.Quick.On : i == "notes" ? ctl.Settings.Extras.Notes : i == "timers" ? ctl.Settings.Extras.TimersUsed : i == "rec" ? ctl.Settings.Clips.RecDot && ctl.Settings.Clips.On : i != "music" || ctl.Settings.Extras.Music);
 
         void Show()
         {

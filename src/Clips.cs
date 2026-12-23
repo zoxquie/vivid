@@ -27,24 +27,39 @@ namespace Vivid
         public int Quality { get; set; } = 1;
         public bool Sound { get; set; } = true;
         public bool Mic { get; set; }
+        /// <summary>Loudness in the clip, percent.</summary>
+        public int SoundLevel { get; set; } = 100;
+        public int MicLevel { get; set; } = 100;
+        public bool Gate { get; set; }
+        /// <summary>A track of its own for each, next to the one with everything.</summary>
+        public bool TrackGame { get; set; }
+        public bool TrackVoice { get; set; }
+        public bool TrackOthers { get; set; }
+        public bool TrackMic { get; set; }
+        /// <summary>A sound when a clip or picture was saved.</summary>
+        public bool Chime { get; set; }
+        /// <summary>The red dot with the time while recording. It's never in the video.</summary>
+        public bool RecDot { get; set; } = true;
         /// <summary>Empty: "Batware" in your Videos folder.</summary>
         public string Folder { get; set; } = "";
         /// <summary>The stats, crosshair and messages stay out of recordings, screenshots and streams.</summary>
         public bool HideOverlays { get; set; }
 
-        public static readonly int[] Lengths = { 15, 30, 60, 120 }, Sizes = { 720, 1080, 0 };
-        public static readonly double[] Qualities = { .5, 1, 1.8 };
+        public static readonly int[] Lengths = { 15, 30, 60, 120, 300 }, Sizes = { 720, 1080, 1440, 0 }, Rates = { 30, 60, 120, 144, 240 };
+        public static readonly double[] Qualities = { .5, 1, 1.8, 3 };
         public void Sanitize()
         {
-            Key = Key ?? new Hotkey(); Folder = Folder ?? ""; Seconds = Math.Max(10, Math.Min(180, Seconds)); if (!Sizes.Contains(Tall)) Tall = 1080; Fps = Fps < 45 ? 30 : 60; Quality = Math.Max(0, Math.Min(2, Quality));
+            Key = Key ?? new Hotkey(); Folder = Folder ?? ""; Seconds = Math.Max(10, Math.Min(300, Seconds)); if (!Sizes.Contains(Tall)) Tall = 1080; Fps = Rates.OrderBy(r => Math.Abs(r - Fps)).First(); Quality = Math.Max(0, Math.Min(3, Quality)); SoundLevel = Math.Max(0, Math.Min(200, SoundLevel)); MicLevel = Math.Max(0, Math.Min(400, MicLevel));
         }
         public string Place => Folder.Length > 0 ? Folder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), AppInfo.Name);
-        public ClipJob Job(IntPtr window) => new ClipJob { Window = window, Tall = Tall, Fps = Fps, Seconds = Seconds, Quality = Qualities[Quality], Sound = Sound, Mic = Mic };
+        public ClipJob Job(IntPtr window) => new ClipJob { Window = window, Tall = Tall, Fps = Fps, Seconds = Seconds, Quality = Qualities[Quality], Sound = Sound, Mic = Mic, SoundGain = SoundLevel / 100.0, MicGain = MicLevel / 100.0, Gate = Gate, OnlyGame = TrackGame, OnlyVoice = TrackVoice, OnlyOthers = TrackOthers, OnlyMic = TrackMic };
+        public bool Splits => TrackGame || TrackVoice || TrackOthers || TrackMic;
         /// <summary>Roughly how big a clip gets, in bytes.</summary>
-        public double SizeOf(int screenW, int screenH)
+        public double SizeOf(int screenW, int screenH, int hz = 0)
         {
+            int Fps = hz > 20 ? Math.Min(this.Fps, hz) : this.Fps;
             double h = Tall > 0 && screenH > Tall ? Tall : screenH, w = screenW * h / Math.Max(1, screenH);
-            return (ClipJob.Rate((int)w, (int)h, Fps, Qualities[Quality]) + (Sound || Mic ? 160000 : 0)) / 8.0 * Seconds;
+            return (ClipJob.Rate((int)w, (int)h, Fps, Qualities[Quality]) + ClipSound.NamesFor(Job(IntPtr.Zero)).Count * 160000) / 8.0 * Seconds;
         }
     }
 
@@ -53,6 +68,13 @@ namespace Vivid
     {
         public string Path, Name; public DateTime When; public long Bytes; public double Seconds; public Bitmap Picture;
         public static string PicturePath(string clip) => System.IO.Path.Combine(Storage.Folder, "clips", System.IO.Path.GetFileNameWithoutExtension(clip) + ".jpg");
+
+        /// <summary>The little picture on the Clips page, from the video itself. Slow: background threads only.</summary>
+        public static void MakePicture(string clip)
+        {
+            try { var m = Movie.Open(clip); string to = PicturePath(clip); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)); using (var v = new VideoFile(clip, m.W, m.H)) if (v.Next(out _)) using (var b = v.Picture(480)) b.Save(to, ImageFormat.Jpeg); }
+            catch (Exception ex) { Program.Log(ex, quiet: true); }
+        }
 
         /// <summary>The newest clips in a folder. Touches the disk: call it from a background thread.</summary>
         public static List<ClipFile> In(string folder, int most, out int total, Func<DateTime, bool> when = null)
@@ -89,17 +111,18 @@ namespace Vivid
         /// <summary>Why it isn't working, or empty.</summary>
         public string Trouble => trouble.Length > 0 ? trouble : engine?.Error ?? "";
 
-        string Sig => S.Seconds + "|" + S.Tall + "|" + S.Fps + "|" + S.Quality + "|" + S.Sound + "|" + S.Mic;
+        string Sig => S.Seconds + "|" + S.Tall + "|" + S.Fps + "|" + S.Quality + "|" + S.Sound + "|" + S.Mic + "|" + S.SoundLevel + "|" + S.MicLevel + "|" + S.Gate + "|" + S.TrackGame + S.TrackVoice + S.TrackOthers + S.TrackMic;
 
         /// <summary>Another program came to the front, a game started or closed, or a setting changed.</summary>
         public void Sync()
         {
             if (!Native.IsWindows || testing) return;
             bool game = ctl.GameInFront, runs = ctl.Runs.Running.Length > 0;
-            if (!S.On) { Stop(); return; }
-            if (engine != null && sig != Sig) Stop(); // other settings: start over
+            if (!runs && filing) StopFile();
+            if (!S.On && !filing) { Stop(); return; }
+            if (engine != null && sig != Sig && !filing) Stop(); // other settings: start over
             if (engine != null && engine.Error.Length > 0) { if (!game) { trouble = engine.Error; Stop(); } return; } // tried again next time
-            if (game && engine == null) { sig = Sig; trouble = ""; engine = new ClipEngine(S.Job(ctl.Games.FrontWindow)); }
+            if (game && engine == null) { sig = Sig; trouble = ""; engine = new ClipEngine(S.Job(ctl.Games.FrontWindow)); if (filing) Begin(); }
             if (engine != null) { engine.Paused = !game; if (runs) over = DateTime.MinValue; else if (over == DateTime.MinValue) over = DateTime.UtcNow; }
             check.Enabled = engine != null;
         }
@@ -108,8 +131,42 @@ namespace Vivid
         void Look()
         {
             if (engine == null) { check.Stop(); return; }
+            if (filing && engine.FileError.Length > 0) { string why = engine.FileError; StopFile(); ctl.ShowOsd("Recording stopped", why, Theme.Red, -1, 4000); }
+            else if (filing && LowSpace()) { StopFile(); ctl.ShowOsd("Recording stopped", "the drive is nearly full", Theme.Red, -1, 4000); }
             string e = engine.Error; if (e.Length > 0 && e != told) { told = e; ctl.ShowOsd("Clips can't record", "see the Clips page", Theme.Red); ctl.RaiseChanged(); }
             if (over != DateTime.MinValue && (DateTime.UtcNow - over).TotalMinutes > 2) { Stop(); ctl.RaiseChanged(); }
+        }
+
+        // ---------------- recording until you stop ----------------
+
+        bool filing;
+        /// <summary>Everything is going into a file.</summary>
+        public bool Filing => filing; public double FileSeconds => engine?.FileSeconds ?? 0; public long FileBytes => engine?.FileBytes ?? 0;
+        bool LowSpace() { try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(S.Place))).AvailableFreeSpace < 1500L << 20; } catch { return false; } }
+
+        public void ToggleFile() { if (filing) StopFile(); else StartFile(); }
+        void StartFile()
+        {
+            if (ctl.Runs.Running.Length == 0) { ctl.ShowOsd("Nothing to record", "recording works while a game runs", Theme.Amber); return; }
+            if (LowSpace()) { ctl.ShowOsd("Can't record", "the drive is nearly full", Theme.Red); return; }
+            filing = true; if (engine == null) Sync(); else Begin(); ctl.ShowOsd("Recording", "", Theme.Red); ctl.Extras.Sync(); ctl.RaiseChanged();
+        }
+        void Begin()
+        {
+            var e = engine; if (e == null) return; var ui = SynchronizationContext.Current; string dir = S.Place; try { Directory.CreateDirectory(dir); } catch { }
+            e.PartDone = (path, ok) => { if (ok) ClipFile.MakePicture(path); ui?.Post(o => { ctl.ShowOsd(ok ? "Recording saved" : "Recording not saved", ok ? Size(new FileInfo(path).Length) : "", ok ? Theme.Green : Theme.Red); if (ok) { Chime(); LibraryChanged?.Invoke(); } }, null); };
+            e.StartFile(Path.Combine(dir, FileName((ctl.Runs.Running.Length > 0 ? GameWatch.Pretty(ctl.Runs.Running) : "Game") + " recording")));
+        }
+        void StopFile() { if (!filing) return; filing = false; engine?.StopFile(); if (!S.On) Sync(); ctl.Extras.Sync(); ctl.RaiseChanged(); }
+        static string Size(long b) => b < 1000000000 ? Math.Round(b / 1e6) + " MB" : (b / 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+        void Chime() { if (S.Chime && Native.IsWindows) try { System.Media.SystemSounds.Asterisk.Play(); } catch { } }
+
+        /// <summary>A picture of the game at full size, next to the clips.</summary>
+        public void Shot()
+        {
+            var e = engine; if (e == null || !e.Running || e.Paused) { ctl.ShowOsd("No picture taken", !S.On ? "switch clips on in " + AppInfo.Name : "it works while a game is in front", Theme.Amber); return; }
+            string dir = S.Place, path = Path.Combine(dir, FileName(GameWatch.Pretty(ctl.Runs.Running))); path = path.Substring(0, path.Length - 4) + ".png"; var ui = SynchronizationContext.Current;
+            ThreadPool.QueueUserWorkItem(_ => { bool ok = false; try { Directory.CreateDirectory(dir); ok = e.Shot(path); } catch (Exception ex) { Program.Log(ex, quiet: true); } ui?.Post(o => { ctl.ShowOsd(ok ? "Picture saved" : "Picture not saved", "", ok ? Theme.Green : Theme.Red); if (ok) Chime(); }, null); });
         }
 
         void Stop() { check.Stop(); over = DateTime.MinValue; var e = engine; engine = null; if (e != null) ThreadPool.QueueUserWorkItem(_ => { try { e.Dispose(); } catch { } }); }
@@ -126,7 +183,7 @@ namespace Vivid
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string text = "", path = ""; bool ok = Write(e, game, len, out double got, ref text, ref path); saving = 0;
-                ui?.Post(o => { ctl.ShowOsd(ok ? "Clip saved" : "Clip not saved", ok ? Math.Round(got) + " seconds" : text, ok ? Theme.Green : Theme.Red); if (ok) LibraryChanged?.Invoke(); }, null);
+                ui?.Post(o => { ctl.ShowOsd(ok ? "Clip saved" : "Clip not saved", ok ? Math.Round(got) + " seconds" : text, ok ? Theme.Green : Theme.Red); if (ok) { Chime(); LibraryChanged?.Invoke(); } }, null);
             });
         }
 
@@ -162,7 +219,7 @@ namespace Vivid
                 {
                     var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < 15000 && e.Error.Length == 0 && e.Ready < 5.2) Thread.Sleep(100);
                     if (e.Error.Length > 0) text = e.Error; else ok = Write(e, "Test", 5, out got, ref text, ref path);
-                    if (ok) text = e.Width + " × " + e.Height + ", compressed by the " + e.How + (e.Device.Length > 0 ? " (" + e.Device + ")" : "") + (e.Missed > e.Written / 20 ? ", " + e.Missed + " pictures missed" : "") + (job.Sound && e.SoundError.Length > 0 ? ", but without sound: " + e.SoundError : "");
+                    if (ok) text = e.Width + " × " + e.Height + " at " + e.Fps + " FPS, " + (e.Tracks.Count() > 1 ? e.Tracks.Count() + " sound tracks, " : "") + "compressed by the " + e.How + (e.Device.Length > 0 ? " (" + e.Device + ")" : "") + (e.Missed > e.Written / 20 ? ", " + e.Missed + " pictures missed" : "") + (job.Sound && e.SoundError.Length > 0 ? ", but without sound: " + e.SoundError : "");
                 }
                 ui?.Post(o => { testing = false; if (!ok) trouble = text; Sync(); if (ok) LibraryChanged?.Invoke(); done(ok, text); }, null);
             });
@@ -200,17 +257,18 @@ namespace Vivid
 
         sealed class Hero : Widget
         {
-            readonly Toggle on; readonly Button test, save;
+            readonly Toggle on; readonly Button test, save, rec;
             public Hero(ClipsPage p)
             {
                 on = Add(new Toggle { Get = () => T.On, Set = v => { T.On = v; if (v && !T.Used) { T.Used = true; Ctl.RegisterHotkeys(); } Ctl.Clips.Sync(); Ctl.SaveSoon(); Ctl.RaiseChanged(); p.Rebuild(); } });
                 save = Add(new Button { Text = "Save clip now", Icon = Icons.Film, IconSize = 16, Style = BtnStyle.Primary, OnClick = () => Ctl.Clips.Save() }); save.Visible = Ctl.Clips.Engine != null;
+                rec = Add(new Button { TextFn = () => Ctl.Clips.Filing ? "Stop " + Extras.Clock(Ctl.Clips.FileSeconds) : "Record", Icon = Icons.Dot, IconSize = 14, Style = BtnStyle.Secondary, Hint = "Everything until you stop it", OnClick = () => Ctl.Clips.ToggleFile() }); rec.Visible = Ctl.Runs.Running.Length > 0;
                 test = Add(new Button { TextFn = () => Ctl.Clips.Testing ? "Recording…" : "Try it here", Icon = Icons.Play, IconSize = 14, Style = BtnStyle.Secondary, Hint = "Records this screen for 5 seconds and saves it", EnabledWhen = () => !Ctl.Clips.Testing, OnClick = () => { result = ""; Ctl.Clips.Test(Ui.Form.Handle, (ok, t) => { worked = ok; result = (ok ? "It works: " : "It didn't work: ") + t; Ui.Invalidate(); }); Ui.Invalidate(); } });
             }
             public void Layout(RectangleF r)
             {
                 Bounds = r; float y = r.Y + (r.Height - 42 * S) / 2, x = r.Right - 28 * S; on.Bounds = new RectangleF(x - 54 * S, r.Y + (r.Height - 29 * S) / 2, 54 * S, 29 * S); x -= 76 * S;
-                test.Bounds = new RectangleF(x - 134 * S, y, 134 * S, 42 * S); x -= 144 * S; if (save.Visible) save.Bounds = new RectangleF(x - 160 * S, y, 160 * S, 42 * S);
+                test.Bounds = new RectangleF(x - 134 * S, y, 134 * S, 42 * S); x -= 144 * S; if (save.Visible) { save.Bounds = new RectangleF(x - 160 * S, y, 160 * S, 42 * S); x -= 170 * S; } if (rec.Visible) rec.Bounds = new RectangleF(x - 116 * S, y, 116 * S, 42 * S);
             }
             protected override void PaintSelf(Graphics g)
             {
@@ -219,8 +277,8 @@ namespace Vivid
                 using (var p = new Pen(Theme.White(24), 5 * S)) g.DrawEllipse(p, RectangleF.Inflate(ring, -3 * S, -3 * S));
                 if (full > .01f) using (var p = new Pen(Theme.Accent, 5 * S) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(p, RectangleF.Inflate(ring, -3 * S, -3 * S), -90, 360 * full);
                 Icons.Film(g, new RectangleF(ring.X + d / 2 - 13 * S, ring.Y + d / 2 - 13 * S, 26 * S, 26 * S), bad.Length > 0 ? Theme.Red : Theme.Mix(Theme.TextDim, Theme.Accent, t));
-                float x = ring.Right + 24 * S, w = (save.Visible ? save.Bounds.X : test.Bounds.X) - x - 16 * S;
-                string head = bad.Length > 0 && T.On ? "Clips can't record" : !T.On ? "Clips are off" : rec ? "Recording" : e != null ? "Paused while you're out of the game" : "Ready for your next game";
+                float x = ring.Right + 24 * S, w = (this.rec.Visible ? this.rec.Bounds.X : save.Visible ? save.Bounds.X : test.Bounds.X) - x - 16 * S;
+                string head = bad.Length > 0 && T.On ? "Clips can't record" : !T.On ? "Clips are off" : Ctl.Clips.Filing ? "Recording to a file" : rec ? "Recording" : e != null ? "Paused while you're out of the game" : "Ready for your next game";
                 string sub = result.Length > 0 ? result : bad.Length > 0 && T.On ? bad + ". It tries again when you go back to the game." : !T.On ? "Switch them on and the last " + T.Seconds + " seconds of your game are always there to save." : rec || e != null ? Math.Round(e.Ready) + " of " + T.Seconds + " seconds ready. Compressed by the " + e.How + "." : "Press " + (T.Key.IsEmpty ? "your key" : T.Key.ToString()) + " while you play.";
                 Theme.Txt(g, head, Theme.F(20, semibold: true), Theme.Text, new RectangleF(x, r.Y + 27 * S, w, 28 * S));
                 Theme.Txt(g, sub, Theme.F(13), result.Length > 0 ? worked ? Theme.Green : Theme.Amber : Theme.TextMuted, new RectangleF(x, r.Y + 57 * S, w, 42 * S), Theme.H.Left, false, true);
@@ -268,7 +326,7 @@ namespace Vivid
         void Menu(ClipFile f, PointF at)
         {
             var m = Ui.Form.NewMenu(); m.Items.Add("Play", null, (s, e) => Open(f));
-            m.Items.Add("Trim or make smaller…", null, (s, e) => Ui.Form.OpenDialog(new TrimDialog(f, Read)));
+            m.Items.Add("Trim, slow down, make smaller…", null, (s, e) => Ui.Form.OpenDialog(new TrimDialog(f, Read)));
             m.Items.Add("Copy, to paste in Discord", null, (s, e) => { try { Clipboard.SetFileDropList(new System.Collections.Specialized.StringCollection { f.Path }); Ui.Form.ShowToast("Copied. Paste it in a chat"); } catch { } });
             m.Items.Add("Show in its folder", null, (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + f.Path + "\""); } catch { } });
             m.Items.Add("Rename…", null, (s, e) => Ui.Form.OpenDialog(new PromptDialog("Rename clip", "The date stays in the file's properties.", f.Name, "Rename", n => Rename(f, n))));
@@ -297,28 +355,61 @@ namespace Vivid
             var top = new TopPart(new Hero(this), tiles, total > files.Count ? new Button { Text = "Show more", Style = BtnStyle.Secondary, OnClick = () => { show += 12; Read(); } } : null); SetTop(top, top.Measure, top.Layout);
 
             var how = Card(0, "Video", "What a clip is", Icons.Film, Theme.Accent);
-            how.AddRow(new ChoiceRow("Length", 4, 34, 4, i => ClipSettings.Lengths[i] < 60 ? ClipSettings.Lengths[i] + " s" : ClipSettings.Lengths[i] / 60 + " min", i => T.Seconds == ClipSettings.Lengths[i], i => { T.Seconds = ClipSettings.Lengths[i]; Edited(); }));
-            how.AddRow(new ChoiceRow("Size", 3, 34, 3, i => new[] { "720p", "1080p", "Like the screen" }[i], i => T.Tall == ClipSettings.Sizes[i], i => { T.Tall = ClipSettings.Sizes[i]; Edited(); }));
-            how.AddRow(new ChoiceRow("Quality", 3, 34, 3, i => new[] { "Small files", "Normal", "Best" }[i], i => T.Quality == i, i => { T.Quality = i; Edited(); }));
-            how.AddRow(new ChoiceRow("Frames a second", 2, 34, 2, i => i == 0 ? "30" : "60", i => T.Fps == (i == 0 ? 30 : 60), i => { T.Fps = i == 0 ? 30 : 60; Edited(); }));
+            how.AddRow(new ChoiceRow("Length", 5, 34, 5, i => ClipSettings.Lengths[i] < 60 ? ClipSettings.Lengths[i] + " s" : ClipSettings.Lengths[i] / 60 + " min", i => T.Seconds == ClipSettings.Lengths[i], i => { T.Seconds = ClipSettings.Lengths[i]; Edited(); }));
+            int hz = Native.IsWindows ? ScreenHz() : 240;
+            how.AddRow(new ChoiceRow("Frames a second", 5, 34, 5, i => ClipSettings.Rates[i].ToString(), i => T.Fps == ClipSettings.Rates[i], i => { T.Fps = ClipSettings.Rates[i]; Edited(); }));
+            how.AddRow(new ChoiceRow("Size", 4, 34, 4, i => new[] { "720p", "1080p", "1440p", "Like the screen" }[i], i => T.Tall == ClipSettings.Sizes[i], i => { T.Tall = ClipSettings.Sizes[i]; Edited(); }));
+            how.AddRow(new ChoiceRow("Quality", 4, 34, 4, i => new[] { "Small files", "Normal", "High", "Best" }[i], i => T.Quality == i, i => { T.Quality = i; Edited(); }));
             var scr = Native.IsWindows ? Screen.PrimaryScreen.Bounds.Size : new Size(2560, 1440);
-            how.FooterNote = () => { double b = T.SizeOf(scr.Width, scr.Height); return "About " + Size(b) + " per clip, and the same amount of memory while a game runs. Nothing is written to your drive until you press the key."; };
+            how.FooterNote = () =>
+            {
+                double b = T.SizeOf(scr.Width, scr.Height, hz); string t = "About " + Size(b) + " per clip, and the same amount of memory while a game runs. Nothing is written to your drive until you press the key.";
+                if (Ctl.Clips.Engine?.Slower == true) t += " Your graphics card can't compress that many, so you get " + Ctl.Clips.Engine.Fps + " a second."; else if (hz > 20 && T.Fps > hz) t += " Your screen shows " + hz + " pictures a second, so that's what you get."; else if (T.Fps > 60) t += " A clip can't have more frames than your game makes. More frames also give the graphics card more to do; if the game gets slower, pick 60 or 1080p."; return t;
+            };
+
+            var more = Card(0, "More than clips", "Record and pictures", Icons.Camera, Theme.Red);
+            more.AddRow(new ControlRow("Record until I stop", () => "For a whole raid. Goes straight to the drive, about " + Size(T.SizeOf(scr.Width, scr.Height, hz) / T.Seconds * 60) + " a minute.", BindKey("clip.record"), 160, 38));
+            more.AddRow(new ControlRow("Take a picture", () => "The game at full size, as a PNG next to your clips.", BindKey("clip.shot"), 160, 38));
+            more.AddRow(new ControlRow("Save only 15 seconds", null, BindKey("clip.short"), 160, 38)); more.AddRow(new ControlRow("Save only the last minute", null, BindKey("clip.minute"), 160, 38));
+            more.AddRow(SwitchRow("Red dot while recording", () => "With the time, so you don't forget. It's never in the video.", () => T.RecDot, v => { T.RecDot = v; Ctl.Extras.Sync(); Ctl.SaveSoon(); }));
 
             var use = Card(1, "Keys", "Saving", Icons.Keyboard, Theme.Green);
             use.AddRow(new ControlRow("Save a clip", () => T.Used ? "Works while you play." : "Starts working once you've switched clips on.", new KeyBindButton { Get = () => T.Key, Set = k => Ctl.SetGlobalKey("clip", k) }, 170, 38));
             use.AddRow(new ControlRow("Folder", () => T.Place, new Button { Text = "Change", Style = BtnStyle.Secondary, OnClick = () => { using (var d = new FolderBrowserDialog { SelectedPath = Directory.Exists(T.Place) ? T.Place : "", Description = "Where clips are saved" }) if (d.ShowDialog(Ui.Form) == DialogResult.OK) { T.Folder = d.SelectedPath; Ctl.SaveSoon(); Read(); Rebuild(); } } }, 100, 36));
             use.AddRow(new ControlRow("Open the folder", null, new Button { Text = "Open", Style = BtnStyle.Secondary, Icon = Icons.Folder, IconSize = 16, OnClick = () => { try { Directory.CreateDirectory(T.Place); Process.Start(new ProcessStartInfo(T.Place) { UseShellExecute = true }); } catch { Ui.Form.ShowToast("Couldn't open it"); } } }, 100, 36));
 
-            var snd = Card(1, "In the clip", "Sound and overlays", Icons.Speaker, Theme.Blue);
+            var snd = Card(1, "Sound", "What you hear", Icons.Speaker, Theme.Blue);
             snd.AddRow(SwitchRow("What the PC plays", () => "The game, and also voice chat and music.", () => T.Sound, v => { T.Sound = v; Edited(); }));
+            snd.AddRow(new SliderRow("How loud", 0, 200, 100, 5, () => T.SoundLevel, v => { T.SoundLevel = (int)v; Later(); }, v => Math.Round(v) + "%", SliderLook.Accent));
             snd.AddRow(SwitchRow("Your microphone", () => "Your own voice, mixed in.", () => T.Mic, v => { T.Mic = v; Edited(); }));
-            snd.AddRow(SwitchRow("Hide my overlays", () => "Crosshair, stats and messages stay on your screen but out of clips, screenshots and streams. Needs Windows 10 from 2020 or newer.", () => T.HideOverlays, v => { T.HideOverlays = v; LayeredWindow.HideAll(v); Ctl.SaveSoon(); Ui.Invalidate(); }));
-            snd.FooterNote = () => "Only recorded while a game from your list is in front, never your desktop, and it stays on your PC. If a game shows black, set it to borderless.";
+            snd.AddRow(new SliderRow("How loud", 0, 400, 100, 10, () => T.MicLevel, v => { T.MicLevel = (int)v; Later(); }, v => Math.Round(v) + "%", SliderLook.Accent));
+            snd.AddRow(SwitchRow("Quiet when you don't talk", () => "Keeps keyboard, fan and room noise out between sentences.", () => T.Gate, v => { T.Gate = v; Edited(); }));
+            snd.AddRow(SwitchRow("Tell me it's saved", () => "A short sound after every clip or picture.", () => T.Chime, v => { T.Chime = v; Edited(); }));
+
+            var sep = Card(1, "Separate tracks", "Each sound on its own", Icons.Sliders, Theme.Green);
+            sep.AddRow(SwitchRow("Game", () => "Only the game.", () => T.TrackGame, v => { T.TrackGame = v; Edited(); }));
+            sep.AddRow(SwitchRow("Voice chat", () => "Only Discord or TeamSpeak.", () => T.TrackVoice, v => { T.TrackVoice = v; Edited(); }));
+            sep.AddRow(SwitchRow("Other apps", () => "Everything but the game: voice chat, music, browser.", () => T.TrackOthers, v => { T.TrackOthers = v; Edited(); }));
+            sep.AddRow(SwitchRow("Microphone", () => "Only you, also when it isn't mixed in above.", () => T.TrackMic, v => { T.TrackMic = v; Edited(); }));
+            sep.FooterNote = () => "For editing: Premiere and DaVinci Resolve show them under each other. Discord and most players use the first track, which has everything you switched on above. Trim can also keep just one. Game, voice and other apps need Windows 10 from 2020 or newer.";
+
+            var hid = Card(0, "Privacy", "What stays out", Icons.Shield, Theme.Amber);
+            hid.AddRow(SwitchRow("Hide my overlays", () => "Crosshair, stats and messages stay on your screen but out of clips, screenshots and streams. Needs Windows 10 from 2020 or newer.", () => T.HideOverlays, v => { T.HideOverlays = v; LayeredWindow.HideAll(v); Ctl.SaveSoon(); }));
+            hid.FooterNote = () => "Only recorded while a game from your list is in front, never your desktop, and it stays on your PC. If a game shows black, set it to borderless.";
         }
+
+        static int ScreenHz() { try { return Ctl.Screens.Sys.Current(Ctl.Screens.Sys.DeviceOf(IntPtr.Zero))?.Hz ?? 0; } catch { return 0; } }
+        /// <summary>Sliders send many values: the recorder starts over once you let go.</summary>
+        System.Windows.Forms.Timer later; void Later() { Ctl.SaveSoon(); Ui.Invalidate(); if (later == null) { later = new System.Windows.Forms.Timer { Interval = 800 }; later.Tick += (s, e) => { later.Stop(); Ctl.Clips.Sync(); }; } later.Stop(); later.Start(); }
+        static KeyBindButton BindKey(string action) => ExtrasPage.Key(action);
 
         public override void Paint(Graphics g) { if (!read) { read = true; Read(); } base.Paint(g); }
         bool read;
         public override void Left() { read = false; result = ""; }
-        public override void Release() { job++; Ctl.Clips.LibraryChanged -= Read; foreach (var f in files) f.Picture?.Dispose(); files = new List<ClipFile>(); }
+        readonly System.Windows.Forms.Timer second = new System.Windows.Forms.Timer { Interval = 1000 };
+        string state = "";
+        public override void Refreshed() { string x = Ctl.Runs.Running + Ctl.Clips.Filing + (Ctl.Clips.Engine != null); if (x != state) { state = x; if (read) Rebuild(); } if (Ctl.Clips.Filing) { second.Tick -= Beat; second.Tick += Beat; second.Start(); } }
+        void Beat(object s, EventArgs e) { if (!Ctl.Clips.Filing || !Showing(PageId.Clips)) second.Stop(); Ui.Invalidate(); }
+        public override void Release() { job++; second.Dispose(); later?.Dispose(); Ctl.Clips.LibraryChanged -= Read; foreach (var f in files) f.Picture?.Dispose(); files = new List<ClipFile>(); }
     }
 }

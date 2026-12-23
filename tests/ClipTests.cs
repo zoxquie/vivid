@@ -17,7 +17,7 @@ static class Batware41
         for (int i = 0; i < 100; i++) { int n = 60 + i * 37 % 90; for (int k = 0; k < n; k++) d[k] = (byte)i; r.Add(d, 0, n, t = i * 10, i % 5 == 0); }
         var l = r.Since(0, true, out var data);
         Check(l.Count > 3 && l.Last().Time == t && l[0].Key, "the buffer keeps the newest and starts at a key picture");
-        Check(l.All(p => Enumerable.Range(p.Offset, p.Length).All(k => data[k] == (byte)(p.Time / 10))), "nothing in it is overwritten");
+        Check(l.All(p => Enumerable.Range((int)p.Offset, p.Length).All(k => data[k] == (byte)(p.Time / 10))), "nothing in it is overwritten");
         Check(l.Zip(l.Skip(1), (a, b) => b.Time - a.Time).All(x => x == 10), "and nothing is missing in between");
         var s = r.Since(t - 25, true, out _); Check(s[0].Key && s[0].Time <= t - 25, "a shorter clip starts at the key picture before it");
         r.Add(new byte[2000], 0, 2000, 5000, true); Check(r.Since(0, true, out _).Last().Time == t, "something too big is left out");
@@ -49,7 +49,7 @@ static class Batware41
     static void ClipRules()
     {
         Check(ClipJob.Rate(1920, 1080, 60, 1) > 12e6 && ClipJob.Rate(1920, 1080, 60, 1) < 20e6 && ClipJob.Rate(1920, 1080, 30, 1) < ClipJob.Rate(1920, 1080, 60, 1) && ClipJob.Rate(7680, 4320, 60, 3) <= 80e6, "sensible data rates");
-        var s = new AppSettings(); s.Clips = new ClipSettings { Seconds = 9999, Tall = 5, Fps = 144, Quality = 9 }; s.Sanitize(); Check(s.Clips.Seconds <= 180 && s.Clips.Tall == 1080 && s.Clips.Fps == 60 && s.Clips.Quality == 2 && !s.Clips.On, "strange clip settings are cleaned, and clips start switched off");
+        var s = new AppSettings(); s.Clips = new ClipSettings { Seconds = 9999, Tall = 5, Fps = 1000, Quality = 9 }; s.Sanitize(); Check(s.Clips.Seconds <= 300 && s.Clips.Tall == 1080 && s.Clips.Fps == 240 && s.Clips.Quality == 3 && !s.Clips.On, "strange clip settings are cleaned, and clips start switched off");
         var t = new AppSettings(); t.Binds.Add(new KeyBind { Action = "main.down", Key = t.Clips.Key.Clone() }); t.Sanitize(); Check(t.Clips.Key.IsEmpty, "the clip key never takes over a key you use");
         Check(s.Clips.SizeOf(2560, 1440) > 0 && new ClipSettings { Tall = 720 }.SizeOf(2560, 1440) < new ClipSettings { Tall = 0 }.SizeOf(2560, 1440), "smaller pictures make smaller files");
     }

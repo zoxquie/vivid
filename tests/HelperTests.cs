@@ -8,7 +8,7 @@ using Vivid;
 static class Batware50
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Raids(); }
+    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); Raids(); }
 
     static Tweak T(string id) => Booster.Tweaks.First(t => t.Id == id);
 
@@ -152,7 +152,7 @@ static class Batware50
             Mp4.Write(f, 1920, 1080, data.ToArray(), v, ad, a); var m = Movie.Open(f); Check(m.W == 1920 && m.H == 1080 && m.Video.Count == 600 && m.Sound.Count == 465 && m.Video.Count(p => p.Key) == 10 && m.Fps == 60 && Math.Abs(m.Seconds - 10) < .02, "our own clips can be read back");
             Check(Enumerable.Range(0, 600).All(i => Math.Abs(m.Video[i].Time - v[i].Time) < 200) && Math.Abs(m.Sound[100].Time - a[100].Time) < 20000, "every picture and sound at its time"); Check(m.KeyBefore(3.5) == m.Video[180].Time && m.KeyBefore(0) == 0 && m.KeyBefore(4) == m.Video[240].Time, "cuts begin at a key picture");
             double len = m.Cut(g, 3.5, 7.25); var c = Movie.Open(g); Check(Math.Abs(len - 4.25) < .03 && c.Video.Count >= 255 && c.Video.Count <= 256 && c.Video[0].Key && c.Video[0].Time == 0 && Math.Abs(c.Seconds - 4.25) < .03, "the part in between, " + len.ToString("0.00") + " s");
-            var bytes = File.ReadAllBytes(g); byte[] want = data.Skip(v[180].Offset + 5 + 12 + 5 + 4 + 5 - 1).Take(300).ToArray(), got = bytes.Skip(c.Video[0].Offset + 4).Take(300).ToArray(); Check(want.SequenceEqual(got), "the pictures are copied, not changed"); Check(bytes[c.Sound[0].Offset] == (byte)m.Sound.FindIndex(p => p.Time >= m.Video[180].Time) && c.Sound.Count > 190, "with the sound that belongs to it"); Check(Math.Abs(m.SizeOf(3.5, 7.25) - new FileInfo(g).Length) < 20000, "the size is told beforehand");
+            var bytes = File.ReadAllBytes(g); byte[] want = data.Skip((int)v[180].Offset + 5 + 12 + 5 + 4 + 5 - 1).Take(300).ToArray(), got = bytes.Skip((int)c.Video[0].Offset + 4).Take(300).ToArray(); Check(want.SequenceEqual(got), "the pictures are copied, not changed"); Check(bytes[c.Sound[0].Offset] == (byte)m.Sound.FindIndex(p => p.Time >= m.Video[180].Time) && c.Sound.Count > 190, "with the sound that belongs to it"); Check(Math.Abs(m.SizeOf(3.5, 7.25) - new FileInfo(g).Length) < 20000, "the size is told beforehand");
             bool threw = false; try { File.WriteAllBytes(g, bytes.Take(500).ToArray()); Movie.Open(g); } catch (InvalidDataException) { threw = true; } catch (EndOfStreamException) { threw = true; } Check(threw, "half a file is refused"); threw = false; try { File.WriteAllBytes(g, new byte[300]); Movie.Open(g); } catch (InvalidDataException) { threw = true; } Check(threw, "and so is something else");
 
             // smaller, with a stand-in decoder and compressor
@@ -168,6 +168,40 @@ static class Batware50
         VideoFile.Pretend = t => { var p = new byte[64 * 36 * 3 / 2]; for (int y = 0; y < 36; y++) for (int x = 0; x < 64; x++) p[y * 64 + x] = (byte)(x < 32 ? 40 : 200); for (int i = 64 * 36; i < p.Length; i += 2) { p[i] = 100; p[i + 1] = 150; } return p; }; VideoFile.FakeEnd = 10 * step; VideoFile.FakeStep = step;
         try { using (var x = new VideoFile("x", 64, 36)) { x.Seek(0); Check(x.Next(out long t0) && t0 == 0 && x.Next(out long t1) && t1 == step, "one picture after the other"); foreach (var (w, h) in new[] { (64, 36), (32, 18), (42, 24), (24, 14) }) { var d = x.Scaled(w, h); Check(d[w * 2 + 2] == 40 && d[w * 3 - 2] == 200 && d[w * h] == 100 && d[w * h + 1] == 150, "scaled to " + w + " × " + h); } using (var b = x.Picture(32)) Check(b.Width == 32 && b.Height == 18 && b.GetPixel(4, 9).G < b.GetPixel(28, 9).G, "and shown"); } }
         finally { VideoFile.Pretend = null; }
+    }
+
+    static void Tracks()
+    {
+        byte[] U(int type, int n, int seed) => new byte[] { 0, 0, 0, 1, (byte)type }.Concat(Enumerable.Range(0, n).Select(i => (byte)((i * 7 + seed) % 200 + 3))).ToArray(); double step = 10000000.0 / 240; string dir = Temp(), f = Path.Combine(dir, "a.mp4"), g = Path.Combine(dir, "b.mp4");
+        try
+        {
+            // four seconds at 240 frames, written the way a long recording is: three tracks, one of them starting late
+            using (var l = new Mp4.Live(f, 1920, 1080, new[] { "Everything", "Game", "Voice chat" }, null))
+            {
+                l.Sound(0, new byte[40], 40, 0); int ai = 0;
+                for (int i = 0; i < 980; i++)
+                {
+                    long t = (long)(i * step); bool k = i % 240 == 20; var b = (k ? U(0x67, 12, 1).Concat(U(0x68, 4, 2)).Concat(U(0x65, 500, i)) : U(0x41, 90, i)).ToArray(); l.Video(b, b.Length, t, k);
+                    for (; ai * 1024L * 10000000 / 48000 <= t; ai++) { long at = ai * 1024L * 10000000 / 48000; l.Sound(0, Enumerable.Repeat((byte)1, 60).ToArray(), 60, at); l.Sound(1, Enumerable.Repeat((byte)2, 50).ToArray(), 50, at); if (at > 20000000) l.Sound(2, Enumerable.Repeat((byte)3, 40).ToArray(), 40, at); }
+                }
+                Check(l.Seconds > 3.9 && l.Finish() && l.Error == "" && !l.Finish(), "a long recording is written while it happens");
+            }
+            var m = Movie.Open(f); Check(m.Video.Count == 960 && m.Fps == 240 && m.Video[0].Key && Math.Abs(m.Seconds - 4) < .02 && Math.Abs(Mp4.LengthOf(f) - 4) < .1, "it starts at the first whole picture and keeps all 240 a second");
+            Check(m.Sounds.Select(s => s.Name).SequenceEqual(new[] { "Everything", "Game", "Voice chat" }), "every sound has its own named track"); var all = File.ReadAllBytes(f); Check(Enumerable.Range(0, 3).All(i => m.Sounds[i].Packets.All(p => all[p.Offset] == i + 1 && all[p.Offset + p.Length - 1] == i + 1)), "with its own sound in it"); Check(Math.Abs(m.Sounds[2].Packets[0].Time - (20000000 - 20 * step)) < 400000, "and a late one starts late");
+            m.Cut(g, 1, 3); var c = Movie.Open(g); Check(c.Sounds.Count == 3 && c.Video.Count == 480 && c.Sounds[1].Name == "Game", "a cut keeps the tracks"); m.Cut(g, 1, 3, 1, 1); c = Movie.Open(g); all = File.ReadAllBytes(g); Check(c.Sounds.Count == 1 && c.Sounds[0].Name == "Game" && all[c.Sound[5].Offset] == 2, "or only the one you pick"); m.Cut(g, 1, 3, 1, Movie.NoSound); Check(Movie.Open(g).Sounds.Count == 0, "or none");
+            double len = m.Cut(g, 1, 3, 4); c = Movie.Open(g); Check(Math.Abs(len - 8) < .05 && c.Fps == 60 && c.Video.Count == 480 && Math.Abs(c.Seconds - 8) < .05 && c.Sounds.Count == 0, "240 a second at a quarter of the speed is smooth slow motion"); Check(m.SizeOf(1, 3, 4) < m.SizeOf(1, 3), "without sound it's smaller");
+            byte[] head = File.ReadAllBytes(f); string text = System.Text.Encoding.ASCII.GetString(head); int flags(int n) { int at = -1; for (int i = 0; i <= n; i++) at = text.IndexOf("tkhd", at + 1); return head[at + 7]; } Check(flags(1) == 3 && flags(2) == 2 && flags(3) == 2, "players use the first sound track");
+            using (var l = new Mp4.Live(g, 64, 64, new string[0], null)) { l.Video(U(0x41, 9, 1), 14, 0, false); Check(!l.Finish(), "nothing worth keeping is no file"); }
+        }
+        finally { Directory.Delete(dir, true); }
+
+        var j = new ClipJob { Sound = true }; Check(ClipSound.NamesFor(j).SequenceEqual(new[] { "Everything" }) && ClipSound.NamesFor(new ClipJob { Sound = false }).Count == 0, "one track as before"); j = new ClipJob { OnlyGame = true, OnlyVoice = true, OnlyOthers = true, OnlyMic = true }; Check(ClipSound.NamesFor(j).SequenceEqual(new[] { "Everything", "Game", "Voice chat", "Other apps", "Microphone" }), "everything first, then each on its own");
+        var s = new ClipSettings(); foreach (var (put, got) in new[] { (30, 30), (60, 60), (100, 120), (144, 144), (240, 240), (999, 240), (0, 30) }) { s.Fps = put; s.Sanitize(); Check(s.Fps == got, put + " becomes " + got); }
+        Check(ClipJob.Rate(1920, 1080, 240, 1) > 2.5 * ClipJob.Rate(1920, 1080, 60, 1) && new ClipSettings { Fps = 240 }.SizeOf(1920, 1080, 144) < new ClipSettings { Fps = 240 }.SizeOf(1920, 1080), "more frames take more room, but never more than the screen shows");
+
+        var gate = new NoiseGate(); short[] Tone(double level, int n) => Enumerable.Range(0, n).SelectMany(i => { short v = (short)(level * 32767 * Math.Sin(i * .1)); return new[] { v, v }; }).ToArray(); var hum = Tone(.002, 9600); gate.Run(hum, 9600); Check(hum.All(v => v == 0), "room noise is shut out"); var talk = Tone(.2, 9600); var was = (short[])talk.Clone(); gate.Run(talk, 9600); Check(talk.Skip(2000).SequenceEqual(was.Skip(2000)), "talking comes through untouched");
+        hum = Tone(.002, 9600); gate.Run(hum, 9600); Check(hum.Any(v => v != 0), "it stays open for a moment after a word"); for (int i = 0; i < 3; i++) { hum = Tone(.002, 9600); gate.Run(hum, 9600); } Check(hum.All(v => v == 0), "and then closes");
+        Check(KeyActions.Find("clip.record") != null && KeyActions.Find("clip.shot") != null && KeyActions.Find("clip.minute") != null, "keys for all of it"); var p = Movie.Plan(1920, 1080, 240, 5, 20000000); Check(p.fps == 120 && p.h == 1080, "five short seconds keep 120 frames in 20 MB");
     }
 
     static void Raids()

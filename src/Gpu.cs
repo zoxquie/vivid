@@ -228,6 +228,12 @@ namespace Vivid
             return hr != 0x087A0001;
         }
 
+        /// <summary>Asks the card to do our small jobs between the game's big ones, so a busy card doesn't skip pictures.</summary>
+        public void Hurry()
+        {
+            var id = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c"); IntPtr d = IntPtr.Zero; if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)((IntPtr*)*(IntPtr*)dev)[0])(dev, &id, &d) < 0 || d == IntPtr.Zero) return;
+            ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)((IntPtr*)*(IntPtr*)d)[10])(d, 5); Marshal.Release(d);
+        }
         /// <summary>The pixels of a texture that was drawn into.</summary>
         public int[] ReadBack(Tex t)
         {

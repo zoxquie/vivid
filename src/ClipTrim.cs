@@ -16,7 +16,9 @@ namespace Vivid
     {
         public string Path; public int W, H;
         /// <summary>Offsets are places in the file. Times start at 0, in 100 ns steps.</summary>
-        public List<Packet> Video = new List<Packet>(), Sound = new List<Packet>();
+        public List<Packet> Video = new List<Packet>();
+        /// <summary>Its sound tracks by name; the first is the one players use.</summary>
+        public List<Mp4.SoundTrack> Sounds = new List<Mp4.SoundTrack>(); public List<Packet> Sound => Sounds.Count > 0 ? Sounds[0].Packets : new List<Packet>();
         /// <summary>The stream's description, as the units in front of the first picture.</summary>
         public byte[] Header = new byte[0];
         public double Seconds => Video.Count == 0 ? 0 : (Video.Max(p => p.Time) + Step) / 1e7;
@@ -54,7 +56,7 @@ namespace Vivid
                 }
                 else if (k == "soun")
                 {
-                    var a = Find(d, (sd.from + 8, sd.to), "mp4a"); if (a.to == 0 || (d[a.from + 16] << 8 | d[a.from + 17]) != 2 || (d[a.from + 24] << 8 | d[a.from + 25]) != 48000) throw new InvalidDataException("the sound isn't one of ours"); m.Sound = Table(d, st, scale, lead, size);
+                    var a = Find(d, (sd.from + 8, sd.to), "mp4a"); if (a.to == 0 || (d[a.from + 16] << 8 | d[a.from + 17]) != 2 || (d[a.from + 24] << 8 | d[a.from + 25]) != 48000) throw new InvalidDataException("the sound isn't one of ours"); string n = Encoding.UTF8.GetString(d, kind.from + 24, Math.Max(0, kind.to - kind.from - 24)).TrimEnd('\0'); m.Sounds.Add(new Mp4.SoundTrack { Name = n, Packets = Table(d, st, scale, lead, size) });
                 }
             }
             if (m.Video.Count == 0) throw new InvalidDataException("there's no video in it"); return m;
@@ -70,8 +72,8 @@ namespace Vivid
                 while (r + 1 < runs && I(d, sc.from + 8 + (r + 1) * 12) <= c + 1) r++; int per = I(d, sc.from + 12 + r * 12); long pos = wide ? U(d, co.from + 8 + c * 8) << 32 | U(d, co.from + 12 + c * 8) : U(d, co.from + 8 + c * 4);
                 for (int i = 0; i < per && at < n; i++, at++)
                 {
-                    int len = one > 0 ? one : I(d, sz.from + 12 + at * 4); if (len < 0 || pos + len > size || pos > int.MaxValue) throw new InvalidDataException("the index is broken"); long shown = time + (ct.to > 0 ? I(d, ct.from + 12 + cr * 8) : 0);
-                    l.Add(new Packet { Offset = (int)pos, Length = len, Key = keys == null || keys.Contains(at), Time = lead + (long)Math.Round(shown * 1e7 / scale) }); pos += len; time += U(d, ts.from + 12 + tr * 8);
+                    int len = one > 0 ? one : I(d, sz.from + 12 + at * 4); if (len < 0 || pos + len > size ) throw new InvalidDataException("the index is broken"); long shown = time + (ct.to > 0 ? I(d, ct.from + 12 + cr * 8) : 0);
+                    l.Add(new Packet { Offset = pos, Length = len, Key = keys == null || keys.Contains(at), Time = lead + (long)Math.Round(shown * 1e7 / scale) }); pos += len; time += U(d, ts.from + 12 + tr * 8);
                     if (--tl <= 0 && tr + 1 < I(d, ts.from + 4)) tl = I(d, ts.from + 8 + ++tr * 8); if (ct.to > 0 && --cl <= 0 && cr + 1 < I(d, ct.from + 4)) cl = I(d, ct.from + 8 + ++cr * 8);
                 }
             }
@@ -95,14 +97,20 @@ namespace Vivid
             return o.ToArray();
         }
 
-        /// <summary>Bytes a cut takes when nothing is compressed again.</summary>
-        public long SizeOf(double from, double to) { long a = KeyBefore(from), b = (long)(to * 1e7); return Video.Where(p => p.Time >= a && p.Time < b).Sum(p => (long)p.Length) + Sound.Where(p => p.Time >= a && p.Time < b).Sum(p => (long)p.Length) + 20000; }
+        /// <summary>For "sound": every track there is, or none. Otherwise the number of the only one to keep.</summary>
+        public const int AllSound = -1, NoSound = -2;
+        List<Mp4.SoundTrack> Pick(int sound, int slow) => slow > 1 || sound == NoSound ? new List<Mp4.SoundTrack>() : sound >= 0 && sound < Sounds.Count ? new List<Mp4.SoundTrack> { Sounds[sound] } : Sounds;
+        List<Mp4.SoundTrack> Part(List<Mp4.SoundTrack> l, long a, long b, long move) => l.Select(t => { var p = t.Packets.Where(x => x.Time >= a && x.Time < b).ToList(); var d = Load(p, false); if (move != 0) for (int i = 0; i < p.Count; i++) { var x = p[i]; x.Time -= move; p[i] = x; } return new Mp4.SoundTrack { Name = t.Name, Data = d, Packets = p }; }).ToList();
 
-        /// <summary>Copies a part into a new file, exactly as good as it was. Returns its length.</summary>
-        public double Cut(string to, double from, double until)
+        /// <summary>Bytes a cut takes when nothing is compressed again.</summary>
+        public long SizeOf(double from, double to, int slow = 1, int sound = AllSound) { long a = KeyBefore(from), b = (long)(to * 1e7); return Video.Where(p => p.Time >= a && p.Time < b).Sum(p => (long)p.Length) + Pick(sound, slow).Sum(t => t.Packets.Where(p => p.Time >= a && p.Time < b).Sum(p => (long)p.Length)) + 20000; }
+
+        /// <summary>Copies a part into a new file, exactly as good as it was. "slow" stretches the time: 240 frames a second at 4 play as smooth slow motion. Returns its length.</summary>
+        public double Cut(string to, double from, double until, int slow = 1, int sound = AllSound)
         {
-            long a = KeyBefore(from), b = (long)(until * 1e7); var v = Video.Where(p => p.Time >= a && p.Time < b).ToList(); if (v.Count == 0) throw new InvalidDataException("there's nothing in that part"); var vd = Load(v, true); var s = Sound.Where(p => p.Time >= a && p.Time < b).ToList(); var sd = Load(s, false);
-            Mp4.Write(to, W, H, vd, v, sd, s, Header); return (v.Max(p => p.Time) - v[0].Time + Step) / 1e7;
+            long a = KeyBefore(from), b = (long)(until * 1e7); var v = Video.Where(p => p.Time >= a && p.Time < b).ToList(); if (v.Count == 0) throw new InvalidDataException("there's nothing in that part"); if (v.Sum(p => (long)p.Length) > 1800L << 20) throw new InvalidDataException("that part is too long to cut in one go"); var vd = Load(v, true); var s = Part(Pick(sound, slow), a, b, 0);
+            if (slow > 1) for (int i = 0; i < v.Count; i++) { var p = v[i]; p.Time = a + (p.Time - a) * slow; v[i] = p; }
+            Mp4.Write(to, W, H, vd, v, s, Header); return (v.Max(p => p.Time) - v[0].Time + Step * slow) / 1e7;
         }
 
         // ---------------- smaller ----------------
@@ -111,7 +119,7 @@ namespace Vivid
         public static (int w, int h, int fps, int rate) Plan(int w, int h, int fps, double seconds, long bytes)
         {
             double bits = bytes * 8.0 * .93 / Math.Max(1, seconds) - 162000; // what's left after the sound and the index
-            foreach (var (tall, f, need) in new[] { (1080, 60, 6.0e6), (720, 60, 3.0e6), (1080, 30, 3.6e6), (720, 30, 1.7e6), (540, 30, 1.0e6), (432, 30, .5e6) })
+            foreach (var (tall, f, need) in new[] { (1440, 120, 20e6), (1080, 120, 11e6), (1440, 60, 11e6), (1080, 60, 6.0e6), (720, 60, 3.0e6), (1080, 30, 3.6e6), (720, 30, 1.7e6), (540, 30, 1.0e6), (432, 30, .5e6) })
             {
                 if (f > fps + 5 || tall > h + 8 && h >= 432) continue; if (bits < need) continue; int hh = Math.Min(tall, h), ww = (int)Math.Round(w * (double)hh / h / 2) * 2;
                 return (ww, hh & ~1, Math.Min(f, fps), (int)Math.Min(bits, ClipJob.Rate(ww, hh, Math.Min(f, fps), 1.2)));
@@ -120,25 +128,25 @@ namespace Vivid
         }
 
         /// <summary>Compresses a part again so it fits in this many bytes. "tell" gets 0–1; return false from it to stop.</summary>
-        public double Shrink(string to, double from, double until, long bytes, Func<double, bool> tell)
+        public double Shrink(string to, double from, double until, long bytes, Func<double, bool> tell, int slow = 1, int sound = AllSound)
         {
-            if (SizeOf(from, until) <= bytes) return Cut(to, from, until); long a = KeyBefore(from), b = (long)(until * 1e7); double len = Math.Max(.1, (b - a) / 1e7), squeeze = 1;
+            if (SizeOf(from, until, slow, sound) <= bytes) return Cut(to, from, until, slow, sound); long a = KeyBefore(from), b = (long)(until * 1e7); double len = Math.Max(.1, (b - a) / 1e7 * slow), squeeze = 1; int real = Math.Max(1, Fps / slow);
             for (int round = 0; ; round++)
             {
-                var (w, h, fps, rate) = Plan(W, H, Fps, len, (long)(bytes * squeeze)); var v = new List<Packet>(); var data = new MemoryStream(); byte[] header = null; long step = 10000000L / fps, last = -1; bool go = true;
+                var (w, h, fps, rate) = Plan(W, H, real, len, (long)(bytes * squeeze)); var v = new List<Packet>(); var data = new MemoryStream(); byte[] header = null; long step = 10000000L / fps, last = -1; bool go = true;
                 MediaWriter.Startup();
                 using (var file = new VideoFile(Path, W, H)) using (var o = MediaWriter.Video(w, h, fps, rate, false, IntPtr.Zero, (d, n, t, dur) => { v.Add(new Packet { Time = t, Offset = (int)data.Length, Length = n, Key = Mp4.HasKey(d, 0, n) }); data.Write(d, 0, n); }))
                 {
                     file.Seek(a);
                     while (go && file.Next(out long at))
                     {
-                        if (at < a - 1000) continue; if (at >= b) break; long slot = (at - a + step / 2) / step; if (slot <= last) continue; last = slot; o.Write(file.Scaled(w, h), slot * step, step, true); if ((slot & 7) == 0) go = tell(Math.Min(.99, (at - a) / (double)(b - a)));
+                        if (at < a - 1000) continue; if (at >= b) break; long slot = ((at - a) * slow + step / 2) / step; if (slot <= last) continue; last = slot; o.Write(file.Scaled(w, h), slot * step, step, true); if ((slot & 7) == 0) go = tell(Math.Min(.99, (at - a) / (double)(b - a)));
                     }
                     if (go) o.Finish(); header = o.Header;
                 }
                 if (!go) throw new OperationCanceledException(); if (v.Count == 0 || !v[0].Key) throw new InvalidDataException("Windows couldn't compress it");
-                var s = Sound.Where(p => p.Time >= a && p.Time < b).ToList(); var sd = Load(s, false); for (int i = 0; i < s.Count; i++) { var p = s[i]; p.Time -= a; s[i] = p; }
-                Mp4.Write(to, w, h, data.ToArray(), v, sd, s, header); long size = new FileInfo(to).Length; if (size <= bytes || round == 2) return (v.Max(p => p.Time) + step) / 1e7;
+                var one = Pick(sound, slow); if (sound == AllSound) one = one.Take(1).ToList(); // small files are for posting, and only the first track plays there
+                Mp4.Write(to, w, h, data.ToArray(), v, Part(one, a, b, a), header); long size = new FileInfo(to).Length; if (size <= bytes || round == 2) return (v.Max(p => p.Time) + step) / 1e7;
                 squeeze *= bytes / (double)size * .95; // it took more than asked for: once more with less
             }
         }
@@ -248,10 +256,10 @@ namespace Vivid
     {
         /// <summary>Discord's limits: 20 MB for everyone, 50 with Nitro Basic. 10 is for servers and apps with a lower one.</summary>
         static readonly int[] Limits = { 0, 10, 20, 50 }; static int limit = 2;
-        readonly ClipFile clip; readonly Action done; Movie movie; double from, until, at; string trouble = ""; double progress = -1; volatile bool stop, gone; Button save, copy, cancel, play; readonly Button[] sizes = new Button[4]; Strip strip; Bitmap picture; readonly Bitmap[] thumbs = new Bitmap[10];
+        readonly ClipFile clip; readonly Action done; Movie movie; double from, until, at; string trouble = ""; double progress = -1; volatile bool stop, gone; int slow = 1, sound = Movie.AllSound; Button save, copy, cancel, play, still, track; readonly Button[] speeds = new Button[4];  readonly Button[] sizes = new Button[4]; Strip strip; Bitmap picture; readonly Bitmap[] thumbs = new Bitmap[10];
         Thread worker; readonly AutoResetEvent wake = new AutoResetEvent(false); double want = -1; volatile bool playing; readonly object gate = new object(); string saved = "";
 
-        public TrimDialog(ClipFile f, Action done) { clip = f; this.done = done; W = 860; Hh = 700; }
+        public TrimDialog(ClipFile f, Action done) { clip = f; this.done = done; W = 860; Hh = 744; }
         public void Demo(Bitmap b, double len) { picture = b; for (int i = 0; i < 10; i++) thumbs[i] = new Bitmap(b, 160, 90); movie = new Movie { W = 1920, H = 1080 }; for (int i = 0; i < len * 60; i++) movie.Video.Add(new Packet { Time = i * 166667L, Length = 32000, Key = i % 60 == 0 }); from = 9.2; until = 24.4; at = 14; }
 
         sealed class Strip : Widget
@@ -282,20 +290,37 @@ namespace Vivid
         {
             Children.Clear(); strip = Add(new Strip(this)); bool Ok() => movie != null && progress < 0;
             for (int i = 0; i < 4; i++) { int n = i; sizes[i] = Add(new Button { Text = i == 0 ? "Full quality" : "Under " + Limits[i] + " MB", Style = BtnStyle.Subtle, Radius = 17, SelectedWhen = () => limit == n, EnabledWhen = Ok, OnClick = () => { limit = n; Ui.Invalidate(); } }); }
+            for (int i = 0; i < 4; i++) { int k = 1 << i; speeds[i] = Add(new Button { Text = i == 0 ? "Normal speed" : "1/" + k + " speed", Style = BtnStyle.Subtle, Radius = 17, SelectedWhen = () => slow == k, EnabledWhen = () => Ok() && (k == 1 || movie.Fps / k >= 24), Hint = i == 0 ? null : "Needs a clip with at least " + 24 * k + " frames a second", OnClick = () => { slow = k; Ui.Invalidate(); } }); }
+            track = Add(new Button { TextFn = () => slow > 1 ? "No sound" : sound == Movie.NoSound ? "No sound" : sound >= 0 && movie != null && sound < movie.Sounds.Count ? "Only " + Low(movie.Sounds[sound].Name) : movie != null && movie.Sounds.Count > 1 ? "All sound tracks" : "With sound", Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary, EnabledWhen = () => Ok() && slow == 1, OnClick = () =>
+            {
+                var m = Ui.Form.NewMenu(); m.ShowCheckMargin = true; void Item(string t, int v) => m.Items.Add(new System.Windows.Forms.ToolStripMenuItem(t, null, (s, e) => { sound = v; Ui.Invalidate(); }) { Checked = sound == v });
+                Item(movie.Sounds.Count > 1 ? "All sound tracks, for editing" : "With sound", Movie.AllSound); if (movie.Sounds.Count > 1) for (int i = 0; i < movie.Sounds.Count; i++) Item("Only " + Low(movie.Sounds[i].Name), i); Item("No sound", Movie.NoSound); Ui.Form.ShowMenu(m, new PointF(track.Bounds.X, track.Bounds.Bottom + 4 * S));
+            } });
+            still = Add(new Button { Text = "Save this picture", Icon = Icons.Camera, IconSize = 15, Style = BtnStyle.Ghost, EnabledWhen = Ok, OnClick = SavePicture });
             play = Add(new Button { TextFn = () => playing ? "Pause" : "Play", Icon = Icons.Play, IconSize = 14, Style = BtnStyle.Secondary, EnabledWhen = Ok, OnClick = () => { playing = !playing; if (playing) { if (at < from || at > until - .3) at = from; } wake.Set(); } });
             cancel = Add(new Button { TextFn = () => progress >= 0 ? "Stop" : "Close", Style = BtnStyle.Ghost, OnClick = () => { if (progress >= 0) stop = true; else Ui.Form.CloseDialog(); } });
             copy = Add(new Button { Text = "Save and copy", Style = BtnStyle.Secondary, Hint = "Then paste it in a Discord chat", EnabledWhen = Ok, OnClick = () => Save(true) }); save = Add(new Button { Text = "Save clip", Icon = Icons.Film, IconSize = 16, Style = BtnStyle.Primary, EnabledWhen = Ok, OnClick = () => Save(false) });
             if (worker == null && Native.IsWindows) { worker = new Thread(Work) { IsBackground = true, Name = "Clip preview" }; worker.SetApartmentState(ApartmentState.MTA); worker.Start(); }
+        }
+        static string Low(string n) => n.Length == 0 ? "sound" : char.ToLowerInvariant(n[0]) + n.Substring(1);
+        void SavePicture()
+        {
+            var m = movie; double t = at; string name = System.Text.RegularExpressions.Regex.Replace(clip.Name, @"\s\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$", "").Trim(), to = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(clip.Path), name + " " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", System.Globalization.CultureInfo.InvariantCulture) + ".png");
+            var th = new Thread(() =>
+            {
+                bool ok = false; try { using (var v = new VideoFile(clip.Path, m.W, m.H)) { v.Seek(m.KeyBefore(t)); long goal = (long)(t * 1e7) - m.Step / 2; bool any = false; while (v.Next(out long x)) { any = true; if (x >= goal) break; } if (any) using (var b = v.Picture(m.W)) b.Save(to, ImageFormat.Png); ok = any; } } catch (Exception ex) { Program.Log(ex, quiet: true); }
+                Post(() => Ui.Form.ShowToast(ok ? "Picture saved next to the clip" : "It couldn't be saved"));
+            }) { IsBackground = true }; th.SetApartmentState(ApartmentState.MTA); th.Start();
         }
         public override void Accept() { }
 
         RectangleF Screen_; RectangleF text;
         public override void Layout(RectangleF full)
         {
-            Hh = Math.Min(700, full.Height / S - 24); W = Math.Min(860, full.Width / S - 40); base.Layout(full); float p = 24 * S, w = Card.Width - 2 * p, bottom = Card.Bottom - 20 * S, bh = 40 * S;
-            save.Bounds = new RectangleF(Card.Right - p - 128 * S, bottom - bh, 128 * S, bh); copy.Bounds = new RectangleF(save.Bounds.X - 146 * S, bottom - bh, 136 * S, bh); cancel.Bounds = new RectangleF(Card.X + p - 6 * S, bottom - bh, 90 * S, bh); float y = bottom - bh - 52 * S, x = Card.X + p;
+            Hh = Math.Min(744, full.Height / S - 24); W = Math.Min(860, full.Width / S - 40); base.Layout(full); float p = 24 * S, w = Card.Width - 2 * p, bottom = Card.Bottom - 20 * S, bh = 40 * S;
+            save.Bounds = new RectangleF(Card.Right - p - 128 * S, bottom - bh, 128 * S, bh); copy.Bounds = new RectangleF(save.Bounds.X - 146 * S, bottom - bh, 136 * S, bh); cancel.Bounds = new RectangleF(Card.X + p - 6 * S, bottom - bh, 90 * S, bh); float y = bottom - bh - 48 * S, x = Card.X + p; foreach (var b in speeds) { b.Bounds = new RectangleF(x, y, (b == speeds[0] ? 124 : 96) * S, 34 * S); x += b.Bounds.Width + 8 * S; } track.Bounds = new RectangleF(Card.Right - p - 190 * S, y, 190 * S, 34 * S); y -= 42 * S; x = Card.X + p;
             foreach (var b in sizes) { b.Bounds = new RectangleF(x, y, 124 * S, 34 * S); x += 132 * S; } text = new RectangleF(x + 6 * S, y - 3 * S, Card.Right - p - x - 6 * S, 40 * S); y -= 78 * S; strip.Bounds = new RectangleF(Card.X + p - 12 * S, y, w + 24 * S, 58 * S);
-            float top = Card.Y + 58 * S, ph = y - 18 * S - top, pw = Math.Min(w, ph * 16 / 9); ph = Math.Min(ph, pw * 9 / 16); Screen_ = new RectangleF(Card.X + (Card.Width - pw) / 2, top, pw, ph); play.Bounds = new RectangleF(Card.Right - p - 92 * S, Card.Y + 14 * S, 92 * S, 34 * S);
+            float top = Card.Y + 58 * S, ph = y - 18 * S - top, pw = Math.Min(w, ph * 16 / 9); ph = Math.Min(ph, pw * 9 / 16); Screen_ = new RectangleF(Card.X + (Card.Width - pw) / 2, top, pw, ph); play.Bounds = new RectangleF(Card.Right - p - 92 * S, Card.Y + 14 * S, 92 * S, 34 * S); still.Bounds = new RectangleF(play.Bounds.X - 170 * S, Card.Y + 14 * S, 162 * S, 34 * S);
         }
 
         protected override void PaintSelf(Graphics g)
@@ -303,9 +328,9 @@ namespace Vivid
             base.PaintSelf(g); float p = 24 * S; Theme.Txt(g, "Trim", Theme.F(18, semibold: true), Theme.Text, new RectangleF(Card.X + p, Card.Y + 15 * S, 200 * S, 30 * S)); var r = Screen_; Theme.FillRound(g, r, 12 * S, Color.Black);
             lock (gate) if (picture != null) { var st = g.Save(); using (var c = Theme.Round(r, 12 * S)) g.SetClip(c, CombineMode.Intersect); var im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.Bilinear; float k = Math.Min(r.Width / picture.Width, r.Height / picture.Height); g.DrawImage(picture, r.X + (r.Width - picture.Width * k) / 2, r.Y + (r.Height - picture.Height * k) / 2, picture.Width * k, picture.Height * k); g.InterpolationMode = im; g.Restore(st); }
             if (trouble.Length > 0) Theme.Txt(g, trouble, Theme.F(14), Theme.Amber, RectangleF.Inflate(r, -40 * S, 0), Theme.H.Center, false, true); else if (movie == null) Theme.Txt(g, "Opening…", Theme.F(14), Theme.TextMuted, r, Theme.H.Center);
-            Theme.StrokeRound(g, r, 12 * S, Theme.White(30), Math.Max(1, S)); if (movie == null) return; double len = until - movie.KeyBefore(from) / 1e7; long raw = movie.SizeOf(from, until);
+            Theme.StrokeRound(g, r, 12 * S, Theme.White(30), Math.Max(1, S)); if (movie == null) return; double len = (until - movie.KeyBefore(from) / 1e7) * slow; long raw = movie.SizeOf(from, until, slow, sound);
             Theme.Txt(g, Time(from) + " – " + Time(until), Theme.F(13.5f), Theme.TextMuted, new RectangleF(Card.X + p + 60 * S, Card.Y + 16 * S, 300 * S, 30 * S)); string a = Time(len) + " long", b;
-            if (limit == 0 || raw <= Bytes) b = "About " + Math.Round(raw / 1e6) + " MB, not a bit worse"; else { var q = Movie.Plan(movie.W, movie.H, movie.Fps, len, Bytes); b = q.h + "p, " + q.fps + " frames a second"; }
+            if (limit == 0 || raw <= Bytes) b = "About " + Math.Round(raw / 1e6) + " MB, " + movie.H + "p at " + movie.Fps / slow + " FPS, untouched"; else { var q = Movie.Plan(movie.W, movie.H, Math.Max(1, movie.Fps / slow), len, Bytes); b = q.h + "p, " + q.fps + " frames a second"; }
             Theme.Txt(g, a, Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(text.X, text.Y, text.Width, 20 * S), Theme.H.Right); Theme.Txt(g, b, Theme.F(12.5f), Theme.TextMuted, new RectangleF(text.X, text.Y + 20 * S, text.Width, 18 * S), Theme.H.Right);
             if (progress >= 0) { var bar = new RectangleF(cancel.Bounds.Right + 14 * S, cancel.Bounds.Y + 17 * S, copy.Bounds.X - cancel.Bounds.Right - 80 * S, 6 * S); Theme.FillRound(g, bar, 3 * S, Theme.White(24)); Theme.FillRound(g, new RectangleF(bar.X, bar.Y, Math.Max(6 * S, (float)(bar.Width * progress)), bar.Height), 3 * S, Theme.Accent); Theme.Txt(g, Math.Round(progress * 100) + "%", Theme.F(13, semibold: true), Theme.Text, new RectangleF(bar.Right + 6 * S, bar.Y - 8 * S, 50 * S, 22 * S)); }
         }
@@ -330,7 +355,7 @@ namespace Vivid
                         if (playing)
                         {
                             double start = at, end = until; v.Seek(m.KeyBefore(start)); var clock = System.Diagnostics.Stopwatch.StartNew(); bool first = true;
-                            while (playing && !gone && v.Next(out long t)) { double s = t / 1e7; if (s < start - .001) continue; if (s >= end) break; if (first) { clock.Restart(); first = false; } double early = s - start - clock.Elapsed.TotalSeconds; if (early < -.05) continue; if (early > 0) Thread.Sleep((int)(early * 1000)); Put(v.Picture(800), s); Thread.Sleep(1); }
+                            while (playing && !gone && v.Next(out long t)) { double s = t / 1e7; if (s < start - .001) continue; if (s >= end) break; if (first) { clock.Restart(); first = false; } double early = (s - start) * slow - clock.Elapsed.TotalSeconds; if (early < -.05) continue; if (early > 0) Thread.Sleep((int)(early * 1000)); Put(v.Picture(800), s); Thread.Sleep(1); }
                             playing = false; Post(() => { }); continue;
                         }
                         if (want < 0) { wake.WaitOne(); continue; }
@@ -344,15 +369,15 @@ namespace Vivid
 
         void Save(bool toClipboard)
         {
-            if (movie == null || progress >= 0) return; playing = false; stop = false; progress = 0; var m = movie; double a = from, b = until; long max = Limits[limit] == 0 ? long.MaxValue : Bytes; string dir = System.IO.Path.GetDirectoryName(clip.Path); string name = System.Text.RegularExpressions.Regex.Replace(clip.Name, @"\s\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$", "").Trim(); if (!name.EndsWith(" short", StringComparison.Ordinal)) name += " short";
+            if (movie == null || progress >= 0) return; playing = false; stop = false; progress = 0; var m = movie; double a = from, b = until; int k = slow, snd = sound; long max = Limits[limit] == 0 ? long.MaxValue : Bytes; string dir = System.IO.Path.GetDirectoryName(clip.Path); string name = System.Text.RegularExpressions.Regex.Replace(clip.Name, @"\s\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$", "").Trim(); if (!name.EndsWith(" short", StringComparison.Ordinal)) name += slow > 1 ? " slow" : " short";
             string path = System.IO.Path.Combine(dir, name + " " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", System.Globalization.CultureInfo.InvariantCulture) + ".mp4"), part = path + ".part";
             var t = new Thread(() =>
             {
                 string error = ""; double got = 0;
                 try
                 {
-                    got = max == long.MaxValue ? m.Cut(part, a, b) : m.Shrink(part, a, b, max, x => { Post(() => progress = x); return !stop && !gone; }); File.Move(part, path);
-                    try { using (var v = new VideoFile(path, m.W, m.H)) { } string pic = ClipFile.PicturePath(path); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(pic)); var small = Movie.Open(path); using (var v = new VideoFile(path, small.W, small.H)) if (v.Next(out _)) using (var bmp = v.Picture(480)) bmp.Save(pic, ImageFormat.Jpeg); } catch (Exception ex) { Program.Log(ex, quiet: true); }
+                    got = max == long.MaxValue ? m.Cut(part, a, b, k, snd) : m.Shrink(part, a, b, max, x => { Post(() => progress = x); return !stop && !gone; }, k, snd); File.Move(part, path);
+                    ClipFile.MakePicture(path);
                 }
                 catch (OperationCanceledException) { error = "Stopped"; }
                 catch (Exception ex) { Program.Log(ex, quiet: true); error = "It couldn't be saved: " + ex.Message; }

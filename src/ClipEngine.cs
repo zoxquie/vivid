@@ -19,11 +19,17 @@ namespace Vivid
         /// <summary>1 is normal quality.</summary>
         public double Quality = 1;
         public bool Sound = true, Mic;
+        /// <summary>How loud each is in the clip: 1 is as it was.</summary>
+        public double SoundGain = 1, MicGain = 1;
+        /// <summary>Leaves out the microphone while you don't talk.</summary>
+        public bool Gate;
+        /// <summary>Extra sound tracks next to the one with everything.</summary>
+        public bool OnlyGame, OnlyVoice, OnlyOthers, OnlyMic;
         /// <summary>Testing: 0 tries everything in order, otherwise only that way of compressing.</summary>
         public int Only = -1;
 
         /// <summary>Bits per second for a picture of this size.</summary>
-        public static int Rate(int w, int h, int fps, double quality) => (int)Math.Max(2e6, Math.Min(80e6, w * (double)h * Math.Pow(fps / 60.0, .75) * 7.2 * quality));
+        public static int Rate(int w, int h, int fps, double quality) => (int)Math.Max(2e6, Math.Min(fps > 60 ? 130e6 : 80e6, w * (double)h * Math.Pow(fps / 60.0, .75) * 7.2 * quality));
     }
 
     /// <summary>
@@ -33,7 +39,7 @@ namespace Vivid
     /// </summary>
     public sealed unsafe class ClipEngine : IDisposable
     {
-        readonly ClipJob job; readonly Thread thread; volatile bool stop, paused; ClipRing video, sound; ClipSound mic; long shift; readonly object clock = new object();
+        readonly ClipJob job; readonly Thread thread; volatile bool stop, paused; ClipRing video; readonly List<ClipRing> sounds = new List<ClipRing>(); ClipSound mic; long shift; readonly object clock = new object();
         public string Error { get; private set; } = "";
         /// <summary>How it's compressed, for the log and the Clips page.</summary>
         public string How { get; private set; } = "";
@@ -42,10 +48,16 @@ namespace Vivid
         public int Height { get; private set; }
         public long Written, Missed;
         public bool Running { get; private set; }
-        public int Megabytes => ((video?.Bytes ?? 0) + (sound?.Bytes ?? 0)) >> 20;
+        /// <summary>What it really records at: never more than the screen shows.</summary>
+        public int Fps { get; private set; } double hz; double frame; int most = int.MaxValue;
+        /// <summary>The graphics card couldn't do as many frames as asked for, so it's fewer.</summary>
+        public bool Slower => most < job.Fps;
+        public int Megabytes => (int)((video?.Bytes ?? 0) + sounds.Sum(x => (long)x.Bytes) >> 20);
+        /// <summary>The sound tracks a clip gets, the one with everything first.</summary>
+        public IEnumerable<string> Tracks => mic?.Heard.Select(t => t.Name) ?? new string[0];
         public string SoundError => mic?.Error ?? "";
 
-        public ClipEngine(ClipJob j) { job = j; thread = new Thread(Run) { IsBackground = true, Name = "Batware clips", Priority = ThreadPriority.AboveNormal }; thread.Start(); }
+        public ClipEngine(ClipJob j) { job = j; Fps = j.Fps; frame = 1e7 / Fps; thread = new Thread(Run) { IsBackground = true, Name = "Batware clips", Priority = ThreadPriority.AboveNormal }; thread.Start(); }
 
         [DllImport("kernel32.dll")] static extern bool QueryPerformanceCounter(out long n);
         [DllImport("kernel32.dll")] static extern bool QueryPerformanceFrequency(out long n);
@@ -114,17 +126,17 @@ namespace Vivid
             if (hr < 0) { lastHr = hr; return false; }
             var q = stackalloc uint[9]; ((delegate* unmanaged[Stdcall]<IntPtr, uint*, void>)Fn(d, 7))(d, q);
             if (q[7] > 1) { Marshal.Release(d); throw new InvalidOperationException("a turned screen can't be recorded"); }
-            dup = d; int w = (int)q[0], h = (int)q[1];
+            dup = d; int w = (int)q[0], h = (int)q[1]; hz = q[3] > 0 ? q[2] / (double)q[3] : 0;
             if (desk == null || w != deskW || h != deskH) { gpu.Free(desk); desk = gpu.Texture(w, h, true); deskW = w; deskH = h; fresh = false; }
             return true;
         }
         int lastHr;
 
         /// <summary>The newest picture, if there's one since last time.</summary>
-        bool Grab()
+        bool Grab(uint wait)
         {
             if (MediaWriter.Pretend != null) { var px = new int[deskW * deskH]; int c = unchecked((int)0xFF203040) + (int)(Now / 200000 % 200) * 0x10101; for (int i = 0; i < px.Length; i++) px[i] = c; fixed (int* p = px) gpu.Upload(desk, (IntPtr)p, deskW * 4, 0, 0, deskW, deskH); return fresh = true; }
-            FrameInfo info; IntPtr res = IntPtr.Zero; int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, FrameInfo*, IntPtr*, int>)Fn(dup, 8))(dup, fresh ? 0u : 50u, &info, &res);
+            FrameInfo info; IntPtr res = IntPtr.Zero; int hr = ((delegate* unmanaged[Stdcall]<IntPtr, uint, FrameInfo*, IntPtr*, int>)Fn(dup, 8))(dup, fresh ? wait : 50u, &info, &res);
             if (hr == unchecked((int)0x887A0027)) return false; // nothing new
             if (hr < 0) { lastHr = hr; Free(ref dup); if (hr != unchecked((int)0x887A0026)) Check(hr, "frame"); return false; }
             bool news = false;
@@ -151,25 +163,28 @@ namespace Vivid
             int from = job.Only >= 0 ? job.Only : way; Exception last = null;
             for (way = from; way < Ways.Length && (job.Only < 0 || way == job.Only); way++)
             {
+                if (way == 2 && job.Only < 0 && Fps > 60) { Lower(); return; } // the processor would do it, but the game would pay for it
                 try
                 {
                     if (way == 0)
                     {
-                        MediaWriter.Manager(gpu.Device, out manager); slots = new Slot[8];
+                        MediaWriter.Manager(gpu.Device, out manager); slots = new Slot[Fps > 60 ? 16 : 8];
                         for (int i = 0; i < slots.Length; i++) { var t = gpu.Surface(Width, Height, Gpu.NV12); slots[i] = new Slot { Tex = t }; slots[i].Y = gpu.Plane(t, false); slots[i].UV = gpu.Plane(t, true); slots[i].Buffer = MediaWriter.BufferOf(t.T, Width * Height * 3 / 2); }
                     }
                     else
                     {
                         cy = gpu.Surface(Width, Height, Gpu.R8); cuv = gpu.Surface(Width / 2, Height / 2, Gpu.RG8); for (int i = 0; i < 2; i++) { sy[i] = gpu.Staging(cy); suv[i] = gpu.Staging(cuv); held[i] = -1; }
                     }
-                    writer = MediaWriter.Video(Width, Height, job.Fps, ClipJob.Rate(Width, Height, job.Fps, job.Quality), way < 2, manager, (d, n, t, dur) => video.Add(d, 0, n, t, Mp4.HasKey(d, 0, n)));
-                    How = Ways[way]; Device = writer.Name; begun = Now; Written = Missed = 0; return;
+                    writer = MediaWriter.Video(Width, Height, Fps, ClipJob.Rate(Width, Height, Fps, job.Quality), way < 2, manager, (d, n, t, dur) => { bool k = Mp4.HasKey(d, 0, n); video.Add(d, 0, n, t, k); Tee(d, n, t, k); });
+                    writer.Quick = Fps > 60; How = Ways[way]; Device = writer.Name; begun = Now; Written = Missed = 0; return;
                 }
                 catch (Exception ex) { last = ex; StopWriter(); Program.Log(new InvalidOperationException("clips, " + Ways[way] + ": " + ex.Message), quiet: true); }
             }
             throw last ?? new InvalidOperationException("this PC can't compress video");
         }
         long begun;
+        /// <summary>Fewer frames, on the graphics card again. The loop starts the writer anew.</summary>
+        void Lower() { most = Fps > 120 ? 120 : 60; way = 0; Program.Log(new InvalidOperationException("clips: " + Fps + " frames a second is too much here, trying " + most), quiet: true); }
 
         void StopWriter()
         {
@@ -183,7 +198,7 @@ namespace Vivid
 
         void Encode(long time)
         {
-            long dur = 10000000L / job.Fps;
+            long dur = 10000000L / Fps;
             if (way == 0)
             {
                 Slot s = null; foreach (var x in slots) { Marshal.AddRef(x.Buffer); if (Marshal.Release(x.Buffer) == 1) { s = x; break; } } // still being read otherwise
@@ -208,7 +223,7 @@ namespace Vivid
                 MediaWriter.Startup(); Open();
                 timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, 2, 0x1F0003); // the precise kind, on Windows 10 1803 and later
                 if (timer == IntPtr.Zero) { fine = true; timeBeginPeriod(1); timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, 0, 0x1F0003); }
-                double frame = 1e7 / job.Fps; long next = Now, last = -1, lastPicture = 0; bool was = false; shift = Now; int lost = 0;
+                long next = Now, last = -1, lastPicture = 0; bool was = false; shift = Now; int lost = 0;
                 while (!stop)
                 {
                     long now = Now;
@@ -217,41 +232,84 @@ namespace Vivid
                         if (!was) { was = true; if (mic != null) mic.Muted = true; Free(ref dup); }
                         Thumb(); Thread.Sleep(30); continue;
                     }
-                    if (was) { was = false; lock (clock) shift = now - (last + 1) * 10000000L / job.Fps; next = now; if (mic != null) mic.Muted = false; }
-                    if (now < next) { long due = now - next; if (timer != IntPtr.Zero) { SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false); WaitForSingleObject(timer, 100); } else Thread.Sleep(1); }
+                    if (was) { was = false; lock (clock) shift = now - (long)((last + 1) * frame); next = now; if (mic != null) mic.Muted = false; }
+                    // more than 60: wait for the screen itself instead of a clock, so no picture is missed or doubled
+                    bool chase = Fps > 60 && MediaWriter.Pretend == null;
+                    if (!chase && now < next) { long due = now - next; if (timer != IntPtr.Zero) { SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false); WaitForSingleObject(timer, 100); } else Thread.Sleep(1); }
                     next = Math.Max(next + (long)frame, Now - (long)frame);
 
                     if (!Attach()) { if (++lost > 100 && !Running) Check(lastHr, "Windows didn't hand over the picture,"); Thread.Sleep(100); next = Now; continue; }
-                    lost = 0; bool news = Grab(); if (!fresh) continue;
+                    lost = 0; int fps = Math.Min(most, hz > 20 ? Math.Min(job.Fps, (int)Math.Round(hz)) : job.Fps); bool other = fps != Fps; if (other) { double f = 1e7 / fps; last = (long)Math.Ceiling((last + 1) * frame / f); Fps = fps; frame = f; if (fps > 60) gpu.Hurry(); }
+                    bool news = Grab(chase ? 12u : 0u); if (!fresh) continue;
                     int h = job.Tall > 0 && deskH > job.Tall ? job.Tall : deskH, w = (int)Math.Round(deskW * (double)h / deskH); w &= ~1; h &= ~1;
-                    if (writer == null || w != Width || h != Height)
+                    if (writer == null || w != Width || h != Height || other)
                     {
                         // first picture, or another resolution: a clip can't change size halfway
-                        StopWriter(); Width = w; Height = h; int rate = ClipJob.Rate(w, h, job.Fps, job.Quality), secs = job.Seconds + 3;
+                        NextPart(); StopWriter(); Width = w; Height = h; int rate = ClipJob.Rate(w, h, Fps, job.Quality), secs = job.Seconds + 3;
                         if (video == null) video = new ClipRing((int)Math.Min(1500e6, rate / 8.0 * secs * 1.15)); else video.Clear();
-                        if (sound == null && (job.Sound || job.Mic)) { sound = new ClipRing(24000 * secs); mic = new ClipSound(job.Sound, job.Mic, Line, (d, n, t) => sound.Add(d, 0, n, t, true)); } else sound?.Clear();
-                        StartWriter(); Running = true;
+                        if (mic == null && ClipSound.Any(job)) { int k = ClipSound.NamesFor(job).Count; for (int i = 0; i < k; i++) sounds.Add(new ClipRing(24000 * secs)); mic = new ClipSound(job, Line, (i, d, n, t) => { sounds[i].Add(d, 0, n, t, true); live?.Sound(i, d, n, t); }); } else foreach (var x in sounds) x.Clear();
+                        StartWriter(); if (writer == null) continue; Running = true;
                     }
                     now = Now; if (!news && now - lastPicture < 1000000) { Thumb(); continue; } // a still screen: ten a second is plenty
                     long at = (long)Math.Round(Line(now) / frame); if (at <= last) { Thumb(); continue; }
                     last = at; lastPicture = now; newest = (long)(at * frame); Encode(newest);
-                    if (writer.Failed.Length > 0 || (video.Count == 0 && Written + Missed > job.Fps && Now - begun > 30000000))
+                    if (writer.Failed.Length > 0 || (video.Count == 0 && Written + Missed > Fps && Now - begun > 30000000))
                     {
                         // it took the pictures and gave nothing back
                         Program.Log(new InvalidOperationException("clips, " + How + ": " + (writer.Failed.Length > 0 ? writer.Failed : "no video came out")), quiet: true);
                         StopWriter(); way++; if (way >= Ways.Length || job.Only >= 0) throw new InvalidOperationException("this PC can't compress video"); StartWriter();
                     }
+                    else if (Fps > 60 && Written + Missed > Fps * 4 && Missed > (Written + Missed) / 10) { Lower(); continue; } // it can't keep up
                     Thumb();
                 }
             }
             catch (Exception ex) { Error = ex.Message; Program.Log(ex, quiet: true); }
             finally
             {
-                Running = false; try { mic?.Dispose(); } catch { }
+                Running = false; try { mic?.Dispose(); } catch { } recordTo = null; EndPart();
                 try { StopWriter(); } catch { }
                 if (fine) timeEndPeriod(1); if (timer != IntPtr.Zero) CloseHandle(timer);
                 Gpu.Release(luma); Gpu.Release(chroma); Gpu.Release(plain); Free(ref dup); Free(ref output); try { gpu?.Free(desk); gpu?.Dispose(); } catch { }
             }
+        }
+
+        // ---------------- recording until you stop ----------------
+
+        volatile Mp4.Live live; volatile string recordTo; int part;
+        /// <summary>A part was finished: its file, and whether there's something in it.</summary>
+        public Action<string, bool> PartDone; public bool ToFile => recordTo != null; public double FileSeconds => live?.Seconds ?? 0; public long FileBytes => live?.Bytes ?? 0; public string FileError => live?.Error ?? "";
+
+        /// <summary>From the next key picture on, everything also goes into this file. Another resolution starts a new one.</summary>
+        public void StartFile(string path) { part = 0; recordTo = path; }
+        public void StopFile() { recordTo = null; EndPart(); }
+        void Tee(byte[] d, int n, long t, bool key)
+        {
+            string to = recordTo; var l = live;
+            if (l == null && to != null && key) { part++; string p = part == 1 ? to : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(to), System.IO.Path.GetFileNameWithoutExtension(to) + " part " + part + ".mp4"); try { live = l = new Mp4.Live(p + ".part", Width, Height, mic?.Names ?? new List<string>(), writer?.Header); } catch (Exception ex) { Program.Log(ex, quiet: true); recordTo = null; PartDone?.Invoke(p, false); return; } }
+            l?.Video(d, n, t, key);
+        }
+        void NextPart() { if (live != null) EndPart(); }
+        void EndPart()
+        {
+            var l = live; live = null; if (l == null) return;
+            ThreadPool.QueueUserWorkItem(_ => { bool ok = false; string to = l.Path.Substring(0, l.Path.Length - 5); try { ok = l.Finish(); if (ok) System.IO.File.Move(l.Path, to); else System.IO.File.Delete(l.Path); } catch (Exception ex) { ok = false; Program.Log(ex, quiet: true); } PartDone?.Invoke(to, ok); });
+        }
+
+        // ---------------- a picture ----------------
+
+        volatile string shot; readonly ManualResetEvent shotDone = new ManualResetEvent(false); bool shotOk;
+        /// <summary>Saves what's on the screen right now, at full size. Blocks: call it from a background thread.</summary>
+        public bool Shot(string path) { if (!Running || paused) return false; shotOk = false; shotDone.Reset(); shot = path; return shotDone.WaitOne(3000) && shotOk; }
+        void TakeShot()
+        {
+            string to = shot; if (to == null || !fresh) return; shot = null; Gpu.Tex t = null; int w = deskW, h = deskH; int[] px;
+            try { t = gpu.Texture(w, h, true); gpu.Target(t); gpu.Draw(plain, IntPtr.Zero, IntPtr.Zero, desk); px = gpu.ReadBack(t); } catch (Exception ex) { Program.Log(ex, quiet: true); shotDone.Set(); return; } finally { gpu.Free(t); }
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { using (var b = new Bitmap(w, h, PixelFormat.Format32bppRgb)) { var l = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb); Marshal.Copy(px, 0, l.Scan0, px.Length); b.UnlockBits(l); b.Save(to, ImageFormat.Png); } shotOk = true; }
+                catch (Exception ex) { Program.Log(ex, quiet: true); }
+                shotDone.Set();
+            });
         }
 
         // ---------------- saving ----------------
@@ -259,6 +317,7 @@ namespace Vivid
         Bitmap thumb; volatile bool wantThumb; readonly ManualResetEvent thumbDone = new ManualResetEvent(false);
         void Thumb()
         {
+            if (shot != null) TakeShot();
             if (!wantThumb) return; wantThumb = false; Gpu.Tex t = null;
             try
             {
@@ -279,8 +338,9 @@ namespace Vivid
             thumb = null; thumbDone.Reset(); wantThumb = true; thumbDone.WaitOne(700); picture = thumb;
             if (video == null) throw new InvalidOperationException("nothing recorded yet");
             var v = video.Since(0, true, out _); if (v.Count == 0) throw new InvalidOperationException("nothing recorded yet");
-            long end = v.Max(p => p.Time); v = video.Since(end - (long)(seconds * 1e7), true, out var vd); var ad = new byte[0]; var a = sound?.Since(v[0].Time, false, out ad) ?? new List<Packet>();
-            Mp4.Write(path, Width, Height, vd, v, ad, a, writer?.Header); return (v.Max(p => p.Time) - v[0].Time) / 1e7;
+            long end = v.Max(p => p.Time); v = video.Since(end - (long)(seconds * 1e7), true, out var vd); var names = mic?.Names ?? new List<string>(); var tr = new List<Mp4.SoundTrack>();
+            for (int i = 0; i < sounds.Count; i++) { var a = sounds[i].Since(v[0].Time, false, out var ad); if (a.Count > 0) tr.Add(new Mp4.SoundTrack { Name = names[i], Data = ad, Packets = a }); }
+            Mp4.Write(path, Width, Height, vd, v, tr, writer?.Header); return (v.Max(p => p.Time) - v[0].Time) / 1e7;
         }
 
         public void Dispose() { stop = true; if (Thread.CurrentThread != thread) thread.Join(3000); }
@@ -337,7 +397,7 @@ namespace Vivid
         public string Name { get; private set; } = "";
         MediaWriter(Got to) { this.to = to; }
         /// <summary>Tests: stands in for Windows' compressors. Gets "is it video" and the time, gives back a compressed piece.</summary>
-        internal static Func<bool, long, byte[]> Pretend; bool pretend, picture;
+        internal static Func<bool, long, byte[]> Pretend; internal static int PretendMost = int.MaxValue; bool pretend, picture;
 
         static MediaWriter Find(Guid category, uint flags, Guid[] input, Guid[] output, Got to, Action<MediaWriter> setUp)
         {
@@ -380,6 +440,7 @@ namespace Vivid
 
         public static MediaWriter Video(int width, int height, int fps, int rate, bool hardware, IntPtr manager, Got to)
         {
+            if (Pretend != null && fps > PretendMost) throw new InvalidOperationException("too many frames");
             if (Pretend != null) return new MediaWriter(to) { pretend = true, picture = true, Name = "pretend" };
             // card: at its own pace; processor: straight through
             return Find(VideoEncoders, hardware ? 0x44u : 0x41u, new[] { VideoKind, NV12 }, new[] { VideoKind, H264 }, to, w =>
@@ -396,7 +457,7 @@ namespace Vivid
 
                 IntPtr api = Ask(w.t, "901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
                 void Option(string id, uint v, bool flag = false) { if (api == IntPtr.Zero) return; var g = G(id); var x = new Var { Kind = (ushort)(flag ? 11 : 19), Value = flag ? 0xFFFFu : v }; ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, Var*, int>)Fn(api, 9))(api, &g, &x); } // not every card knows every one
-                void Options() { Option("1c0608e9-370c-4710-8a58-cb6181c42423", 0); Option("f7222374-2144-4815-b550-a37f8e12ee52", (uint)rate); Option("95f31b26-95a4-41aa-9303-246a7fc6eef1", (uint)fps); Option("8d390aac-dc5c-4200-b57f-814d04babab2", 0); Option("9c27891a-ed7a-40e1-88e8-b22727a024ee", 0, true); } // steady rate, a key picture every second, none that wait for later ones
+                void Options() { Option("1c0608e9-370c-4710-8a58-cb6181c42423", 0); Option("f7222374-2144-4815-b550-a37f8e12ee52", (uint)rate); Option("95f31b26-95a4-41aa-9303-246a7fc6eef1", (uint)fps); if (fps > 60) Option("98332df8-03cd-476b-89fa-3f9e442dec9f", 20); Option("8d390aac-dc5c-4200-b57f-814d04babab2", 0); Option("9c27891a-ed7a-40e1-88e8-b22727a024ee", 0, true); } // steady rate, a key picture every second, none that wait for later ones
                 try
                 {
                     Options(); COMException last = null; bool ok = false;
@@ -439,10 +500,11 @@ namespace Vivid
         // ---------------- working ----------------
 
         /// <summary>False when it's still busy with earlier ones and this one was left out.</summary>
+        public bool Quick;
         public bool Write(IntPtr buffer, long time, long dur)
         {
             if (pretend) { var d = Pretend(picture, time); if (d != null) to(d, d.Length, time, dur); return true; }
-            if (own) { Pump(); for (int i = 0; wants == 0 && i < 6; i++) { Thread.Sleep(1); Pump(); } if (wants == 0) return false; }
+            if (own) { Pump(); for (int i = 0; wants == 0 && i < (Quick ? 2 : 6); i++) { Thread.Sleep(1); Pump(); } if (wants == 0) return false; }
             Check(MFCreateSample(out IntPtr s), "sample");
             try
             {
@@ -523,99 +585,4 @@ namespace Vivid
         }
     }
 
-    /// <summary>What the PC plays, and your microphone if you want, mixed on one time line and compressed.</summary>
-    public sealed unsafe class ClipSound : IDisposable
-    {
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator { }
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices { [PreserveSig] int List(int flow, int mask, out IntPtr l); [PreserveSig] int Default(int flow, int role, out IDevice d); }
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice { [PreserveSig] int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Props(int a, out IntPtr p); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); }
-        [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IClient
-        {
-            [PreserveSig] int Initialize(int mode, uint flags, long length, long period, byte* format, IntPtr session); [PreserveSig] int BufferSize(out uint n); [PreserveSig] int Latency(out long l); [PreserveSig] int Padding(out uint n);
-            [PreserveSig] int Supported(int mode, IntPtr f, IntPtr c); [PreserveSig] int MixFormat(out IntPtr f); [PreserveSig] int Period(out long a, out long b); [PreserveSig] int Start(); [PreserveSig] int Stop(); [PreserveSig] int Reset(); [PreserveSig] int Event(IntPtr h); [PreserveSig] int Service(ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object o);
-        }
-        [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICapture { [PreserveSig] int Get(out IntPtr d, out uint n, out uint flags, out long pos, out long qpc); [PreserveSig] int Release(uint n); [PreserveSig] int Next(out uint n); }
-
-        const int Rate = 48000, Len = Rate * 2; // two seconds to put things in place
-        readonly int[] mix = new int[Len * 2]; long done = -1;
-
-        sealed class Source
-        {
-            public bool Mic; public string Id = ""; IClient c; ICapture cap; long next = -1, retry, look; public string Error = "";
-            void Close() { try { c?.Stop(); } catch { } if (cap != null) Marshal.ReleaseComObject(cap); if (c != null) Marshal.ReleaseComObject(c); c = null; cap = null; next = -1; }
-            public void Dispose() => Close();
-            static IDevice Default(bool mic) { object e = new Enumerator(); try { return ((IDevices)e).Default(mic ? 1 : 0, mic ? 2 : 0, out var d) == 0 ? d : null; } finally { Marshal.ReleaseComObject(e); } }
-
-            void Open()
-            {
-                var d = Default(Mic); if (d == null) { Error = Mic ? "no microphone" : "no speakers"; return; }
-                try
-                {
-                    d.Id(out Id); var id = typeof(IClient).GUID; int hr = d.Activate(ref id, 23, IntPtr.Zero, out object o); if (hr < 0) { Error = "sound 0x" + hr.ToString("X8"); return; } c = (IClient)o;
-                    var f = stackalloc byte[18]; *(ushort*)f = 1; *(ushort*)(f + 2) = 2; *(uint*)(f + 4) = Rate; *(uint*)(f + 8) = Rate * 4; *(ushort*)(f + 12) = 4; *(ushort*)(f + 14) = 16; *(ushort*)(f + 16) = 0;
-                    hr = c.Initialize(0, 0x88000000 | (Mic ? 0u : 0x20000), 10000000, 0, f, IntPtr.Zero); // Windows converts whatever the device uses
-                    if (hr >= 0) { id = typeof(ICapture).GUID; hr = c.Service(ref id, out o); if (hr >= 0) { cap = (ICapture)o; hr = c.Start(); } }
-                    if (hr < 0) { Error = "sound 0x" + hr.ToString("X8"); Close(); } else Error = "";
-                }
-                finally { Marshal.ReleaseComObject(d); }
-            }
-
-            public void Read(ClipSound to)
-            {
-                long now = ClipEngine.Now;
-                if (now - look > 20000000) { look = now; if (c != null) { var d = Default(Mic); string id = ""; d?.Id(out id); if (d != null) Marshal.ReleaseComObject(d); if (id != Id) Close(); } } // another headset
-                if (c == null) { if (now < retry) return; retry = now + 10000000; Open(); if (c == null) return; }
-                while (true)
-                {
-                    int hr = cap.Next(out uint n); if (hr < 0) { Close(); return; } if (n == 0) return;
-                    hr = cap.Get(out IntPtr p, out n, out uint flags, out _, out long qpc); if (hr < 0) { Close(); return; } if (hr != 0) return;
-                    if (to.Muted) next = -1;
-                    else
-                    {
-                        long at = to.At((flags & 4) != 0 || Math.Abs(now - qpc) > 10000000 ? now - n * 10000000L / Rate : qpc); if (next < 0 || Math.Abs(at - next) > Rate / 33) next = at; // more than 30 ms off: silence in between, or another clock
-                        if ((flags & 2) == 0) to.Put((short*)p, next, (int)n); next += n;
-                    }
-                    cap.Release(n);
-                }
-            }
-        }
-
-        readonly List<Source> from = new List<Source>(); readonly Func<long, long> line; readonly Action<byte[], int, long> got; readonly Thread thread; volatile bool stop;
-        public volatile bool Muted; public string Error => writerError.Length > 0 ? writerError : from.FirstOrDefault(s => s.Error.Length > 0)?.Error ?? ""; string writerError = "";
-
-        public ClipSound(bool pc, bool mic, Func<long, long> line, Action<byte[], int, long> got)
-        {
-            this.line = line; this.got = got; if (pc) from.Add(new Source()); if (mic) from.Add(new Source { Mic = true });
-            thread = new Thread(Run) { IsBackground = true, Name = "Batware clip sound", Priority = ThreadPriority.AboveNormal }; thread.Start();
-        }
-        long At(long t) => line(t) * Rate / 10000000;
-        void Put(short* p, long at, int n) { for (int i = 0; i < n; i++, at++) if (at >= done && at < done + Len) { int k = (int)(at % Len) * 2; mix[k] += p[i * 2]; mix[k + 1] += p[i * 2 + 1]; } }
-
-        void Run()
-        {
-            MediaWriter w = null;
-            try
-            {
-                w = MediaWriter.Sound((d, n, t, dur) => got(d, n, t));
-                while (!stop)
-                {
-                    long head = At(ClipEngine.Now); if (done < 0) done = Math.Max(0, head);
-                    foreach (var s in from) s.Read(this);
-                    // everything up to 80 ms ago is complete
-                    if (!Muted) for (head = At(ClipEngine.Now) - Rate * 8 / 100; done + 1024 <= head; done += 1024)
-                    {
-                        IntPtr b = MediaWriter.Memory(4096, out byte* p); var o = (short*)p;
-                        for (int i = 0; i < 1024; i++) { int k = (int)((done + i) % Len) * 2; o[i * 2] = Clip(mix[k]); o[i * 2 + 1] = Clip(mix[k + 1]); mix[k] = mix[k + 1] = 0; }
-                        MediaWriter.Filled(b, 4096); try { w.Write(b, done * 10000000 / Rate, 1024 * 10000000L / Rate); } finally { Marshal.Release(b); }
-                    }
-                    Thread.Sleep(10);
-                }
-            }
-            catch (Exception ex) { writerError = ex.Message; Program.Log(ex, quiet: true); }
-            finally { foreach (var s in from) try { s.Dispose(); } catch { } w?.Dispose(); }
-        }
-        static short Clip(int v) => (short)Math.Max(-32768, Math.Min(32767, v));
-        public void Dispose() { stop = true; thread.Join(2000); }
-    }
 }

@@ -122,13 +122,14 @@ namespace Vivid
             {
                 case "notes": return S.Notes && game && S.Lines.Any(l => !S.HideDone || !l.Done);
                 case "timers": return Clocks.Count > 0;
+                case "rec": return game && ctl.Clips != null && ctl.Clips.Filing && ctl.Settings.Clips.RecDot;
                 default: return S.Music && game && Music.Now != null && (!S.MusicBrief || (now - songAt).TotalSeconds < 7);
             }
         }
 
         public void Sync()
         {
-            bool run = Clocks.Count > 0 || S.Music && ctl.GameInFront && !Hidden; if (run != tick.Enabled) tick.Enabled = run; if (!(S.Music && ctl.GameInFront)) { song = ""; } Draw(DateTime.UtcNow);
+            bool rec = ctl.Clips != null && ctl.Clips.Filing, run = Clocks.Count > 0 || rec || S.Music && ctl.GameInFront && !Hidden; if (run != tick.Enabled) tick.Enabled = run; if (!(S.Music && ctl.GameInFront)) { song = ""; } Draw(DateTime.UtcNow);
         }
 
         void Tick(DateTime now)
@@ -139,7 +140,7 @@ namespace Vivid
                 ctl.RaiseChanged();
             }
             if (S.Music && ctl.GameInFront && (now - asked).TotalSeconds >= 2) { asked = now; Music.Refresh(Heard); }
-            Draw(now); if (Clocks.Count == 0 && !(S.Music && ctl.GameInFront)) tick.Stop();
+            Draw(now); if (Clocks.Count == 0 && !ctl.Clips.Filing && !(S.Music && ctl.GameInFront)) tick.Stop();
         }
         void Heard() { string k = Music.Now?.Key ?? ""; if (k == song) return; song = k; if (k.Length > 0 && Music.Now.Playing) songAt = DateTime.UtcNow; Draw(DateTime.UtcNow); }
 
@@ -170,17 +171,17 @@ namespace Vivid
         void Draw(DateTime now)
         {
             if (!Native.IsWindows) return;
-            foreach (var id in new[] { "notes", "timers", "music" })
+            foreach (var id in new[] { "notes", "timers", "music", "rec" })
             {
                 wins.TryGetValue(id, out var win); if (!Wants(id, now)) { if (win != null && win.Visible) win.Hide(); shown.Remove(id); continue; }
                 var spot = ctl.SpotOf(id); int size = spot != null && spot.Size > 0 ? spot.Size : SizeOf(S, id); IntPtr w = ctl.GameInFront ? ctl.Games.FrontWindow : IntPtr.Zero; var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds;
-                string key = id + size + S.Back + Theme.Accent.ToArgb() + scr + spot?.X + "," + spot?.Y + (id == "notes" ? S.HideDone + string.Join("|", S.Lines.Select(l => l.Text + l.Done)) : id == "music" ? Music.Now.Key + Music.Now.Playing : string.Join("|", Clocks.Select(c => c.Timer.Name + Clock((c.End - now).TotalSeconds))));
+                string key = id + size + S.Back + Theme.Accent.ToArgb() + scr + spot?.X + "," + spot?.Y + (id == "notes" ? S.HideDone + string.Join("|", S.Lines.Select(l => l.Text + l.Done)) : id == "rec" ? Clock(Math.Floor(ctl.Clips.FileSeconds)) : id == "music" ? Music.Now.Key + Music.Now.Playing : string.Join("|", Clocks.Select(c => c.Timer.Name + Clock((c.End - now).TotalSeconds))));
                 if (win != null && win.Visible && shown.TryGetValue(id, out var was) && was == key) { win.KeepOnTop(); continue; } shown[id] = key;
                 try
                 {
-                    using (var b = Render(id, S, size, id == "music" ? Music.Now : null, Clocks, now))
+                    using (var b = id == "rec" ? Dot(size, Clock(Math.Floor(ctl.Clips.FileSeconds))) : Render(id, S, size, id == "music" ? Music.Now : null, Clocks, now))
                     {
-                        var at = OverlayEditor.Place(ctl, id, scr, b.Size); if (win == null || win.IsDisposed) wins[id] = win = new LayeredWindow { Text = AppInfo.Name + " " + id };
+                        var at = OverlayEditor.Place(ctl, id, scr, b.Size); if (win == null || win.IsDisposed) wins[id] = win = new LayeredWindow { Text = AppInfo.Name + " " + id, Private = id == "rec" };
                         if (!win.Visible) { win.Bounds = at; win.Show(); } if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);
                         win.SetBitmap(b, at.X, at.Y); win.KeepOnTop();
                     }
@@ -188,7 +189,15 @@ namespace Vivid
                 catch (Exception ex) { Program.Log(ex, quiet: true); }
             }
         }
-        public static int SizeOf(ExtraSettings s, string id) => id == "notes" ? s.NotesSize : id == "timers" ? s.TimersSize : s.MusicSize;
+        public static int SizeOf(ExtraSettings s, string id) => id == "notes" ? s.NotesSize : id == "timers" ? s.TimersSize : id == "rec" ? 100 : s.MusicSize;
+        /// <summary>The red dot and how long it's been.</summary>
+        public static Bitmap Dot(int size, string time)
+        {
+            float u = Theme.Dpi * size / 100f; var b = new Bitmap((int)(92 * u), (int)(30 * u), PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(b)) using (var f = new Font(Theme.SemiboldFamily, 13 * u, FontStyle.Regular, GraphicsUnit.Pixel)) using (var br = new SolidBrush(Theme.Text)) using (var red = new SolidBrush(Theme.Red))
+            { Theme.Prepare(g); Theme.FillRound(g, new RectangleF(.5f, .5f, b.Width - 1, b.Height - 1), 15 * u, Theme.WithAlpha(Theme.Solid, 190)); g.FillEllipse(red, 12 * u, 10 * u, 10 * u, 10 * u); g.DrawString(time, f, br, 30 * u, 7 * u, StringFormat.GenericTypographic); }
+            return b;
+        }
 
         public static readonly Song Example = new Song { Title = "Midnight Drive", Artist = "The Night Shift", Playing = true };
         /// <summary>One of the panels with something in it, for the editor and the page.</summary>
@@ -261,7 +270,7 @@ namespace Vivid
             }
         }
 
-        static KeyBindButton Key(string action, string target = "") => new KeyBindButton
+        internal static KeyBindButton Key(string action, string target = "") => new KeyBindButton
         {
             Get = () => Ctl.Settings.Binds.FirstOrDefault(b => b.Action == action && b.Target == target)?.Key ?? new Hotkey(),
             Set = k => { var b = Ctl.Settings.Binds.FirstOrDefault(x => x.Action == action && x.Target == target); if (b == null) { if (k.IsEmpty) return; Ctl.Settings.Binds.Add(b = new KeyBind { Action = action, Target = target }); } if (k.IsEmpty) { Ctl.Settings.Binds.Remove(b); Ctl.RegisterHotkeys(); Ctl.SaveSoon(); } else Ctl.SetBindKey(b, k); }
