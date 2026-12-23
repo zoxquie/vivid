@@ -94,7 +94,7 @@ namespace Vivid
             OsdPlace = Math.Max(0, Math.Min(5, OsdPlace)); OsdSize = Math.Max(70, Math.Min(180, OsdSize)); OsdTime = Math.Max(400, Math.Min(6000, OsdTime)); OsdStyle = Math.Max(0, Math.Min(2, OsdStyle));
             Outline = Math.Max(0, Math.Min(300, Outline)); Glows = Math.Max(0, Math.Min(200, Glows)); Pace = Math.Max(50, Math.Min(250, Pace)); SmallText = Math.Max(0, Math.Min(100, SmallText));
             Order = (Order ?? new List<string>()).Where(o => Enum.TryParse(o, out PageId _)).Distinct().ToList();
-            Folded = (Folded ?? new List<string>()).Where(SideBar.Groups.Contains).Distinct().ToList();
+            Folded = (Folded ?? new List<string>()).Select(f => f == "Sound & keys" ? "Sound & input" : f).Where(SideBar.Groups.Contains).Distinct().ToList();
             if (Tiles != null) { Tiles = Tiles.Where(HomeTop.TileIds.Contains).Distinct().Take(7).ToList(); if (Tiles.Count == 0) Tiles = null; }
             Picture = Picture ?? ""; Font = Font ?? "";
             Backdrop = Backdrop ?? new BackdropSettings();

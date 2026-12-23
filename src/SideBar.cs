@@ -11,22 +11,22 @@ namespace Vivid
         public sealed class Item { public PageId Id; public string Name, Group = ""; public Icons.Drawer Icon; }
 
         /// <summary>The groups, in order. Home stands above them and Settings at the bottom.</summary>
-        public static readonly string[] Groups = { "Screen", "Game", "Overlays", "Sound & keys", "PC" };
+        public static readonly string[] Groups = { "Screen", "Game", "Overlays", "Sound & input", "PC" };
         static Item I(PageId id, string name, Icons.Drawer icon, int group = -1) => new Item { Id = id, Name = name, Icon = icon, Group = group < 0 ? "" : Groups[group] };
         public static readonly Item[] All =
         {
             I(PageId.Home, "Home", Icons.Home),
             I(PageId.Filters, "Filters", Icons.Sliders, 0), I(PageId.Crosshair, "Crosshair", Icons.Crosshair, 0), I(PageId.Auto, "Day & night", Icons.Moon, 0), I(PageId.Screen, "Resolution", Icons.Stretch, 0),
-            I(PageId.Games, "Games", Icons.Pad, 1), I(PageId.Rust, "Rust", Icons.Server, 1), I(PageId.Clips, "Clips", Icons.Film, 1), I(PageId.History, "History", Icons.Clock, 1),
+            I(PageId.Library, "Library", Icons.Shelf, 1), I(PageId.Games, "Games", Icons.Pad, 1), I(PageId.Aim, "Aim", Icons.Target, 1), I(PageId.Rust, "Rust", Icons.Bolt, 1), I(PageId.Clips, "Clips", Icons.Film, 1), I(PageId.History, "History", Icons.Clock, 1),
             I(PageId.Stats, "Stats overlay", Icons.Pulse, 2), I(PageId.Quick, "Quick menu", Icons.List, 2), I(PageId.Extras, "Notes & timers", Icons.Pencil, 2),
-            I(PageId.Sound, "Sound", Icons.Speaker, 3), I(PageId.Keys, "Keybinds", Icons.Keyboard, 3),
+            I(PageId.Sound, "Sound", Icons.Speaker, 3), I(PageId.Pad, "Controller", Icons.Stick, 3), I(PageId.Keys, "Keybinds", Icons.Keyboard, 3),
             I(PageId.Boost, "Boost", Icons.Gauge, 4), I(PageId.Clean, "Clean up", Icons.Trash, 4), I(PageId.Net, "Connection", Icons.Link, 4), I(PageId.Focus, "Focus", Icons.Shield, 4),
             I(PageId.Settings, "Settings", Icons.Gear),
         };
         /// <summary>In your order; pages you haven't moved keep their usual place at the end of it. With groups, the order counts inside each one.</summary>
         public static List<Item> Ordered(LookSettings l) => All.OrderBy(i => i.Id == PageId.Settings ? 99 : l.Grouped ? Array.IndexOf(Groups, i.Group) : 0).ThenBy(i => l.Order.Contains(i.Id.ToString()) ? l.Order.IndexOf(i.Id.ToString()) : 1000 + Array.IndexOf(All, i)).ToList();
         /// <summary>The Rust page is only there for people who play it.</summary>
-        public static bool Shown(PageId id) { var s = Ui.Form.Ctl.Settings; return id != PageId.Rust || s.Games.Any(GameLauncher.IsRust) || s.Rust.Servers.Count > 0; }
+        public static bool Shown(PageId id) { var s = Ui.Form.Ctl.Settings; return id != PageId.Rust || s.Games.Any(GameLauncher.IsRust); }
         public static int IndexOf(PageId id) => Ordered(Ui.Form.Ctl.Settings.Look).FindIndex(i => i.Id == id);
 
         static void Move(PageId id, int by)

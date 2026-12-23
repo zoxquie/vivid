@@ -24,13 +24,13 @@ namespace Vivid
         public StatsOverlay Stats { get; }
         public Mixer Sound { get; }
         public QuickMenu Quick { get; }
+        public PadWatch Pads { get; }
         public Recorder Recorder { get; } = new Recorder();
         public History History { get; } = new History();
 
         public ClipKeeper Clips { get; }
         public BassBoost Bass { get; }
         public Cleaner Cleaner { get; } = new Cleaner(Native.IsWindows ? new WindowsClean() : (ICleanSystem)new PretendClean());
-        public ServerWatch Servers { get; }
         public FocusMode Focus { get; }
         public Extras Extras { get; }
         public IMonitors Monitors { get; } = Native.IsWindows ? new WindowsMonitors() : (IMonitors)new PretendMonitors();
@@ -74,9 +74,9 @@ namespace Vivid
             Runs = new GameRuns(this);
             Stats = new StatsOverlay(this);
             Quick = new QuickMenu(this);
+            Pads = new PadWatch(this);
             Clips = new ClipKeeper(this);
             Bass = new BassBoost(this, new EqualizerApo(Native.IsWindows ? null : ""));
-            Servers = new ServerWatch(this);
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Extras = new Extras(this);
             Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
@@ -187,6 +187,7 @@ namespace Vivid
             bool nowGame = gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
+            Pads.Sync();
             Clips.Sync();
             Focus.Sync(); Extras.Sync(); if (Settings.Bass.For == BassFor.Game) Bass.Sync();
             SyncNight();
@@ -388,7 +389,6 @@ namespace Vivid
             Clips.Sync();
             Focus.Sync(); // also puts back what a crash left behind
             Bass.Sync();
-            Servers.Sync();
             SyncNight();
             SyncPower();
             ui?.Post(_ => Cross.Sync(), null); // once the app is up and running
@@ -787,7 +787,7 @@ namespace Vivid
                 var bind = b; var a = KeyActions.Find(b.Action);
                 if (a != null) Hotkeys.Add(b.Key, a.Name, () => KeyActions.Run(this, bind), a.Repeat);
             }
-            if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", Quick.Toggle);
+            if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", () => Quick.Toggle());
             if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!(Runs.Stats != GameChoice.Keep ? Stats.Visible : Settings.Stats.On)));
             if (Settings.Clips.Used) Hotkeys.Add(Settings.Clips.Key, "Save a clip", () => Clips.Save());
             if (Settings.Sound.Used) Hotkeys.Add(Settings.Sound.QuietKey, "Quiet other apps", () => { SetQuiet(!QuietNow); ShowOsd(QuietNow ? "Other apps are quiet" : "Other apps are back", "", QuietNow ? Theme.Green : Theme.TextMuted); });
@@ -939,7 +939,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Servers.Dispose(); Focus.Dispose(); Extras.Dispose();
+            Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

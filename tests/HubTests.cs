@@ -18,8 +18,8 @@ public static class HubTests
     public static void Run(Action<bool, string> check)
     {
         Check = check;
-        Setups(); ScreenRecovery(); Launching(); Sound(); Stats(); Servers(); Wipes(); Sharing(); LooksTests(); Saving();
-        Batware4.Run(Check); Batware41.Run(Check); Batware50.Run(Check);
+        Setups(); ScreenRecovery(); Launching(); Sound(); Stats(); Wipes(); Sharing(); LooksTests(); Saving();
+        Batware4.Run(Check); Batware41.Run(Check); Batware50.Run(Check); PlayTests.Run(Check);
     }
 
     static void Front(AppController c, string n) { typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(c.Games, new object[] { n }); typeof(AppController).GetMethod("OnFrontChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(c, null); }
@@ -181,56 +181,6 @@ public static class HubTests
         Check(c.Settings.Stats.ToggleKey.IsEmpty && !c.Settings.Sound.QuietKey.IsEmpty, "one key still does one thing");
     }
 
-    static byte[] Info(string name, int players, int max, string tags, int gamePort)
-    {
-        var m = new MemoryStream(); void B(params byte[] b) => m.Write(b, 0, b.Length); void S(string t) { B(Encoding.UTF8.GetBytes(t)); B(0); }
-        B(0xFF, 0xFF, 0xFF, 0xFF, 0x49, 17); S(name); S("Procedural Map"); S("rust"); S("Rust"); B(0, 0); B((byte)players, (byte)max, 0, (byte)'d', (byte)'l', 0, 1); S("2632");
-        B(0x80 | 0x10 | 0x20 | 0x01); B(BitConverter.GetBytes((ushort)gamePort)); B(new byte[8]); S(tags); B(new byte[8]);
-        return m.ToArray();
-    }
-
-    static void Servers()
-    {
-        // tag layout as real servers send it
-        var r = RustQuery.Parse(Info("Big  Server\u0001 | Weekly", 255, 255, "mp500,cp412,ptrak,qp37,$r?,v2632,born1787160326,gmrust,cs162434,ts8", 28015));
-        Check(r != null && r.Players == 412 && r.Max == 500 && r.Queue == 37 && r.GamePort == 28015, "player counts over 255 come from the tags");
-        Check(r.Wiped == new DateTime(2026, 8, 19, 17, 25, 26, DateTimeKind.Utc) && r.Name == "Big Server | Weekly", "wipe time and a clean name");
-        Check(RustQuery.Parse(Info("Plain", 12, 50, "", 1)).Players == 12, "without tags the basic numbers are used");
-        var whole = Info("Cut", 1, 2, "mp10", 1); bool safe = true;
-        for (int i = 0; i < whole.Length; i++) try { RustQuery.Parse(whole.Take(i).ToArray()); } catch { safe = false; }
-        var rnd = new Random(3); for (int i = 0; i < 2000; i++) { var b = (byte[])whole.Clone(); for (int k = 0; k < 4; k++) b[5 + rnd.Next(b.Length - 5)] = (byte)rnd.Next(256); try { RustQuery.Parse(b); } catch { safe = false; } }
-        Check(safe && RustQuery.Parse(null) == null, "cut-off or garbled answers never crash it");
-
-        foreach (var (t, ok, host, port) in new[] { ("1.2.3.4:28016", true, "1.2.3.4", 28016), ("client.connect play.site.gg:28015", true, "play.site.gg", 28015), ("steam://connect/1.2.3.4:28015", true, "1.2.3.4", 28015), ("eu.example.com", true, "eu.example.com", 28015), ("hello", false, "", 0), ("1.2.3.4:99999", false, "", 0), ("a.b:1 & calc", false, "", 0), ("", false, "", 0) })
-            Check(RustQuery.TryAddress(t, out string h, out int pt) == ok && (!ok || (h == host && pt == port)), "address: " + t);
-        Check(RustQuery.JoinLink(new RustServer { Address = "1.2.3.4:28015" }) == "steam://connect/1.2.3.4:28015", "join link");
-
-        // a real conversation over the network, with the "say this number back" step
-        using (var u = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
-        {
-            int p = ((IPEndPoint)u.Client.LocalEndPoint).Port; bool asked = false;
-            var th = new Thread(() =>
-            {
-                try
-                {
-                    IPEndPoint from = null; u.Client.ReceiveTimeout = 4000;
-                    var a = u.Receive(ref from); u.Send(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0x41, 9, 8, 7, 6 }, 9, from);
-                    var b = u.Receive(ref from); asked = b.Length == a.Length + 4 && b[b.Length - 4] == 9;
-                    var i = Info("Loop", 3, 100, "mp100,cp3,qp0", 28015); u.Send(i, i.Length, from);
-                }
-                catch { }
-            });
-            th.Start(); var s = RustQuery.Ask("127.0.0.1:" + p, 3000); th.Join();
-            Check(s != null && asked && s.Name == "Loop" && s.Players == 3 && s.Ms >= 0, "asks a server and gets an answer");
-        }
-        Check(RustQuery.Ask("127.0.0.1:9", 300) == null, "a server that isn't there is just no answer");
-
-        var found = RustQuery.ParseSearch("{\"data\":[{\"type\":\"server\",\"id\":\"1\",\"attributes\":{\"name\":\"Harbor\",\"ip\":\"5.6.7.8\",\"port\":28015,\"portQuery\":28017,\"players\":88,\"maxPlayers\":150,\"details\":{\"map\":\"Procedural Map\",\"rust_last_wipe\":\"2026-12-17T19:00:00.000Z\"}}},{\"attributes\":{\"name\":\"No port\",\"ip\":null}},{\"attributes\":{\"name\":\"Bare\",\"ip\":\"9.9.9.9\",\"port\":28020,\"details\":null}}]}");
-        Check(found.Count == 2 && found[0].Server.Query == "5.6.7.8:28017" && found[0].Status.Wiped == new DateTime(2026, 12, 17, 19, 0, 0, DateTimeKind.Utc) && found[1].Server.Query == "9.9.9.9:28020", "search results are read, odd ones skipped");
-        Check(RustQuery.ParseSearch("[]").Count == 0 && RustQuery.ParseSearch("{\"errors\":[]}").Count == 0, "an unexpected answer is no results");
-        Check(RustQuery.QueryPorts("{\"response\":{\"success\":true,\"servers\":[{\"addr\":\"1.2.3.4:28016\",\"gameport\":28015},{\"addr\":\"1.2.3.4:29016\",\"gameport\":29015}]}}", 29015).SequenceEqual(new[] { 29016 }), "Steam's list gives the right port when several servers share an address");
-    }
-
     static void Wipes()
     {
         DateTime U(int y, int mo, int d, int h) => new DateTime(y, mo, d, h, 0, 0, DateTimeKind.Utc);
@@ -247,7 +197,7 @@ public static class HubTests
         var a = New(s => s.UserProfiles.Add(new Profile { Id = "p1", Name = "Rust day", Values = FilterValues.Make(0.02, 1.12, 1.45, 0, 1.05) }));
         var cross = a.Cross.AddMade(SightCatalog.All[40].Sight, "Main dot");
         var g = a.Runs.SetupFor("RustClient"); g.Filter = "p1"; g.Crosshair = cross.Id; g.Width = 1440; g.Height = 1080; g.Quiet = true; g.Path = @"C:\Users\someone\secret\RustClient.exe";
-        var pack = Pack.ForGame(a, g); pack.Look = new LookSettings { Accent = "rust", Backdrop = new BackdropSettings { Kind = "media", File = @"C:\Users\someone\pic.png" } }; pack.Stats = new StatsSettings { Corner = 2, PingTo = "1.2.3.4:28015" };
+        var pack = Pack.ForGame(a, g); pack.Look = new LookSettings { Accent = "rust", Backdrop = new BackdropSettings { Kind = "media", File = @"C:\Users\someone\pic.png" } }; pack.Stats = new StatsSettings { Corner = 2 };
         string code = pack.Code();
         Check(code.StartsWith(Pack.Prefix) && code.Length < 1900, "a whole setup fits in one Discord message (" + code.Length + ")");
         var back = Pack.Read("here you go ```" + code + "``` enjoy");
@@ -256,7 +206,7 @@ public static class HubTests
         back = Pack.Read("```\n" + code + "\n```");
         Check(back != null && back.Filters.Count == 1 && back.Crosshairs.Count == 1 && back.Game.Width == 1440, "the code reads back");
         Check(back.Game.Path == "" && !Pack.ForGame(a, g).Json().Contains("secret"), "your folders are never in a code");
-        Check(back.Look.Backdrop.File == "" && back.Stats.PingTo == "", "nor your picture or server");
+        Check(back.Look.Backdrop.File == "", "nor your picture");
         var b = New(); back.Use(b);
         var bg = b.Runs.SetupFor("RustClient");
         Check(b.Find(bg.Filter)?.Name == "Rust day" && b.Find(bg.Filter).Values.Saturation == 1.45 && b.Cross.Find(bg.Crosshair)?.Data == cross.Data && bg.Width == 1440, "on another PC the setup points at the new filter and crosshair");
@@ -296,9 +246,9 @@ public static class HubTests
     {
         // what Storage writes comes back the same, and a 2.2 file without any of this loads with defaults
         var js = new System.Web.Script.Serialization.JavaScriptSerializer();
-        var c = New(); var g = c.Runs.SetupFor("RustClient"); g.Width = 1440; g.Height = 1080; g.Power = GameChoice.Off; c.Settings.Look.Accent = "pink"; c.Settings.Rust.Servers.Add(new RustServer { Name = "A", Address = "1.2.3.4:28015", Query = "1.2.3.4:28017", Now = new RustStatus() }); c.Settings.Sound.Saved["k"] = 0.5;
+        var c = New(); var g = c.Runs.SetupFor("RustClient"); g.Width = 1440; g.Height = 1080; g.Power = GameChoice.Off; c.Settings.Look.Accent = "pink"; c.Settings.Sound.Saved["k"] = 0.5;
         string j = js.Serialize(c.Settings); var s = js.Deserialize<AppSettings>(j); s.Sanitize();
-        Check(s.Setups[0].Width == 1440 && s.Setups[0].Power == GameChoice.Off && s.Look.Accent == "pink" && s.Rust.Servers[0].Query == "1.2.3.4:28017" && s.Sound.Saved["k"] == 0.5 && !j.Contains("\"Now\""), "new settings survive a save");
+        Check(s.Setups[0].Width == 1440 && s.Setups[0].Power == GameChoice.Off && s.Look.Accent == "pink" && s.Sound.Saved["k"] == 0.5, "new settings survive a save");
         var old = js.Deserialize<AppSettings>("{\"Version\":2,\"FiltersOn\":true,\"SelectedProfileId\":\"builtin.night\",\"Games\":[\"RustClient\"],\"Setups\":null,\"Look\":null}"); old.Sanitize();
         Check(old.Look.Accent == "white" && old.Setups.Count == 0 && !old.Stats.On && old.SelectedProfileId == "builtin.night", "settings from before 3.0 load with everything new switched off");
     }

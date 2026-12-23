@@ -5,6 +5,8 @@ File names (case, spaces and dashes don't matter; .jpg, .png or .bmp):
   winter.jpg        Winter preset card
   desert.jpg        Desert preset card
   night-vision.jpg  Night Vision preset card
+  dark-places.jpg, shooter.jpg, racing.jpg, fantasy.jpg, neon-city.jpg
+                    The cards for other games (drawn by tools/scenes)
   custom.jpg        Custom card
   preview.jpg       Before/after live preview
 

@@ -44,7 +44,7 @@ namespace Vivid
         public void Sanitize()
         {
             Game = GameWatch.CleanName(Game); Seconds = Math.Max(0, Math.Min(7 * 86400, Seconds)); Line = Line ?? new List<int>(); Boost = Boost ?? new List<string>(); Filter = Filter ?? ""; LineStep = Math.Max(1, LineStep);
-            Note = RustQuery.CleanName(Note); Lag?.Sanitize();
+            Note = Words.Line(Note); Lag?.Sanitize();
         }
 
         /// <summary>What was set differently between two sessions, in words.</summary>

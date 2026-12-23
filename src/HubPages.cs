@@ -203,7 +203,7 @@ namespace Vivid
 
             if (SideBar.Shown(PageId.Rust)) { var rust = Card(1, "Rust", "Next forced wipe", Icons.Clock, Theme.Hex("#FF8A4C"));
             rust.AddRow(new ControlRow(ForcedWipe.Until(ForcedWipe.Next(Now) - Now) + " to go", () => RustPage.WipeText(Now),
-                new Button { Text = "Servers", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 96, 36)); }
+                new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 96, 36)); }
 
             var last = Ctl.History.All.LastOrDefault();
             if (last != null)
@@ -515,9 +515,6 @@ namespace Vivid
                 if (k == StatKind.Fps && Native.IsWindows ? !FpsMeter.Allowed || asked : k == StatKind.Fps)
                     what.AddRow(new ControlRow("Allow the FPS counter", () => asked ? "Done. Sign out of Windows and back in once, and FPS works." : "Windows only lets some users read frame times. This adds you to its \"Performance Log Users\" group. Windows asks you to confirm.",
                         new Button { TextFn = () => asked ? "Done" : "Allow", Style = BtnStyle.Primary, EnabledWhen = () => !asked, OnClick = Allow }, 90, 38));
-                if (k == StatKind.Ping)
-                    what.AddRow(new ControlRow("Ping to", () => "One of your Rust servers, or the internet in general.", Picker(() => Ctl.Settings.Rust.Servers.FirstOrDefault(s => s.Address == T.PingTo)?.Name ?? "The internet", () =>
-                        new (string, bool, Action)[] { ("The internet", T.PingTo == "", () => { T.PingTo = ""; Edited(); }) }.Concat(Ctl.Settings.Rust.Servers.Select(s => (s.Name, T.PingTo == s.Address, (Action)(() => { T.PingTo = s.Address; Edited(); }))))), 176, 38));
             }
             what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game. It counts DirectX games.";
         }

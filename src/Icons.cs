@@ -99,6 +99,13 @@ namespace Vivid
             using (var p = MakePen(r, c)) { foreach (var (x, y, w, h) in new[] { (3.5f, 3.5f, 7f, 7f), (13.5f, 3.5f, 7f, 4f), (13.5f, 10.5f, 7f, 10f), (3.5f, 13.5f, 7f, 7f) }) using (var q = Theme.Round(new RectangleF(P(r, x, y).X, P(r, x, y).Y, w * U(r), h * U(r)), 1.8f * U(r))) g.DrawPath(p, q); }
         }
 
+        /// <summary>Books on a shelf: the library.</summary>
+        public static void Shelf(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 4, 4, 8.5f, 4, 8.5f, 20, 4, 20, 4, 4); Poly(g, p, r, 8.5f, 7, 13, 7, 13, 20, 8.5f, 20); Poly(g, p, r, 14.6f, 6.6f, 18, 5.6f, 21.2f, 18.6f, 17.4f, 19.8f, 14.6f, 6.6f); } }
+        /// <summary>A stick seen from the side: the controller.</summary>
+        public static void Stick(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { g.DrawEllipse(p, Circle(r, 12, 6.5f, 3.6f)); Line(g, p, r, 12, 10.2f, 12, 15); Poly(g, p, r, 5, 15, 19, 15, 20.5f, 20, 3.5f, 20, 5, 15); } }
+        /// <summary>Rings with a dot: aiming.</summary>
+        public static void Target(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) { g.DrawEllipse(p, Circle(r, 12, 12, 8.8f)); g.DrawEllipse(p, Circle(r, 12, 12, 4.9f)); g.FillEllipse(b, Circle(r, 12, 12, 1.6f)); } }
+
         public static void Mic(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c))

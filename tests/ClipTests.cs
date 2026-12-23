@@ -9,7 +9,7 @@ using Vivid;
 static class Batware41
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Ring(); Movie(); ClipRules(); Alerts(); Layouts(); }
+    public static void Run(Action<bool, string> check) { Check = check; Ring(); Movie(); ClipRules(); Layouts(); }
 
     static void Ring()
     {
@@ -52,21 +52,6 @@ static class Batware41
         var s = new AppSettings(); s.Clips = new ClipSettings { Seconds = 9999, Tall = 5, Fps = 1000, Quality = 9 }; s.Sanitize(); Check(s.Clips.Seconds <= 300 && s.Clips.Tall == 1080 && s.Clips.Fps == 240 && s.Clips.Quality == 3 && !s.Clips.On, "strange clip settings are cleaned, and clips start switched off");
         var t = new AppSettings(); t.Binds.Add(new KeyBind { Action = "main.down", Key = t.Clips.Key.Clone() }); t.Sanitize(); Check(t.Clips.Key.IsEmpty, "the clip key never takes over a key you use");
         Check(s.Clips.SizeOf(2560, 1440) > 0 && new ClipSettings { Tall = 720 }.SizeOf(2560, 1440) < new ClipSettings { Tall = 0 }.SizeOf(2560, 1440), "smaller pictures make smaller files");
-    }
-
-    static void Alerts()
-    {
-        var now = new DateTime(2026, 12, 22, 20, 0, 0, DateTimeKind.Utc); var sv = new RustServer { Name = "Bay", Alerts = new ServerAlerts { Wipe = true, Queue = 10, Players = 100, Back = true } }; var m = new ServerWatch.Memory(); var wiped = now.AddDays(-3);
-        List<ServerWatch.Kind> Ask(int players, int queue, double minutes = 1) { now = now.AddMinutes(minutes); return ServerWatch.Check(sv, m, players < 0 ? null : new RustStatus { Players = players, Max = 200, Queue = queue, Wiped = wiped }, now).Select(x => x.kind).ToList(); }
-        Check(Ask(50, 0).Count == 0, "the first answer only shows how things are"); Check(Ask(60, 0).Count == 0, "nothing special, nothing said");
-        Check(Ask(120, 0).SequenceEqual(new[] { ServerWatch.Kind.Players }), "it fills up: told once"); Check(Ask(130, 0).Count == 0 && Ask(98, 0).Count == 0 && Ask(101, 0, 20).Count == 0, "hovering around the number isn't told again");
-        Check(Ask(200, 40).Count == 0 && Ask(200, 12).Count == 0, "a long queue is no news"); Check(Ask(200, 7).SequenceEqual(new[] { ServerWatch.Kind.Queue }), "a queue that got short is"); Check(Ask(200, 11).Count == 0 && Ask(200, 9).Count == 0, "wobbling around it isn't");
-        Check(Ask(-1, 0).Count == 0 && Ask(150, 0).Count == 0, "one missed answer is nothing"); for (int i = 0; i < 4; i++) Ask(-1, 0); Check(Ask(20, 0).SequenceEqual(new[] { ServerWatch.Kind.Back }), "back after being down");
-        for (int i = 0; i < 6; i++) Ask(-1, 0); wiped = now; Check(Ask(5, 0).SequenceEqual(new[] { ServerWatch.Kind.Wipe }), "a wipe is told as a wipe, not also as being back"); Check(Ask(9, 0).Count == 0 && sv.Alerts.Wiped > 0, "once");
-        // closed overnight
-        m = new ServerWatch.Memory(); wiped = now.AddHours(5); Check(Ask(150, 0, 600).Contains(ServerWatch.Kind.Wipe), "a wipe while the app was closed is told at the next start"); m = new ServerWatch.Memory(); wiped = now.AddDays(1); Check(!Ask(150, 0, 60 * 24 * 4).Contains(ServerWatch.Kind.Wipe), "but not days later");
-        var none = new RustServer { Name = "New", Alerts = new ServerAlerts { Wipe = true } }; Check(ServerWatch.Check(none, new ServerWatch.Memory(), new RustStatus { Wiped = now.AddHours(-1) }, now).Count == 0, "a server you just added doesn't count as wiped");
-        var js = new System.Web.Script.Serialization.JavaScriptSerializer(); var s = new AppSettings(); s.Rust.Servers.Add(new RustServer { Name = "A", Address = "1.2.3.4:28015", Alerts = new ServerAlerts { Queue = 15, Wiped = 5 } }); var b = js.Deserialize<AppSettings>(js.Serialize(s)); b.Sanitize(); Check(b.Rust.Servers[0].Alerts.Queue == 15 && b.Rust.Servers[0].Alerts.Wiped == 5, "alerts survive a save");
     }
 
     static void Layouts()

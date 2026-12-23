@@ -47,6 +47,9 @@ namespace Vivid
                 case "winter": yield return "winter"; yield return "snow"; break;
                 case "desert": yield return "desert"; yield return "sand"; break;
                 case "night": yield return "nightvision"; yield return "night"; break;
+                case "shooter": case "racing": case "fantasy": yield return p.Art; break;
+                case "dark": yield return "darkplaces"; yield return "horror"; break;
+                case "neon": yield return "neoncity"; yield return "neon"; break;
                 case "vivid": yield return "vibrant"; yield return "vivid"; break;
             }
             if (p.Id == Presets.CustomId) yield return "custom";

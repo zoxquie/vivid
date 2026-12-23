@@ -119,7 +119,10 @@ namespace Vivid
 
         // ---------------- opening and keys ----------------
 
-        public void Toggle() { if (open) Close(); else Show(); }
+        public void Toggle(bool fromPad = false) { if (open) Close(); else { pad = fromPad; Show(); } }
+        /// <summary>The controller moves in it: up and down with y, left and right with x.</summary>
+        public void Press(int x, int y) { if (!open) return; used = DateTime.UtcNow; if (y != 0) Move(y); else Change(at, x); }
+        bool pad;
 
         void Show()
         {
@@ -190,7 +193,7 @@ namespace Vivid
         {
             try
             {
-                using (var b = Render(ctl, S, items, barY, pulse, ctl.Stats.Last))
+                using (var b = Render(ctl, S, items, barY, pulse, ctl.Stats.Last, pad))
                 {
                     IntPtr w = ctl.Games.FrontWindow; var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds; float u = U; int slide = (int)((1 - shown) * 34 * u);
 var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Width / 2 < scr.X + scr.Width * .4 ? -1 : to.X + to.Width / 2 > scr.X + scr.Width * .6 ? 1 : 0, x = to.X + side * slide, y = to.Y + (side == 0 ? slide : 0);
@@ -213,7 +216,7 @@ var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Wid
         }
 
         /// <summary>The panel as a picture (also the preview on the Quick menu page).</summary>
-        public static Bitmap Render(AppController c, QuickSettings q, List<Item> items, float bar, float[] pulse, StatValues v)
+        public static Bitmap Render(AppController c, QuickSettings q, List<Item> items, float bar, float[] pulse, StatValues v, bool pad = false)
         {
             float u = Theme.Dpi * q.Size / 100f; int w = (int)(344 * u), h = (int)((Head + items.Count * RowH + Foot) * u);
             var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
@@ -257,7 +260,7 @@ var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Wid
                     }
                 }
                 using (var p = new Pen(Theme.White(22), Math.Max(1, u))) g.DrawLine(p, 20 * u, (Head + items.Count * RowH + 4) * u, w - 20 * u, (Head + items.Count * RowH + 4) * u);
-                T("↑ ↓  choose     ← →  change" + (q.Key.IsEmpty ? "" : "     " + q.Key + "  close"), f3, Theme.TextDim, 20, Head + items.Count * RowH + 6, 304, Foot - 10, StringAlignment.Center);
+                T(pad ? "D-pad  choose and change     B  close" : "↑ ↓  choose     ← →  change" + (q.Key.IsEmpty ? "" : "     " + q.Key + "  close"), f3, Theme.TextDim, 20, Head + items.Count * RowH + 6, 304, Foot - 10, StringAlignment.Center);
             }
             return b;
         }

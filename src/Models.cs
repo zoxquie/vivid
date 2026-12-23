@@ -300,7 +300,7 @@ namespace Vivid
         /// <summary>How the app looks.</summary>
         public LookSettings Look { get; set; } = new LookSettings();
 
-        // ---- game setups, stats, sound, Rust
+        // ---- game setups, stats, sound
         public List<GameSetup> Setups { get; set; } = new List<GameSetup>();
         /// <summary>The monitor whose resolution is changed right now, so it's put back even after a crash.</summary>
         public string ScreenChanged { get; set; } = "";
@@ -310,13 +310,15 @@ namespace Vivid
         public StatsSettings Stats { get; set; } = new StatsSettings();
         public QuickSettings Quick { get; set; } = new QuickSettings();
         public ClipSettings Clips { get; set; } = new ClipSettings();
+        public ShelfSettings Shelf { get; set; } = new ShelfSettings();
+        public PadSettings Pad { get; set; } = new PadSettings();
+        public AimSettings Aim { get; set; } = new AimSettings();
         /// <summary>Where you put the overlays, by name. Null: where their own pages say.</summary>
         public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Note how games ran, for the History page.</summary>
         public bool Record { get; set; } = true;
         public SoundSettings Sound { get; set; } = new SoundSettings();
         public BassSettings Bass { get; set; } = new BassSettings();
-        public RustSettings Rust { get; set; } = new RustSettings();
 
         // ---- Boost page
         /// <summary>High performance power plan while a game is in front.</summary>
@@ -377,13 +379,13 @@ namespace Vivid
             foreach (var b in Binds) b.Sanitize();
             Stats = Stats ?? new StatsSettings(); Stats.Sanitize();
             Sound = Sound ?? new SoundSettings(); Sound.Sanitize(); Bass = Bass ?? new BassSettings(); Bass.Sanitize();
-            Rust = Rust ?? new RustSettings(); Rust.Sanitize();
             if (Quick == null) Quick = new QuickSettings();
             Quick.Sanitize();
             var qk = Quick.Key; Quick.Key = new Hotkey(); // new in 3.1: never takes over a key you already use
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Layout = Spot.Clean(Layout);
             Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
+            Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
             Clean = Clean ?? new CleanSettings(); Clean.Sanitize();
             Extras = Extras ?? new ExtraSettings(); Extras.Sanitize();
             Focus = Focus ?? new FocusSettings(); Focus.Sanitize();
@@ -407,6 +409,9 @@ namespace Vivid
     {
         public const string CustomId = "custom";
 
+        /// <summary>The ones made for Rust. The rest is for any game.</summary>
+        public static bool ForRust(Profile p) => p.Id == "builtin.summer" || p.Id == "builtin.winter" || p.Id == "builtin.desert" || p.Id == "builtin.night";
+
         static FilterValues Tuned(double brightness, double contrast, double saturation, double night = 1, double shadows = 0, double highlights = 0, double temperature = 0) =>
             new FilterValues { Brightness = brightness, Contrast = contrast, Saturation = saturation, NightVision = night, Shadows = shadows, Highlights = highlights, Temperature = temperature };
 
@@ -420,6 +425,17 @@ namespace Vivid
                 Values = Tuned(-0.07, 1.18, 1.18, shadows: 15, highlights: -35, temperature: -8) },
             new Profile { Id = "builtin.night", Name = "Night Vision", BuiltIn = true, Art = "night",
                 Values = Tuned(0.02, 1.06, 1.00, night: 1.85, shadows: 20, temperature: 10) },
+            // for every other game
+            new Profile { Id = "builtin.shooter", Name = "Shooter", BuiltIn = true, Art = "shooter",
+                Values = Tuned(0.06, 1.12, 1.32, shadows: 60, highlights: -45) },
+            new Profile { Id = "builtin.dark", Name = "Dark places", BuiltIn = true, Art = "dark",
+                Values = Tuned(0.01, 1.03, 1.10, night: 1.50, shadows: 40) },
+            new Profile { Id = "builtin.racing", Name = "Racing", BuiltIn = true, Art = "racing",
+                Values = Tuned(0.02, 1.13, 1.24, shadows: 45, highlights: -55, temperature: -10) },
+            new Profile { Id = "builtin.fantasy", Name = "Fantasy", BuiltIn = true, Art = "fantasy",
+                Values = Tuned(0.00, 1.16, 1.34, shadows: 35, highlights: -30, temperature: 5) },
+            new Profile { Id = "builtin.neon", Name = "Neon city", BuiltIn = true, Art = "neon",
+                Values = Tuned(0.03, 1.14, 1.38, shadows: 45, highlights: -20, temperature: -8) },
         };
     }
 }

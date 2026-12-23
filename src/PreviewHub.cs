@@ -16,6 +16,17 @@ namespace Vivid
             Shot("home", () => form.ShowPage(PageId.Home));
             var g = ctl.Runs.SetupFor("RustClient"); g.Filter = "builtin.summer"; g.Crosshair = SightCatalog.All[23].Id; g.Width = 1440; g.Height = 1080; g.Power = GameChoice.On; g.Quiet = true;
             s.Setups.Add(new GameSetup { Program = "cs2", Width = 1280, Height = 960, Crosshair = "off" });
+            {
+                foreach (var id in new[] { "shooter", "dark", "racing", "fantasy", "neon" }) Shot("filter-" + id, () => { ctl.Select(Presets.All.First(p => p.Art == id)); form.ShowPage(PageId.Filters); });
+                ctl.Select(Presets.All[0]);
+                ShelfGame G(string n, string p, int h, double days, string store = "Steam", string cover = null, string wide = null) => new ShelfGame { Game = new FoundGame { Name = n, Program = p, Store = store, Launch = p.Length > 0 ? "" : "steam://rungameid/1", Path = p }, Key = n, Minutes = h * 60, Last = days < 0 ? default : HomePage.Now.AddDays(-days), Cover = cover, Wide = wide };
+                string dir = Environment.GetEnvironmentVariable("BATWARE_COVERS") ?? ""; string C(string n) => System.IO.File.Exists(System.IO.Path.Combine(dir, n)) ? System.IO.Path.Combine(dir, n) : null;
+                LibraryPage.Demo(new[] { G("Northern Road", "north", 212, 0, cover: C("c0.jpg"), wide: C("w0.jpg")), G("Ghost Ward", "ghost", 18, 1, cover: C("c1.jpg")), G("Castle Mere", "mere", 64, 3, "GOG", C("c2.jpg")), G("Neon Avenue", "neon", 97, 6, "Epic", C("c3.jpg")), G("Yard Nine", "yard", 340, 12, cover: C("c4.jpg")), G("Tiny Farm", "farm", 6, 30), G("Deep Drill", "drill", 25, 90, "Epic"), G("Paper Planes", "", 0, -1), G("Blockfall", "block", 2, 400, "Ubisoft"), G("Kart Rush", "kart", 11, 40) }.ToList());
+                Shot("library", () => { form.ShowPage(PageId.Library); for (int i = 0; i < 2; i++) { using (var b = new System.Drawing.Bitmap(form.ClientSize.Width, form.ClientSize.Height)) using (var g = System.Drawing.Graphics.FromImage(b)) form.CurrentPage.Paint(g); for (int k = 0; k < 200 && !Covers.Idle; k++) System.Threading.Thread.Sleep(20); System.Windows.Forms.Application.DoEvents(); } });
+                Shot("controller-none", () => form.ShowPage(PageId.Pad)); var l = new StickTest(); var r = new StickTest(); for (int i = 0; i < 300; i++) { l.Rest(.02f, -.01f); r.Rest(.09f + i % 3 * .02f, .06f); } for (int i = 0; i < 360; i += 2) { l.Reach((float)Math.Cos(i * Math.PI / 180), (float)Math.Sin(i * Math.PI / 180)); if (i < 250) r.Reach((float)Math.Cos(i * Math.PI / 180) * .96f, (float)Math.Sin(i * Math.PI / 180) * .96f); }
+                ctl.Pads.Demo(new PadInfo { Name = "Xbox controller" }, new PadState { LX = .52f, LY = .38f, RX = .11f, RY = .07f, RT = .7f, Keys = PadKeys.A | PadKeys.LB | PadKeys.Right }, PadPower.Medium); Shot("controller", () => { ControllerPage.Demo(l, r); ((ControllerPage)form.CurrentPage).Rebuild(); }); ctl.Pads.Demo(null, default, PadPower.Unknown);
+                var rn = new Random(4); for (int i = 0; i < 18; i++) s.Aim.Scores.Add(new AimScore { Seconds = 30, Hits = 40 + i, Shots = 52 + i / 2, Pace = 720 - i * 9, Points = 520 + i * 14 + rn.Next(-60, 60) }); Shot("aim", () => form.ShowPage(PageId.Aim));
+            }
             Shot("games", () => form.ShowPage(PageId.Games));
             Shot("games-cs2", () => GamesPage.Open("cs2"));
             Shot("stats", () => form.ShowPage(PageId.Stats));
@@ -66,7 +77,7 @@ namespace Vivid
             {
                 Hop H(string n, double ms, double wob, int lost, int seed) { var r = new Random(seed); var h = new Hop { Name = n }; for (int i = 0; i < ConnectionPage.Rounds; i++) h.Ms.Add(i % 13 == 7 && lost-- > 0 ? -1 : ms + r.NextDouble() * wob + (r.Next(9) == 0 ? wob * 3 : 0)); return h; }
                 Shot("connection-empty", () => form.ShowPage(PageId.Net));
-                ConnectionPage.Demo(H("Your router", 3, 22, 2, 1), H("The internet", 14, 26, 2, 2), null, true, "Intel Wi-Fi 6 AX200"); Shot("connection", () => ((ConnectionPage)form.CurrentPage).Rebuild());
+                ConnectionPage.Demo(H("Your router", 3, 22, 2, 1), H("The internet", 14, 26, 2, 2), true, "Intel Wi-Fi 6 AX200"); Shot("connection", () => ((ConnectionPage)form.CurrentPage).Rebuild());
             }
             {
                 var rd = new ReadyDialog("RustClient"); Shot("ready", () => { form.ShowPage(PageId.Home); form.OpenDialog(rd); rd.Show(ReadyCheck.Look(new ReadyFacts { Down = 6.4e6, Ping = 38, Memory = .84, BusyApp = "Chrome", BusyBytes = 5200L << 20, Free = 312L << 30, Speaker = "Speakers", Wanted = "HyperX Cloud II", HasMic = true, MicMuted = true })); }); form.CloseDialog();
@@ -77,14 +88,7 @@ namespace Vivid
             { string d = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "apo-preview"); System.IO.Directory.CreateDirectory(d); System.IO.File.WriteAllText(System.IO.Path.Combine(d, "config.txt"), ""); s.Bass.On = true; ctl.Bass.Apo.Demo(d); s.Bass.EqOn = true; s.Bass.Eq = (double[])Equalizer.Presets[1].db.Clone(); ctl.Bass.Look(); Shot("sound-eq", () => ((SoundPage)form.CurrentPage).Rebuild()); ctl.Bass.Apo.Demo(""); s.Bass.On = s.Bass.EqOn = false; ctl.Bass.Look(); Shot("groups", () => { s.Look.Folded.Add("Overlays"); s.Look.Folded.Add("PC"); form.ShowPage(PageId.Home); }); s.Look.Folded.Clear(); form.ShowPage(PageId.Sound); }
             Shot("sound-quiet", () => { ctl.SetQuiet(true); form.CurrentPage.Refreshed(); });
             ctl.SetQuiet(false);
-            RustServer Sv(string n, int p, int m, int q, double days, double ms) => new RustServer { Name = n, Address = "10.0.0." + (s.Rust.Servers.Count + 1) + ":28015", Query = "10.0.0.1:28017", Asked = true, Now = m == 0 ? null : new RustStatus { Name = n, Players = p, Max = m, Queue = q, Ms = ms, Wiped = HomePage.Now.AddDays(-days) } };
-            s.Rust.Servers.Add(Sv("Northern Lights | US Main | Weekly", 312, 325, 41, 5, 38));
-            s.Rust.Servers.Add(Sv("Quiet Bay Solo/Duo/Trio 2x", 148, 200, 0, 1.4, 52));
-            s.Rust.Servers.Add(Sv("Harbor Vanilla Monthly", 0, 0, 0, 0, 0));
-            s.Rust.Servers[0].Alerts = new ServerAlerts { Wipe = true, Queue = 10 };
             Shot("rust", () => form.ShowPage(PageId.Rust));
-            Shot("alerts", () => form.OpenDialog(new AlertsDialog(s.Rust.Servers[0], null))); form.CloseDialog();
-            Shot("rust-search", () => ((RustPage)form.CurrentPage).Demo(new[] { Sv("Harbor 3x | No BPs | Mondays", 201, 250, 0, 0.6, -1), Sv("Harbor Vanilla EU", 88, 150, 0, 12, -1) }.Select(x => new RustQuery.Found { Server = x, Status = x.Now }).ToList(), "harbor", "Results from BattleMetrics."));
             Shot("share", () => { form.ShowPage(PageId.Home); form.OpenDialog(new ShareDialog()); });
             form.CloseDialog();
             Front("RustClient");
@@ -98,7 +102,7 @@ namespace Vivid
                 Shot("look-" + acc, () => { s.Look = new LookSettings { Accent = acc, Back = back, Corners = corner }; form.LookChanged(); form.ShowPage(PageId.Home); });
             Shot("look-picture", () => { s.Look = new LookSettings { Accent = "sky", Backdrop = new BackdropSettings { Kind = "media", File = picture }, SideNames = false, Size = 110 }; form.LookChanged(); form.ShowPage(PageId.Filters); });
             s.Look = new LookSettings(); form.LookChanged();
-            s.Games.Remove("cs2"); s.Setups.Clear(); s.Crosshair = new CrosshairSettings(); s.Rust.Servers.Clear();
+            s.Games.Remove("cs2"); s.Setups.Clear(); s.Crosshair = new CrosshairSettings();
         }
     }
 }

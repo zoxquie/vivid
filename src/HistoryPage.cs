@@ -263,7 +263,7 @@ namespace Vivid
         {
             var m = Ui.Form.NewMenu();
             if (x != sel) m.Items.Add(cmp == x ? "Stop comparing" : "Compare the open one with this", null, (a, b) => { Ui.Form.Blend(); cmp = cmp == x ? null : x; Rebuild(); });
-            m.Items.Add("Add a note…", null, (a, b) => Ui.Form.Prompt("Note", "What was special about it? For example: 1440 × 1080, new driver.", x.Note, "Save", n => { x.Note = RustQuery.CleanName(n); Ctl.History.Save(); Rebuild(); }));
+            m.Items.Add("Add a note…", null, (a, b) => Ui.Form.Prompt("Note", "What was special about it? For example: 1440 × 1080, new driver.", x.Note, "Save", n => { x.Note = Words.Line(n); Ctl.History.Save(); Rebuild(); }));
             m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             m.Items.Add("Delete", null, (a, b) => { Ctl.History.Remove(x); if (sel == x) sel = null; if (cmp == x) cmp = null; Rebuild(); }).ForeColor = Theme.Red;
             Ui.Form.ShowMenu(m, at);

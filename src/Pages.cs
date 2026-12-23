@@ -71,6 +71,11 @@ namespace Vivid
             {
                 case "winter": return (0.5f, 0.36f, 1f);    // trees, rock and skyline instead of plain snow
                 case "night": return (0.22f, 0.56f, 1.35f); // moves the moon to the right of the name
+                case "shooter": return (0.60f, 0.42f, 1.45f);
+                case "dark": return (0.12f, 0.50f, 1.75f);    // the light at the end, right of the name
+                case "racing": return (0.42f, 0.60f, 1.6f);
+                case "fantasy": return (0.36f, 0.36f, 1.35f);
+                case "neon": return (0.45f, 0.62f, 1.3f);
                 default: return (0.5f, 0.55f, 1f);
             }
         }
@@ -226,7 +231,7 @@ namespace Vivid
         // the adjustments on the right and one action bar under the preview and adjustments.
         Panel leftCard, adjustCard, bar;
         ScrollPanel leftScroll, center;
-        Caption lblBuiltIn, lblMine;
+        Caption lblBuiltIn, lblMore, lblMine;
         readonly List<ProfileCard> builtInCards = new List<ProfileCard>(), userCards = new List<ProfileCard>();
         Panel emptyBox;
         Section secTone, secColor, secNight;
@@ -249,7 +254,10 @@ namespace Vivid
             leftScroll = Add(new ScrollPanel { Relayout = LayoutLeft });
             lblBuiltIn = leftScroll.Add(new Caption("Presets"));
             builtInCards.Add(leftScroll.Add(new ProfileCard(AppController.CustomProfile)));
-            foreach (var p in Ctl.BuiltIns) builtInCards.Add(leftScroll.Add(new ProfileCard(p)));
+            // the ones for what you play first
+            bool rust = SideBar.Shown(PageId.Rust);
+            foreach (var p in Ctl.BuiltIns.OrderBy(p => Presets.ForRust(p) == rust ? 0 : 1)) builtInCards.Add(leftScroll.Add(new ProfileCard(p)));
+            lblBuiltIn.Text = rust ? "FOR RUST" : "FOR ANY GAME"; lblMore = leftScroll.Add(new Caption(rust ? "For other games" : "Made for Rust"));
             lblMine = leftScroll.Add(new Caption("My profiles"));
             lblMine.TextFn = () => Ctl.UserProfiles.Count == 0 ? "MY PROFILES" : $"MY PROFILES  ·  {Ctl.UserProfiles.Count}";
             foreach (var p in Ctl.UserProfiles) userCards.Add(leftScroll.Add(new ProfileCard(p)));
@@ -352,12 +360,17 @@ namespace Vivid
         {
             var r = leftScroll.Bounds;
             float ch = 58 * S, cg = 8 * S;
-            float content = 6 * S + 26 * S + builtInCards.Count * (ch + cg) + 16 * S + 30 * S
+            float content = 6 * S + 26 * S + 38 * S + builtInCards.Count * (ch + cg) + 16 * S + 30 * S
                 + (userCards.Count == 0 ? 116 * S : userCards.Count * (ch + cg)) + 8 * S;
             float w = content > r.Height + 1 ? r.Width - 10 * S : r.Width;
             float y = r.Y + 6 * S - leftScroll.Offset;
             lblBuiltIn.Bounds = new RectangleF(r.X + 6 * S, y, w, 20 * S); y += 26 * S;
-            foreach (var c in builtInCards) { c.Bounds = new RectangleF(r.X, y, w, ch); c.Clip = r; c.Layout(c.Bounds); y += ch + cg; }
+            int turn = builtInCards.FindIndex(c => Presets.All.Contains(c.P) && Presets.ForRust(c.P) != Presets.ForRust(builtInCards[1].P));
+            for (int i = 0; i < builtInCards.Count; i++)
+            {
+                if (i == turn) { lblMore.Bounds = new RectangleF(r.X + 6 * S, y + 10 * S, w, 20 * S); y += 38 * S; }
+                var c = builtInCards[i]; c.Bounds = new RectangleF(r.X, y, w, ch); c.Clip = r; c.Layout(c.Bounds); y += ch + cg;
+            }
             y += 16 * S;
             lblMine.Bounds = new RectangleF(r.X + 6 * S, y + 2 * S, w - 64 * S, 22 * S);
             float ib = 26 * S;

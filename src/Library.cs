@@ -11,8 +11,8 @@ namespace Vivid
     /// <summary>A game that's installed on this PC.</summary>
     public sealed class FoundGame
     {
-        /// <summary>"Counter-Strike 2", "cs2", where the program is, and how its store starts it (may be empty).</summary>
-        public string Name = "", Program = "", Path = "", Launch = "", Store = "";
+        /// <summary>"Counter-Strike 2", "cs2", where the program is, and how its store starts it (may be empty). Program and Path are empty when none of its programs looks like the game itself.</summary>
+        public string Name = "", Program = "", Path = "", Launch = "", Store = "", Folder = "";
     }
 
     /// <summary>
@@ -86,8 +86,8 @@ namespace Vivid
         static string Val(string text, string key) { var m = Regex.Match(text, "\"" + key + "\"\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase); return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\") : ""; }
         static FoundGame Make(string store, string name, string folder, string launch, string known = null)
         {
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null; string exe = ProgramIn(folder, name, known); if (exe.Length == 0) return null;
-            return new FoundGame { Store = store, Name = Clean(name), Path = exe, Program = GameWatch.CleanName(exe), Launch = GameLauncher.SafeLaunch(launch) ? launch : "" };
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null; string exe = ProgramIn(folder, name, known); if (exe.Length == 0 && !GameLauncher.SafeLaunch(launch)) return null;
+            return new FoundGame { Store = store, Name = Clean(name), Path = exe, Folder = folder, Program = exe.Length == 0 ? "" : GameWatch.CleanName(exe), Launch = GameLauncher.SafeLaunch(launch) ? launch : "" };
         }
         public static string Clean(string name) { string s = Regex.Replace(name ?? "", @"[™®©\p{C}]", "").Trim(); return s.Length > 48 ? s.Substring(0, 48).Trim() : s; }
 
@@ -114,7 +114,7 @@ namespace Vivid
                 Dictionary<string, object> d; try { d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f)); } catch { continue; } if (d == null) continue; string S(string k) => d.TryGetValue(k, out var v) && v is string s ? s : "";
                 string app = S("AppName"), main = S("MainGameAppName"), name = S("DisplayName"), dir = S("InstallLocation"); if (name.Length == 0 || main.Length > 0 && main != app || app.StartsWith("UE_", StringComparison.Ordinal) || NotGames.IsMatch(name)) continue; // add-ons and the engine
                 string launch = S("CatalogNamespace").Length > 0 ? "com.epicgames.launcher://apps/" + Uri.EscapeDataString(S("CatalogNamespace") + ":" + S("CatalogItemId") + ":" + app) + "?action=launch&silent=true" : "";
-                var g = Make("Epic", name, dir, launch); string own = S("LaunchExecutable"); if (g == null && own.Length > 0 && File.Exists(System.IO.Path.Combine(dir, own))) g = new FoundGame { Store = "Epic", Name = Clean(name), Path = System.IO.Path.Combine(dir, own), Program = GameWatch.CleanName(own), Launch = GameLauncher.SafeLaunch(launch) ? launch : "" }; if (g != null) yield return g;
+                var g = Make("Epic", name, dir, launch); string own = S("LaunchExecutable"); if ((g == null || g.Program.Length == 0) && own.Length > 0 && File.Exists(System.IO.Path.Combine(dir, own))) g = new FoundGame { Store = "Epic", Name = Clean(name), Path = System.IO.Path.Combine(dir, own), Program = GameWatch.CleanName(own), Launch = GameLauncher.SafeLaunch(launch) ? launch : "" }; if (g != null) yield return g;
             }
         }
 
@@ -135,26 +135,31 @@ namespace Vivid
             return l;
         }
 
-        /// <summary>Everything that's installed, each program once, by name. Takes a moment: not for the window's own thread.</summary>
+        /// <summary>Everything that's installed, as the stores list it. Takes a moment: not for the window's own thread.</summary>
         public static List<FoundGame> Find()
         {
             var l = new List<FoundGame>(); if (!Native.IsWindows) return l; void Try(Func<IEnumerable<FoundGame>> f) { try { l.AddRange(f()); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } }
-            Try(() => { string steam = ""; using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) steam = (k?.GetValue("SteamPath") as string ?? "").Replace('/', '\\'); return Steam(steam); });
+            Try(() => Steam(SteamPlace()));
             Try(() => Epic(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"))); Try(Registry); Try(Others);
-            return Tidy(l);
+            return l;
         }
+        /// <summary>Where Steam itself is, or "".</summary>
+        public static string SteamPlace() { if (!Native.IsWindows) return ""; try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) return (k?.GetValue("SteamPath") as string ?? "").Replace('/', '\\'); } catch { return ""; } }
+        /// <summary>Everything that can be started, once.</summary>
+        public static List<FoundGame> All(IEnumerable<FoundGame> l) => l.Where(g => g.Name.Length > 0 && (g.Launch.Length > 0 || g.Path.Length > 0)).GroupBy(g => g.Program.Length > 0 ? g.Program : g.Launch, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        /// <summary>The ones whose program is known, each once, by name.</summary>
         public static List<FoundGame> Tidy(IEnumerable<FoundGame> l) => l.Where(g => g.Program.Length > 0 && g.Name.Length > 0).GroupBy(g => g.Program, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
         // ---------------- kept for the pages ----------------
 
-        /// <summary>The last look, or null before the first.</summary>
-        public static volatile List<FoundGame> Last; static int looking; static DateTime at;
+        /// <summary>The last look, or null before the first. "Everything" also has the games whose program isn't known.</summary>
+        public static volatile List<FoundGame> Last, Everything; static int looking; static DateTime at;
         public static bool Looking => looking != 0;
         /// <summary>Looks again on another thread, at most every two minutes unless "now". "done" runs on this one.</summary>
         public static void Look(Action done, bool now = false)
         {
             if (!now && Last != null && (DateTime.UtcNow - at).TotalMinutes < 2 || System.Threading.Interlocked.CompareExchange(ref looking, 1, 0) != 0) return; var ui = System.Threading.SynchronizationContext.Current;
-            System.Threading.ThreadPool.QueueUserWorkItem(_ => { List<FoundGame> l = null; try { l = Find(); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } Last = l ?? Last ?? new List<FoundGame>(); at = DateTime.UtcNow; looking = 0; ui?.Post(o => done(), null); });
+            System.Threading.ThreadPool.QueueUserWorkItem(_ => { List<FoundGame> l = null; try { var a = Find(); Everything = All(a); l = Tidy(a); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } Last = l ?? Last ?? new List<FoundGame>(); Everything = Everything ?? new List<FoundGame>(); at = DateTime.UtcNow; looking = 0; ui?.Post(o => done(), null); });
         }
         /// <summary>That program is one of the installed games.</summary>
         public static FoundGame At(string path) { var l = Last; return l == null || string.IsNullOrEmpty(path) ? null : l.FirstOrDefault(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase)); }

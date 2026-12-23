@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace Vivid
 {
-    /// <summary>One place on the way to the server, and how it answered.</summary>
+    /// <summary>One place on the way to the internet, and how it answered.</summary>
     public sealed class Hop
     {
         public string Name = "", Address = ""; public readonly List<double> Ms = new List<double>(); // -1: no answer
@@ -22,7 +22,7 @@ namespace Vivid
         public double Loss => Sent == 0 ? 0 : Lost / (double)Sent;
     }
 
-    /// <summary>Asks your router, the internet and a server over and over, to see where it goes wrong.</summary>
+    /// <summary>Asks your router and the internet over and over, to see where it goes wrong.</summary>
     public static class NetCheck
     {
         /// <summary>The router and the network card the internet goes through.</summary>
@@ -51,8 +51,8 @@ namespace Vivid
         }
         static volatile bool pinged, noPings;
 
-        /// <summary>What the numbers mean and what to do. "server" may be null.</summary>
-        public static (string title, string text, int level) Explain(Hop router, Hop net, Hop server, bool wifi)
+        /// <summary>What the numbers mean and what to do.</summary>
+        public static (string title, string text, int level) Explain(Hop router, Hop net, bool wifi)
         {
             bool Bad(Hop h, double jitter) => h != null && h.Answers && (h.Loss > .03 || h.Jitter > jitter);
             string Of(Hop h) => h.Loss > .03 ? Math.Round(h.Loss * 100) + "% got lost" : "it jumps by " + Math.Round(h.Jitter) + " ms";
@@ -60,29 +60,21 @@ namespace Vivid
             if (!net.Answers) return router != null && router.Answers ? ("No internet", "Your router answers, but nothing behind it does. Restart the router; if that doesn't help it's your provider.", 2) : ("No connection", "Neither your router nor the internet answers. Check the cable or Wi-Fi.", 2);
             if (Bad(router, 8)) return (wifi ? "It's your Wi-Fi" : "It's your home network", "It already goes wrong between your PC and your router: " + Of(router) + ". " + (wifi ? "A cable fixes this for good. Otherwise use 5 GHz, sit closer, and keep the router out of a cupboard." : "Try another cable or port on the router, and restart it."), 2);
             if (Bad(net, 15)) return ("It's your internet line", "Your home network is fine, but after it " + Of(net) + ". Check whether something is downloading, uploading or streaming. If it's like this all day, call your provider.", 2);
-            if (server != null && server.Sent > 0)
-            {
-                if (!server.Answers) return ("The server doesn't answer", "Your own connection is fine. The server is down, or doesn't answer questions.", 1);
-                if (Bad(server, 25)) return ("It's the server, or the way to it", "Your own connection is fine, but on the way to the server " + Of(server) + ". Nothing you can do at home; try again later or pick another server.", 1);
-                if (server.Usual > 110) return ("The server is far away", "Everything is steady, but answers take " + Math.Round(server.Usual) + " ms. A server closer to you feels quicker.", 1);
-            }
             if (net.Usual > 80) return ("Steady, but slow to answer", "Nothing gets lost, but every answer takes " + Math.Round(net.Usual) + " ms. That's normal for mobile or satellite internet.", 1);
-            return ("Your connection is good", "Steady all the way" + (server != null && server.Answers ? " to the server" : "") + ". If it still lags, it's the PC or the server, not your internet.", 0);
+            return ("Your connection is good", "Steady all the way. If a game still lags, it's the PC or the game's server, not your internet.", 0);
         }
     }
 
     public sealed class ConnectionPage : FlowPage
     {
-        static Hop router, net, server; static bool wifi, running; static string card = "", pick = ""; static int job; public const int Rounds = 40;
-        public ConnectionPage() { Title = "Connection"; Subtitle = "Rubber-banding or hits that don't count? See if it's your Wi-Fi, your internet or the server."; Split = 0.5f; move.Tick += (s, e) => { if (running && Showing(PageId.Net)) Ui.Form.Invalidate(Rectangle.Ceiling(Top.Bounds)); else move.Stop(); }; }
-        public static void Demo(Hop r, Hop n, Hop s, bool w, string name) { router = r; net = n; server = s; wifi = w; card = name; }
-
-        static RustServer Server => Ctl.Settings.Rust.Servers.FirstOrDefault(s => s.Address == pick) ?? (pick == "none" ? null : Ctl.Settings.Rust.Servers.FirstOrDefault());
+        static Hop router, net; static bool wifi, running; static string card = ""; static int job; public const int Rounds = 40;
+        public ConnectionPage() { Title = "Connection"; Subtitle = "Rubber-banding or hits that don't count? See if it's your Wi-Fi, your internet or neither."; Split = 0.5f; move.Tick += (s, e) => { if (running && Showing(PageId.Net)) Ui.Form.Invalidate(Rectangle.Ceiling(Top.Bounds)); else move.Stop(); }; }
+        public static void Demo(Hop r, Hop n, bool w, string name) { router = r; net = n; wifi = w; card = name; }
 
         void Go()
         {
-            if (running || !Native.IsWindows) return; running = true; int my = ++job; var sv = Server; Rebuild();
-            var a = new Hop { Name = "Your router" }; var b = new Hop { Name = "The internet", Address = "1.1.1.1" }; var c = sv == null ? null : new Hop { Name = sv.Name, Address = sv.Address }; router = a; net = b; server = c; string query = sv?.Query;
+            if (running || !Native.IsWindows) return; running = true; int my = ++job; Rebuild();
+            var a = new Hop { Name = "Your router" }; var b = new Hop { Name = "The internet", Address = "1.1.1.1" }; router = a; net = b;
             var t = new Thread(() =>
             {
                 try
@@ -90,11 +82,11 @@ namespace Vivid
                     NetCheck.Home(out string gw, out bool w, out string name); a.Address = gw; wifi = w; card = name;
                     for (int i = 0; i < Rounds && my == job; i++)
                     {
-                        var clock = System.Diagnostics.Stopwatch.StartNew(); double x = -1, y = -1, z = -1; int left = 3; var done = new ManualResetEvent(false);
+                        var clock = System.Diagnostics.Stopwatch.StartNew(); double x = -1, y = -1; int left = 2; var done = new ManualResetEvent(false);
                         void Ask(Func<double> f, Action<double> put) => ThreadPool.QueueUserWorkItem(_ => { try { put(f()); } catch { } if (Interlocked.Decrement(ref left) == 0) done.Set(); });
-                        Ask(() => gw.Length > 0 ? NetCheck.Ping(gw) : -1, v => x = v); Ask(() => NetCheck.Internet(), v => y = v); Ask(() => query == null ? -1 : RustQuery.Ask(query, 900)?.Ms ?? -1, v => z = v);
-                        done.WaitOne(2500); double p = x, q = y, s = z; var f = Ui.Form; if (f == null || f.IsDisposed) return;
-                        f.BeginInvoke(new Action(() => { if (my != job) return; if (gw.Length > 0) a.Ms.Add(p); b.Ms.Add(q); c?.Ms.Add(s); Ui.Invalidate(); }));
+                        Ask(() => gw.Length > 0 ? NetCheck.Ping(gw) : -1, v => x = v); Ask(() => NetCheck.Internet(), v => y = v);
+                        done.WaitOne(2500); double p = x, q = y; var f = Ui.Form; if (f == null || f.IsDisposed) return;
+                        f.BeginInvoke(new Action(() => { if (my != job) return; if (gw.Length > 0) a.Ms.Add(p); b.Ms.Add(q); Ui.Invalidate(); }));
                         Thread.Sleep((int)Math.Max(20, 300 - clock.ElapsedMilliseconds));
                     }
                 }
@@ -104,7 +96,7 @@ namespace Vivid
             t.Start();
         }
 
-        /// <summary>The way from your PC to the server: a dot for every stop, with the line between them colored by how it's doing.</summary>
+        /// <summary>The way from your PC to the internet: a dot for every stop, with the line between them colored by how it's doing.</summary>
         sealed class Road : Widget
         {
             readonly Button go; public Road(ConnectionPage p) { go = Add(new Button { TextFn = () => running ? "Checking…" : net == null ? "Check it" : "Check again", Icon = Icons.Pulse, IconSize = 16, Style = BtnStyle.Primary, EnabledWhen = () => !running, OnClick = p.Go }); }
@@ -112,12 +104,11 @@ namespace Vivid
             static Color ColorOf(Hop h, double jitter) => h == null || h.Sent == 0 ? Theme.White(60) : !h.Answers || h.Loss > .03 ? Theme.Red : h.Jitter > jitter ? Theme.Amber : Theme.Green;
             protected override void PaintSelf(Graphics g)
             {
-                var r = Bounds; Theme.Card(g, r, 20); var v = running || net == null ? (title: running ? "Asking your router, the internet" + (server != null ? " and the server" : "") + "…" : "Where does it go wrong?", text: running ? "Takes about 12 seconds. Leave downloads and games as they usually are, so it sees what you see." : "It asks each stop on the way 40 times and compares the answers.", level: 0) : NetCheck.Explain(router, net, server, wifi);
+                var r = Bounds; Theme.Card(g, r, 20); var v = running || net == null ? (title: running ? "Asking your router and the internet…" : "Where does it go wrong?", text: running ? "Takes about 12 seconds. Leave downloads and games as they usually are, so it sees what you see." : "It asks each stop on the way 40 times and compares the answers.", level: 0) : NetCheck.Explain(router, net, wifi);
                 float x = r.X + 28 * S, w = go.Bounds.X - x - 20 * S; var c = running || net == null ? Theme.Text : v.level == 0 ? Theme.Green : v.level == 1 ? Theme.Amber : Theme.Red;
                 Theme.Txt(g, v.title, Theme.F(21, semibold: true), c, new RectangleF(x, r.Y + 20 * S, w, 30 * S)); Theme.Txt(g, v.text, Theme.F(13.5f), Theme.TextMuted, new RectangleF(x, r.Y + 53 * S, w, 60 * S), Theme.H.Left, false, true);
 
                 var stops = new List<(string name, string sub, Hop hop, Icons.Drawer icon, double jitter)> { ("This PC", wifi ? "On Wi-Fi" : net == null ? "" : "On a cable", null, Icons.Monitor, 0), ("Your router", "", router, Icons.Home, 8), ("The internet", "", net, Icons.Link, 15) };
-                if (server != null || net == null && Server != null) stops.Add((Server?.Name ?? "Server", "", server, Icons.Server, 25));
                 float y = r.Y + 162 * S, gap = (r.Width - 2 * 90 * S) / (stops.Count - 1), d = 52 * S; float X(int i) => r.X + 90 * S + i * gap;
                 for (int i = 1; i < stops.Count; i++)
                 {
@@ -157,12 +148,8 @@ namespace Vivid
         {
             var road = new Road(this); SetTop(road, w => 258 * S, road.Layout);
             var how = Card(0, "Answers", "How steady it is", Icons.Pulse, Theme.Accent);
-            if (net == null) how.AddRow(new ControlRow("Nothing measured yet", () => "Press Check it. A game may stay open.", new Label(), 1, 1)); else foreach (var h in new[] { router, net, server }) if (h != null && h.Sent > 0 || h == net) how.AddRow(new Bars(h));
+            if (net == null) how.AddRow(new ControlRow("Nothing measured yet", () => "Press Check it. A game may stay open.", new Label(), 1, 1)); else foreach (var h in new[] { router, net }) if (h != null && h.Sent > 0 || h == net) how.AddRow(new Bars(h));
             how.FooterNote = () => net != null && router != null && router.Sent > 0 && !router.Answers && net.Answers ? "Your router doesn't answer this kind of question. Many don't, and it's no problem." : "";
-
-            var sv = Ctl.Settings.Rust.Servers; if (SideBar.Shown(PageId.Rust)) { var to = Card(1, "Server", "Check the way to", Icons.Server, Theme.Hex("#FF8A4C"));
-            if (sv.Count == 0) to.AddRow(new ControlRow("No server yet", () => "Add one on the Rust page and it's checked too.", new Button { Text = "Rust page", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 110, 38));
-            else to.AddRow(new ControlRow("Your server", () => "One of the servers on your Rust page.", Picker(() => Server?.Name ?? "None", () => sv.Select(s => (s.Name, Server == s, (Action)(() => { pick = s.Address; server = null; net = router = null; Rebuild(); }))).Concat(new[] { ("None", Server == null, (Action)(() => { pick = "none"; server = null; Rebuild(); })) })), 220, 38)); }
 
             var tips = Card(1, "Good to know", "What helps", Icons.Info, Theme.Blue);
             tips.AddRow(new ControlRow("A cable beats everything", () => "Wi-Fi shares the air with your neighbors. A cable to the router is steady.", new Label(), 1, 1));

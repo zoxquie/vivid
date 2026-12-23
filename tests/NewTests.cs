@@ -92,7 +92,7 @@ public static class NewTests
         var c = New(); c.Settings.Custom = new FilterValues();
         QuickMenu.StepFilter(c, 1); Check(c.OnScreen.Id == "builtin.winter" && c.FilterShowing, "right goes to the next filter");
         QuickMenu.StepFilter(c, -1); QuickMenu.StepFilter(c, -1); Check(!c.FilterShowing, "left past the first is off");
-        QuickMenu.StepFilter(c, -1); Check(c.FilterShowing && c.OnScreen.Id == "builtin.night", "and further left is the last one");
+        QuickMenu.StepFilter(c, -1); Check(c.FilterShowing && c.OnScreen.Id == Presets.All.Last().Id, "and further left is the last one");
         var c2 = New(); c2.Runs.SetupFor("RustClient").Filter = "builtin.desert"; Front(c2, "RustClient"); QuickMenu.StepFilter(c2, 1);
         Check(c2.OnScreen.Id == "builtin.night" && c2.Runs.FilterHeld, "in a game with its own filter it steps from that one, and your pick wins");
         QuickMenu.StepCrosshair(c, 1); Check(c.Cross.OnScreen && c.Settings.Crosshair.From == c.Cross.Lineup()[0].id, "crosshair: first one"); QuickMenu.StepCrosshair(c, -1); Check(!c.Cross.OnScreen, "crosshair: off");

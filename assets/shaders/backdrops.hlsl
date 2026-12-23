@@ -699,3 +699,44 @@ float4 PS_Compose(V i) : SV_Target
 float4 PS_Luma(V i) : SV_Target { return dot(Media.Sample(Lin, i.uv).rgb, float3(.18259, .61423, .06201)) + 16 / 255.; }
 float4 PS_Chroma(V i) : SV_Target { float3 c = Media.Sample(Lin, i.uv).rgb; return float4(dot(c, float3(-.10064, -.33857, .43922)), dot(c, float3(.43922, -.39894, -.04027)), 0, 0) + 128 / 255.; }
 float4 PS_Plain(V i) : SV_Target { return float4(Media.Sample(Lin, i.uv).rgb, 1); }
+
+// ---- the aim trainer: a room, targets, the crosshair and the numbers
+cbuffer AimRoom : register(b1)
+{
+    float4 AimView;    // window size, tan of half the vertical view, seconds
+    float4 AimFwd, AimRight, AimUp;
+    float4 AimAcc;     // accent color, w: how dark the room is (0-1)
+    float4 AimBox;     // half size of the room; w: brightness of the message
+    float4 AimHudAt, AimCardAt, AimCrossAt; // x, y, w, h in pixels
+    float4 AimAt[8];   // direction * distance, w: radius
+    float4 AimLook[8]; // color, w: 0 hidden, 1 a target, above 1 just hit and fading
+};
+Texture2D AimHud : register(t0); Texture2D AimCard : register(t1); Texture2D AimCross : register(t2);
+float4 AimPaste(Texture2D t, float4 at, float2 px) { float2 q = (px - at.xy) / max(at.zw, 1); return all(q > 0) && all(q < 1) ? t.SampleLevel(Lin, q, 0) : 0; }
+float3 AimWalls(float3 d, out float dist)
+{
+    float3 t = (sign(d) * AimBox.xyz) / d; dist = min(t.x, min(t.y, t.z)); float3 p = d * dist, n = step(t, dist.xxx); float2 q = n.x > 0 ? p.zy : n.y > 0 ? p.xz : p.xy;
+    float2 w = fwidth(q); w = max(w, 1e-4); if (max(w.x, w.y) > 1) w = .05;
+    float2 a = abs(frac(q / 2 + .5) - .5) * 2, b = abs(frac(q / .5 + .5) - .5) * .5; float big = max(1 - smoothstep(.012, .012 + w.x * 1.6, a.x), 1 - smoothstep(.012, .012 + w.y * 1.6, a.y)), small_ = max(1 - smoothstep(0, w.x * 1.3, b.x), 1 - smoothstep(0, w.y * 1.3, b.y));
+    float up = p.y / AimBox.y; float3 base = lerp(float3(.050, .066, .082), float3(.115, .142, .165), saturate(.5 + up * .5)); base = n.y > 0 ? (d.y < 0 ? float3(.042, .054, .066) : float3(.10, .125, .145)) : base;
+    float corner = min(min(AimBox.x - abs(p.x) + n.x * 9, AimBox.y - abs(p.y) + n.y * 9), AimBox.z - abs(p.z) + n.z * 9); base *= .45 + .55 * smoothstep(0, 3.2, corner);
+    base += AimAcc.rgb * (big * .11 + small_ * .018) * (n.z > 0 && d.z > 0 ? 1.25 : .8); float2 c = p.xy / AimBox.xy; if (n.z > 0 && d.z > 0) base += AimAcc.rgb * .055 * exp(-dot(c, c) * 2.2);
+    return base * lerp(1, .35, AimAcc.w);
+}
+float4 PS_Aim(V i) : SV_Target
+{
+    float2 px = i.uv * AimView.xy, s = (px - AimView.xy * .5) / (AimView.y * .5) * AimView.z; float3 d = normalize(AimFwd.xyz + AimRight.xyz * s.x - AimUp.xyz * s.y);
+    float dist; float3 c = AimWalls(d, dist); float pix = AimView.z * 2 / AimView.y;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        float4 o = AimAt[k], l = AimLook[k]; if (l.w <= 0) continue; float along = dot(o.xyz, d), far_ = length(o.xyz); if (along <= 0) continue; float off = length(o.xyz - d * along), r = o.w, hit = saturate(l.w - 1);
+        c += l.rgb * .16 * exp(-max(0, off - r) / r * 1.7) * (1 - hit);
+        if (hit > 0) { float ring = r * (1 + hit * 1.6), w = r * .16 * (1 - hit) + pix * along; c += l.rgb * exp(-pow((off - ring) / w, 2)) * (1 - hit) * 1.2; continue; }
+        float cover = saturate((r - off) / (pix * along) + .5); if (cover <= 0) continue; float in_ = sqrt(max(0, r * r - off * off)); float3 n = normalize(d * (along - in_) - o.xyz);
+        float3 sun = normalize(float3(-.45, .8, -.55)); float diff = saturate(dot(n, sun)) * .75 + .30 + .12 * n.y, rim = pow(1 - saturate(-dot(n, d)), 3), spec = pow(saturate(dot(reflect(d, n), sun)), 40);
+        c = lerp(c, l.rgb * diff + (l.rgb * .5 + .5) * rim * .55 + spec * .55, cover);
+    }
+    c = 1 - exp(-c * 1.5); c = pow(abs(c), .92); c += (h1(px + frac(AimView.w) * 71) - .5) / 255;
+    float4 m = AimPaste(AimCard, AimCardAt, px); c = c * (1 - m.a * AimBox.w) + m.rgb * AimBox.w; m = AimPaste(AimHud, AimHudAt, px); c = c * (1 - m.a) + m.rgb; m = AimPaste(AimCross, AimCrossAt, px); c = c * (1 - m.a) + m.rgb;
+    return float4(saturate(c), 1);
+}

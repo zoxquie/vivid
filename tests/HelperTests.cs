@@ -105,9 +105,9 @@ static class Batware50
 
     static void Net()
     {
-        Hop H(double ms, double wob = 1, int lost = 0) { var h = new Hop { Name = "x" }; for (int i = 0; i < 40; i++) h.Ms.Add(i < lost ? -1 : ms + i % 2 * wob); return h; } string X(Hop a, Hop b, Hop c = null, bool wifi = false) => NetCheck.Explain(a, b, c, wifi).title;
-        Check(X(H(2), H(15)) == "Your connection is good" && X(H(2), H(15), H(40)) == "Your connection is good", "good"); Check(X(H(2, 60), H(15, 60), null, true) == "It's your Wi-Fi" && X(H(2, 1, 5), H(15, 1, 5)) == "It's your home network", "at home"); Check(X(H(2), H(15, 1, 6)) == "It's your internet line", "the line");
-        Check(X(H(2), H(15), H(40, 1, 6)).StartsWith("It's the server") && X(H(2), H(15), H(40, 1, 40)) == "The server doesn't answer" && X(H(2), H(15), H(180)) == "The server is far away", "the server"); Check(X(H(2, 1, 40), H(15)) == "Your connection is good", "a router that doesn't answer is no problem"); Check(X(H(2), H(1, 1, 40)) == "No internet" && X(H(2, 1, 40), H(1, 1, 40)) == "No connection" && X(null, null) == "", "nothing at all");
+        Hop H(double ms, double wob = 1, int lost = 0) { var h = new Hop { Name = "x" }; for (int i = 0; i < 40; i++) h.Ms.Add(i < lost ? -1 : ms + i % 2 * wob); return h; } string X(Hop a, Hop b, bool wifi = false) => NetCheck.Explain(a, b, wifi).title;
+        Check(X(H(2), H(15)) == "Your connection is good", "good"); Check(X(H(2, 60), H(15, 60), true) == "It's your Wi-Fi" && X(H(2, 1, 5), H(15, 1, 5)) == "It's your home network", "at home"); Check(X(H(2), H(15, 1, 6)) == "It's your internet line", "the line");
+        Check(X(H(2), H(95)).StartsWith("Steady, but"), "far away"); Check(X(H(2, 1, 40), H(15)) == "Your connection is good", "a router that doesn't answer is no problem"); Check(X(H(2), H(1, 1, 40)) == "No internet" && X(H(2, 1, 40), H(1, 1, 40)) == "No connection" && X(null, null) == "", "nothing at all");
         var j = new Hop(); j.Ms.AddRange(new double[] { 10, 20, -1, 10 }); Check(j.Jitter == 10 && j.Loss == .25 && j.Usual == 10 && j.Worst == 20, "the numbers");
     }
 

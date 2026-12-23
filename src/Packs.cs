@@ -82,7 +82,7 @@ namespace Vivid
             Crosshairs = (Crosshairs ?? new List<Cross>()).Where(c => c != null && !string.IsNullOrEmpty(c.Data)).Take(100).ToList();
             foreach (var c in Crosshairs) { c.Name = Sight.CleanName(c.Name); c.Data = Sight.Unpack(c.Data).Pack(); } // re-written from what could be read
             if (Game != null) { Game.Sanitize(); Game.Path = Game.Launch = ""; if (Game.Program.Length == 0) Game = null; }
-            if (Stats != null) { Stats.Sanitize(); Stats.PingTo = ""; }
+            if (Stats != null) Stats.Sanitize();
             if (Look != null) { Look.Sanitize(); NoFiles(Look); }
         }
         /// <summary>A file on one PC means nothing on another, and its folder is nobody's business.</summary>

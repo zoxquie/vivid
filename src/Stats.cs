@@ -43,7 +43,6 @@ namespace Vivid
         public bool Colors { get; set; } = true;
         public Hotkey ToggleKey { get; set; } = new Hotkey(Keys.S, Native.MOD_CONTROL | Native.MOD_ALT);
         /// <summary>A Rust server's address to measure ping to, or empty for the internet in general.</summary>
-        public string PingTo { get; set; } = "";
 
         public StatsSettings With(int size) { var s = (StatsSettings)MemberwiseClone(); s.Size = size; return s; }
         public void Sanitize()
@@ -52,7 +51,7 @@ namespace Vivid
             Corner = Math.Max(0, Math.Min(3, Corner)); Size = Math.Max(70, Math.Min(200, Size)); Back = Math.Max(0, Math.Min(100, Back));
             if (Line) { Style = 1; Line = false; }
             Style = Math.Max(0, Math.Min(Styles.Length - 1, Style)); GapX = Math.Max(0, Math.Min(600, GapX)); GapY = Math.Max(0, Math.Min(600, GapY)); if (Tint >= 0) Tint &= 0xFFFFFF; else Tint = -1;
-            ToggleKey = ToggleKey ?? new Hotkey(); PingTo = PingTo ?? "";
+            ToggleKey = ToggleKey ?? new Hotkey();
         }
         public bool Shows(StatKind k) => Show.Contains(k.ToString());
     }
@@ -406,7 +405,7 @@ namespace Vivid
         readonly GpuMeter gpu = new GpuMeter();
         public readonly FpsMeter Fps = new FpsMeter();
         readonly Queue<float> line = new Queue<float>(); NetMeter net = new NetMeter();
-        LayeredWindow win; string shown = ""; int busy, ticks; double ping = -1; int pinging; string pingOf = "";
+        LayeredWindow win; string shown = ""; int busy, ticks; double ping = -1; int pinging;
         bool demo;
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
@@ -456,7 +455,7 @@ namespace Vivid
             if ((rec || S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
             if (panel && S.Shows(StatKind.Net)) net.Read();
-            if ((rec || panel && S.Shows(StatKind.Ping)) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping(rec);
+            if ((rec || panel && S.Shows(StatKind.Ping)) && ticks % 5 == 0) Ping(rec);
             if (rec && ticks % (ctl.Settings.Look.Use == 2 ? 2 : ctl.Settings.Look.Use == 1 ? 4 : 8) == 0 && Interlocked.CompareExchange(ref looking, 1, 0) == 0)
             {
                 var games = ctl.Settings.Games.ToList(); // which other program is busy, for the lag finder
@@ -478,17 +477,13 @@ namespace Vivid
         void Ping(bool note)
         {
             var log = note ? ctl.Recorder.Lag : null; if (note && pingFor != ctl.Recorder.Now) { pingFor = ctl.Recorder.Now; router = null; routerAnswers = false; }
-            if (pingOf != S.PingTo) { ping = -1; pingOf = S.PingTo; }
             if (Interlocked.CompareExchange(ref pinging, 1, 0) != 0) return;
-            string to = S.PingTo;
-            var sv = ctl.Settings.Rust.Servers.FirstOrDefault(x => x.Address == to);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 double ms = -1;
                 try
                 {
-                    if (sv != null) ms = RustQuery.Ask(sv.Query, 1500)?.Ms ?? -1;
-                    else ms = NetCheck.Internet(1500);
+                    ms = NetCheck.Internet(1500);
                 }
                 catch { }
                 if (log != null)
