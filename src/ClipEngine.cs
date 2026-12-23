@@ -221,7 +221,7 @@ namespace Vivid
                     if (now < next) { long due = now - next; if (timer != IntPtr.Zero) { SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false); WaitForSingleObject(timer, 100); } else Thread.Sleep(1); }
                     next = Math.Max(next + (long)frame, Now - (long)frame);
 
-                    if (!Attach()) { if (++lost > 100 && !Running) Check(lastHr, "screen"); Thread.Sleep(100); next = Now; continue; }
+                    if (!Attach()) { if (++lost > 100 && !Running) Check(lastHr, "Windows didn't hand over the picture,"); Thread.Sleep(100); next = Now; continue; }
                     lost = 0; bool news = Grab(); if (!fresh) continue;
                     int h = job.Tall > 0 && deskH > job.Tall ? job.Tall : deskH, w = (int)Math.Round(deskW * (double)h / deskH); w &= ~1; h &= ~1;
                     if (writer == null || w != Width || h != Height)
