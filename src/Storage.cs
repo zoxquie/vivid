@@ -21,7 +21,7 @@ namespace Vivid
                 if (File.Exists(SettingsPath))
                 {
                     var s = Json().Deserialize<AppSettings>(File.ReadAllText(SettingsPath, Encoding.UTF8));
-                    if (s != null) { s.Sanitize(); return s; }
+                    if (s != null) { s.Sanitize(); s.Upgrade(); return s; }
                 }
             }
             catch

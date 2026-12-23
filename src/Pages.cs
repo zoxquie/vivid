@@ -739,14 +739,7 @@ namespace Vivid
             sections.Add(scroll.Add(eng));
 
             var keys = new Section("Keyboard", "Hotkeys", Icons.Keyboard, Theme.Blue);
-            keys.AddRow(KeyRow("Filters on / off", "Turns every filter off and back on.", () => s.ToggleFiltersKey, "filters"));
-            keys.AddRow(KeyRow("Next profile", "Cycles through Custom, the built-in presets and your profiles.", () => s.NextProfileKey, "next"));
-            keys.AddRow(KeyRow("Show / hide " + AppInfo.Name, "Brings this window up from the tray.", () => s.ShowWindowKey, "window"));
-            keys.AddRow(KeyRow("Crosshair on / off", "Works once you've picked a crosshair.", () => s.Crosshair.ToggleKey, "crosshair"));
-            keys.AddRow(KeyRow("Stats overlay", "Works once you've switched it on.", () => s.Stats.ToggleKey, "stats"));
-            keys.AddRow(KeyRow("Turn other apps down", "Works once you've used it on the Sound page.", () => s.Sound.QuietKey, "quiet"));
-            keys.FooterNote = () => "Hotkeys work while you play. A key bound here is reserved for " + AppInfo.Name + ", so pick keys your game doesn't use. Each profile can also get its own key from its ⋯ menu." +
-                (Ctl.HotkeyFailures.Count > 0 ? "  Already used by another app: " + string.Join(", ", Ctl.HotkeyFailures) + "." : "");
+            keys.AddRow(new ControlRow("All your keys", () => "Volumes, resolution, filters, crosshair and more, on their own page.", new Button { Text = "Keybinds", Style = BtnStyle.Secondary, Icon = Icons.Keyboard, IconSize = 16, OnClick = () => Ui.Form.ShowPage(PageId.Keys) }, 124, 38));
             sections.Add(scroll.Add(keys));
 
             var eye = new Section("Accessibility", "Color vision", Icons.Drop, Theme.Blue);
@@ -778,8 +771,8 @@ namespace Vivid
             maint.AddRow(new ControlRow("What " + AppInfo.Name + " uses", Usage, new Label(), 1, 1));
             maint.AddRow(new ControlRow("Settings folder", () => Storage.Folder,
                 new Button { Text = "Open", Style = BtnStyle.Secondary, Icon = Icons.Folder, IconSize = 16, OnClick = OpenFolder }, 110, 38));
-            maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ", made by fjord. Filters change colors at the display level, and Boost only changes Windows settings. It never reads or modifies game files or game memory.",
-                new Button { Text = AppInfo.SiteLabel, Style = BtnStyle.Secondary, Icon = Icons.Link, IconSize = 16, Hint = "Open " + AppInfo.Site, OnClick = Program.OpenSite }, 120, 38));
+            maint.AddRow(new ControlRow("About", () => AppInfo.Name + " " + Program.Version + ". Filters change colors at the display level, and Boost only changes Windows settings. It never reads or modifies game files or game memory.",
+                new Button { Text = "What's new", Style = BtnStyle.Secondary, Icon = Icons.Link, IconSize = 16, Hint = "Open " + AppInfo.Page, OnClick = Program.OpenSite }, 120, 38));
             sections.Add(scroll.Add(maint));
 
             var upd = new Section("Updates", "Stay up to date", Icons.Reset, Theme.Green);
@@ -805,40 +798,33 @@ namespace Vivid
         /// <summary>For sliders: the page isn't rebuilt under your mouse.</summary>
         void LookSlide(Action<LookSettings> change) { change(Ctl.Settings.Look); Ui.Form.BackgroundChanged(); Ctl.SaveSoon(); }
 
-        sealed class AccentRow : Row
+        void PickBase(int i)
         {
-            readonly List<Swatch> dots = new List<Swatch>();
-            public AccentRow(Action<Action<LookSettings>> edit)
-            {
-                var l = Ctl.Settings.Look;
-                foreach (var a in Looks.Accents) { var id = a.Id; dots.Add(Add(new Swatch { Color = a.Color, Hint = a.Name, SelectedWhen = () => l.Accent == id, OnClick = () => edit(x => x.Accent = id) })); }
-                var own = Add(new Swatch { IsCustom = true, Color = Color.FromArgb(255, Color.FromArgb(l.CustomAccent)), SelectedWhen = () => l.Accent == "custom" });
-                own.OnClick = () =>
-                {
-                    using (var d = new ColorDialog { FullOpen = true, Color = Color.FromArgb(255, Color.FromArgb(l.CustomAccent)) })
-                        if (d.ShowDialog(Ui.Form) == DialogResult.OK) edit(x => { x.Accent = "custom"; x.CustomAccent = d.Color.ToArgb() & 0xFFFFFF; });
-                };
-                dots.Add(own); H = 82;
-            }
-            public override void Layout(RectangleF r)
-            {
-                Bounds = r; float d = Math.Min(38 * S, r.Width / dots.Count);
-                for (int i = 0; i < dots.Count; i++) dots[i].Bounds = new RectangleF(r.X - 4 * S + i * d, r.Y + 32 * S, d, d);
-            }
-            protected override void PaintSelf(Graphics g) => Theme.Txt(g, "Main color", Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(Bounds.X, Bounds.Y + 6 * S, Bounds.Width, 22 * S));
+            if (i < Looks.Backs.Length) { LookEdit(x => x.Back = Looks.Backs[i].Id); return; }
+            var l = Ctl.Settings.Look; using (var d = new ColorDialog { FullOpen = true, Color = Backdrops.Rgb(l.CustomBack) }) if (d.ShowDialog(Ui.Form) == DialogResult.OK) LookEdit(x => { x.Back = "custom"; x.CustomBack = d.Color.ToArgb() & 0xFFFFFF; });
         }
+
+        /// <summary>For sliders: shows the change at once without building the page again under the mouse.</summary>
+        void LiveLook(Action<LookSettings> change) { change(Ctl.Settings.Look); Ctl.Settings.Look.Sanitize(); Theme.Apply(Ctl.Settings.Look); RenderCache.Clear(); Ctl.SaveSoon(); Ui.Invalidate(); }
 
         void BuildLook()
         {
             var l = Ctl.Settings.Look;
             var col = new Section("Colors", "Theme", Icons.Brush, Theme.Accent);
-            col.AddRow(new AccentRow(LookEdit));
-            col.AddRow(new ChoiceRow("Background", 5, 58, Looks.Backs.Length, i => Looks.Backs[i].Name, i => l.Back == Looks.Backs[i].Id, i => LookEdit(x => x.Back = Looks.Backs[i].Id), (i, g, r, c) =>
+            (string, int)[] Named() => Looks.Accents.Select(a => (a.Name, a.Color.ToArgb() & 0xFFFFFF)).ToArray();
+            col.AddRow(new PaletteRow("Main color", Named(), () => l.Accent == "custom" ? l.CustomAccent : Looks.Accents.First(a => a.Id == l.Accent).Color.ToArgb() & 0xFFFFFF, v => LookEdit(x => { var a = Looks.Accents.FirstOrDefault(y => (y.Color.ToArgb() & 0xFFFFFF) == v); if (a != null) x.Accent = a.Id; else { x.Accent = "custom"; x.CustomAccent = v; } })));
+            col.AddRow(new PaletteRow("Second color, for fades", new[] { ("Worked out from the main one", -1) }.Concat(Named()).ToArray(), () => l.Accent2, v => LookEdit(x => x.Accent2 = v)));
+            col.AddRow(new ChoiceRow("Base", 5, 58, Looks.Backs.Length + 1, i => i == Looks.Backs.Length ? "Your own" : Looks.Backs[i].Name, i => l.Back == (i == Looks.Backs.Length ? "custom" : Looks.Backs[i].Id), PickBase, (i, g, r, c) =>
             {
-                var b = Looks.Backs[i]; var box = new RectangleF(r.X + r.Width / 2 - 19 * S, r.Y + 5 * S, 38 * S, r.Height - 6 * S);
+                var b = i == Looks.Backs.Length ? Looks.FromColor(l.CustomBack) : Looks.Backs[i]; var box = new RectangleF(r.X + r.Width / 2 - 19 * S, r.Y + 5 * S, 38 * S, r.Height - 6 * S);
                 Theme.FillRound(g, box, 5 * S, b.Bg); Theme.StrokeRound(g, box, 5 * S, b.EdgeStrong, Math.Max(1, S));
                 Theme.FillRound(g, new RectangleF(box.X + 5 * S, box.Y + 5 * S, box.Width - 10 * S, box.Height - 10 * S), 3 * S, b.Raised);
             }));
+            string Pc(double v) => Math.Round(v) + "%";
+            col.AddRow(new SliderRow("Glow", 0, 200, 100, 10, () => l.Glows, v => LiveLook(x => x.Glows = (int)v), Pc, SliderLook.Accent));
+            col.AddRow(new SliderRow("Lines around panels", 0, 300, 100, 10, () => l.Outline, v => LiveLook(x => x.Outline = (int)v), Pc, SliderLook.Accent));
+            col.AddRow(new SliderRow("Small text brightness", 0, 100, 50, 5, () => l.SmallText, v => LiveLook(x => x.SmallText = (int)v), Pc, SliderLook.Accent));
+            col.AddRow(new ControlRow("Logo in the main color", null, new Toggle { Get = () => l.LogoTint, Set = v => LookEdit(x => x.LogoTint = v) }, 44, 24));
             sections.Add(scroll.Add(col));
 
             var shape = new Section("Shape", "Size and style", Icons.Stretch, Theme.Blue);
@@ -848,10 +834,12 @@ namespace Vivid
             var fonts = Looks.Fonts();
             if (fonts.Count > 1) shape.AddRow(new ChoiceRow("Font", 3, 34, fonts.Count, i => fonts[i], i => (l.Font.Length == 0 ? "Segoe UI" : l.Font) == fonts[i], i => LookEdit(x => x.Font = fonts[i])));
             shape.AddRow(new ControlRow("Animations", () => "Fades and sliding switches in this window. Off uses a little less power.", new Toggle { Get = () => l.Motion, Set = v => LookEdit(x => x.Motion = v) }, 44, 24));
+            shape.AddRow(new ChoiceRow("Animation speed", 3, 34, 3, i => new[] { "Slow", "Normal", "Fast" }[i], i => l.Pace == new[] { 60, 100, 180 }[i], i => LookEdit(x => x.Pace = new[] { 60, 100, 180 }[i])));
             sections.Add(scroll.Add(shape));
 
             var bar = new Section("Layout", "Side bar and pages", Icons.Sliders, Theme.Green);
             bar.AddRow(new ControlRow("Page names", () => "Off shows only icons and leaves more room.", new Toggle { Get = () => l.SideNames, Set = v => LookEdit(x => x.SideNames = v) }, 44, 24));
+            bar.AddRow(new ChoiceRow("Side", 2, 34, 2, i => i == 0 ? "Left" : "Right", i => l.SideRight == (i == 1), i => LookEdit(x => x.SideRight = i == 1)));
             Button start = null;
             start = new Button { TextFn = () => SideBar.All.First(i => i.Id.ToString() == l.StartPage).Name, Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary };
             start.OnClick = () =>
@@ -863,13 +851,27 @@ namespace Vivid
             bar.AddRow(new ControlRow("Open on", () => "The page you see first.", start, 160, 38));
             var pages = SideBar.All.Where(i => i.Id != PageId.Home && i.Id != PageId.Settings).ToArray();
             bar.AddRow(new ChoiceRow("Pages in the side bar", 4, 34, pages.Length, i => pages[i].Name, i => !l.Hidden.Contains(pages[i].Id.ToString()), i => LookEdit(x => { string id = pages[i].Id.ToString(); if (!x.Hidden.Remove(id)) x.Hidden.Add(id); })));
-            bar.FooterNote = () => "A hidden page only leaves the side bar. What you set there keeps working.";
+            bar.FooterNote = () => "Right-click a page in the side bar to move it. A hidden page only leaves the side bar, what you set there keeps working.";
             sections.Add(scroll.Add(bar));
+
+            var home = new Section("Home", "Switches on the Home page", Icons.Home, Theme.Blue);
+            home.AddRow(new ChoiceRow("Up to 7", 3, 34, HomeTop.TileIds.Length, i => HomeTop.TileName(HomeTop.TileIds[i]), i => (l.Tiles ?? HomeTop.Usual.ToList()).Contains(HomeTop.TileIds[i]), i =>
+            {
+                var t = (l.Tiles ?? HomeTop.Usual.ToList()).ToList(); string id = HomeTop.TileIds[i];
+                if (t.Remove(id)) { if (t.Count == 0) return; } else if (t.Count < 7) t.Add(id); else { Ui.Form.ShowToast("Seven fit. Take one off first"); return; }
+                LookEdit(x => x.Tiles = t);
+            }));
+            sections.Add(scroll.Add(home));
 
             var msg = new Section("Messages", "On your screen", Icons.Info, Theme.Amber);
             msg.AddRow(new ControlRow("On-screen messages", () => "A short note when a hotkey changes something.", new Toggle { Get = () => Ctl.Settings.ShowOsd, Set = v => { Ctl.Settings.ShowOsd = v; Ctl.SaveSoon(); } }, 44, 24));
-            msg.AddRow(new ChoiceRow("Where", 2, 34, 2, i => i == 0 ? "Top" : "Bottom", i => l.MessagesLow == (i == 1), i => LookEdit(x => x.MessagesLow = i == 1)));
-            msg.AddRow(new ControlRow("Back to the original look", () => "Mint on navy, everything at its normal size.", new Button { Text = "Reset", Style = BtnStyle.Secondary, OnClick = () => { Ctl.Settings.Look = new LookSettings(); Ui.Form.LookChanged(); } }, 110, 38));
+            var places = new[] { "Top left", "Top", "Top right", "Bottom left", "Bottom", "Bottom right" };
+            void Try() { Ctl.Osd.Look = Ctl.Settings.Look; Ctl.Osd.Show("Everything", "40%", Theme.Accent, .4); }
+            msg.AddRow(new ChoiceRow("Where", 3, 34, 6, i => places[i], i => l.OsdPlace == i, i => { LookEdit(x => x.OsdPlace = i); Try(); }));
+            msg.AddRow(new ChoiceRow("Style", 3, 34, 3, i => new[] { "Pill", "Card", "Only text" }[i], i => l.OsdStyle == i, i => { LookEdit(x => x.OsdStyle = i); Try(); }));
+            msg.AddRow(new SliderRow("Size", 70, 180, 100, 5, () => l.OsdSize, v => { l.OsdSize = (int)v; Ctl.SaveSoon(); Try(); }, Pc, SliderLook.Accent));
+            msg.AddRow(new SliderRow("Stays for", 0.4, 6, 1.2, 0.2, () => l.OsdTime / 1000.0, v => { l.OsdTime = (int)Math.Round(v * 1000); Ctl.SaveSoon(); Try(); }, v => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s", SliderLook.Accent));
+            msg.AddRow(new ControlRow("Back to the original look", () => "White on black, everything at its normal size.", new Button { Text = "Reset", Style = BtnStyle.Secondary, OnClick = () => { Ctl.Settings.Look = new LookSettings(); Ui.Form.LookChanged(); } }, 110, 38));
             sections.Add(scroll.Add(msg));
         }
 

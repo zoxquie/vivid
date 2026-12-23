@@ -1,10 +1,10 @@
 name: Build and release
 
 # Releasing = raise the version in src/AppInfo.cs and push to main.
-# When main has a version that hasn't been released yet, this builds Fjord Vision and publishes
-# release vX.Y.Z. Installed copies download the Vivid.exe asset (the pre-rebrand file name the
-# updater looks for); Fjord-Vision.exe is the same file under the new name, and
-# Fjord-Vision-Setup.exe installs it with Start menu / desktop shortcuts and Start with Windows.
+# When main has a version that hasn't been released yet, this builds Batware and publishes
+# release vX.Y.Z. Installed copies download the Vivid.exe asset (the original file name the
+# updater looks for); Batware.exe is the same file under the new name, and
+# Batware-Setup.exe installs it with Start menu / desktop shortcuts and Start with Windows.
 on:
   push:
     branches: [main]
@@ -53,5 +53,5 @@ jobs:
         if: steps.v.outputs.new == 'true'
         run: |
           v="${{ steps.v.outputs.version }}"
-          cp bin/Vivid.exe bin/Fjord-Vision.exe
-          gh release create "v$v" bin/Fjord-Vision-Setup.exe bin/Fjord-Vision.exe bin/Vivid.exe --target "$GITHUB_SHA" --title "Fjord Vision $v" --generate-notes
+          cp bin/Vivid.exe bin/Batware.exe
+          gh release create "v$v" bin/Batware-Setup.exe bin/Batware.exe bin/Vivid.exe --target "$GITHUB_SHA" --title "Batware $v" --generate-notes

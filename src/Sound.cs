@@ -16,6 +16,8 @@ namespace Vivid
         /// <summary>Programs quiet mode leaves alone (Discord, so you still hear friends).</summary>
         public List<string> Keep { get; set; } = new List<string>();
         public Hotkey QuietKey { get; set; } = new Hotkey(Keys.M, Native.MOD_CONTROL | Native.MOD_ALT);
+        /// <summary>Volumes you saved together, to bring back with one click or key.</summary>
+        public List<SoundMix> Mixes { get; set; } = new List<SoundMix>();
         /// <summary>Volumes from before quiet mode, until they've been put back. Kept on disk in case the app is cut off.</summary>
         public Dictionary<string, double> Saved { get; set; } = new Dictionary<string, double>();
 
@@ -24,8 +26,20 @@ namespace Vivid
             QuietLevel = Math.Max(0, Math.Min(90, QuietLevel));
             Keep = (Keep ?? new List<string>()).Select(GameWatch.CleanName).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             QuietKey = QuietKey ?? new Hotkey();
+            Mixes = (Mixes ?? new List<SoundMix>()).Where(m => m != null && m.Apps != null).Take(20).ToList();
+            foreach (var m in Mixes) { m.Name = Sight.CleanName(m.Name); if (m.Name.Length == 0) m.Name = "Mix"; if (string.IsNullOrEmpty(m.Id)) m.Id = Guid.NewGuid().ToString("N").Substring(0, 8); }
             Saved = (Saved ?? new Dictionary<string, double>()).Where(p => p.Value >= 0 && p.Value <= 1).ToDictionary(p => p.Key, p => p.Value);
         }
+    }
+
+    /// <summary>A saved set of volumes. Apps are kept by program name.</summary>
+    public sealed class SoundMix
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N").Substring(0, 8);
+        public string Name { get; set; } = "";
+        /// <summary>The main volume, or -1 to leave it alone.</summary>
+        public double Main { get; set; } = -1;
+        public Dictionary<string, double> Apps { get; set; } = new Dictionary<string, double>();
     }
 
     /// <summary>One program making sound. Its sessions are handled together.</summary>
@@ -47,6 +61,11 @@ namespace Vivid
         double Master { get; set; }
         bool MasterMute { get; set; }
         double VolumeOf(string key);
+        /// <summary>The microphone's volume, or -1 without one.</summary>
+        double Mic { get; set; }
+        bool MicMute { get; set; }
+        /// <summary>Changes are made in the background; this waits until they're done.</summary>
+        void Flush();
     }
 
     /// <summary>Windows' own volume mixer.</summary>
@@ -85,10 +104,10 @@ namespace Vivid
 
         static void Free(object o) { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); }
 
-        static void WithDevice(Action<IDevice> act)
+        static void WithDevice(Action<IDevice> act, bool mic = false)
         {
             object e = null; IDevice d = null;
-            try { e = new Enumerator(); if (((IDevices)e).Default(0, 1, out d) == 0 && d != null) act(d); }
+            try { e = new Enumerator(); if (((IDevices)e).Default(mic ? 1 : 0, mic ? 2 : 1, out d) == 0 && d != null) act(d); }
             finally { Free(d); Free(e); }
         }
 
@@ -115,19 +134,20 @@ namespace Vivid
             return ok;
         }
 
-        static T Endpoint<T>(Func<IEndpoint, T> f, T none)
+        static T Endpoint<T>(Func<IEndpoint, T> f, T none, bool mic = false)
         {
             T r = none;
             try
             {
-                WithDevice(d => { var id = typeof(IEndpoint).GUID; if (d.Activate(ref id, 23, IntPtr.Zero, out object o) == 0) try { r = f((IEndpoint)o); } finally { Free(o); } });
+                WithDevice(d => { var id = typeof(IEndpoint).GUID; if (d.Activate(ref id, 23, IntPtr.Zero, out object o) == 0) try { r = f((IEndpoint)o); } finally { Free(o); } }, mic);
             }
-            catch { }
+            catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
             return r;
         }
 
         public List<SoundApp> Apps()
         {
+            Flush();
             try
             {
                 var byName = new Dictionary<string, SoundApp>(StringComparer.OrdinalIgnoreCase);
@@ -164,16 +184,64 @@ namespace Vivid
             return program.Length > 1 && char.IsLower(program[0]) ? char.ToUpper(program[0]) + program.Substring(1) : program;
         }
 
-        void For(string key, Action<IVolume> act) { try { Each((s, v) => { if (s.Id(out string k) == 0 && k == key) act(v); }); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } }
-        public void SetVolume(string key, double x) { var none = IntPtr.Zero; For(key, v => v.Set((float)Math.Max(0, Math.Min(1, x)), none)); }
-        public void SetMute(string key, bool m) => For(key, v => v.SetMute(m, IntPtr.Zero));
-        public double VolumeOf(string key) { double r = -1; For(key, v => { v.Get(out float f); r = f; }); return r; }
-        public double Master { get => Endpoint(e => { e.GetLevel(out float v); return (double)v; }, -1); set => Endpoint(e => e.SetLevel((float)Math.Max(0, Math.Min(1, value)), IntPtr.Zero), 0); }
-        public bool MasterMute { get => Endpoint(e => { e.GetMute(out bool m); return m; }, false); set => Endpoint(e => e.SetMute(value, IntPtr.Zero), 0); }
+        // ---- writing: a slider sends dozens of changes a second, so only the latest one per volume is written,
+        // away from the window's thread
+        sealed class Todo { public double V = -1; public bool? Mute; }
+        const string MainKey = "\0main", MicKey = "\0mic";
+        readonly object io = new object(); Dictionary<string, Todo> todo = new Dictionary<string, Todo>(); bool working;
+
+        void Put(string key, double v, bool? mute)
+        {
+            lock (todoLock)
+            {
+                if (!todo.TryGetValue(key, out var t)) todo[key] = t = new Todo();
+                if (v >= 0) t.V = Math.Min(1, v); if (mute.HasValue) t.Mute = mute;
+                if (working) return;
+                working = true;
+            }
+            System.Threading.ThreadPool.QueueUserWorkItem(_ => { while (Drain()) { } });
+        }
+        readonly object todoLock = new object();
+
+        /// <summary>Writes what's waiting. False when there was nothing left.</summary>
+        bool Drain()
+        {
+            lock (io)
+            {
+                Dictionary<string, Todo> now;
+                lock (todoLock) { if (todo.Count == 0) { working = false; return false; } now = todo; todo = new Dictionary<string, Todo>(); }
+                try
+                {
+                    foreach (var mic in new[] { false, true })
+                        if (now.TryGetValue(mic ? MicKey : MainKey, out var m))
+                        {
+                            now.Remove(mic ? MicKey : MainKey);
+                            Endpoint(e => { int hr = 0; if (m.V >= 0) hr = e.SetLevel((float)m.V, IntPtr.Zero); if (m.Mute.HasValue) hr |= e.SetMute(m.Mute.Value, IntPtr.Zero); if (hr < 0) Vivid.Program.Log(new InvalidOperationException("volume 0x" + hr.ToString("X8")), quiet: true); return 0; }, 0, mic);
+                        }
+                    if (now.Count > 0) Each((s, v) => { if (s.Id(out string k) == 0 && k != null && now.TryGetValue(k, out var t)) { if (t.V >= 0) v.Set((float)t.V, IntPtr.Zero); if (t.Mute.HasValue) v.SetMute(t.Mute.Value, IntPtr.Zero); } });
+                }
+                catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
+                return true;
+            }
+        }
+        public void Flush() { while (Drain()) { } }
+
+        public void SetVolume(string key, double x) => Put(key, Math.Max(0, x), null);
+        public void SetMute(string key, bool m) => Put(key, -1, m);
+        public double VolumeOf(string key) { Flush(); double r = -1; try { Each((s, v) => { if (s.Id(out string k) == 0 && k == key) { v.Get(out float f); r = f; } }); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } return r; }
+        double Level(bool mic) { Flush(); return Endpoint(e => e.GetLevel(out float v) >= 0 ? (double)v : -1, -1, mic); }
+        bool Muted(bool mic) { Flush(); return Endpoint(e => { e.GetMute(out bool m); return m; }, false, mic); }
+        public double Master { get => Level(false); set => Put(MainKey, Math.Max(0, value), null); }
+        public bool MasterMute { get => Muted(false); set => Put(MainKey, -1, value); }
+        public double Mic { get => Level(true); set => Put(MicKey, Math.Max(0, value), null); }
+        public bool MicMute { get => Muted(true); set => Put(MicKey, -1, value); }
     }
 
     public sealed class PretendSound : ISoundSystem
     {
+        public double Mic { get; set; } = 0.8;
+        public bool MicMute { get; set; }
+        public void Flush() { }
         public readonly List<SoundApp> List = new List<SoundApp>();
         public double Master { get; set; } = 0.62;
         public bool MasterMute { get; set; }
@@ -247,6 +315,38 @@ namespace Vivid
         {
             a.Volume = v;
             foreach (var k in a.Keys) { S.Saved.Remove(k); Sys.SetVolume(k, v); if (Quiet && !Spared(a)) S.Saved[k] = v; }
+        }
+        /// <summary>Turns apps down (or up) by a share of what they are now, so their balance stays the same.</summary>
+        public int Step(Func<SoundApp, bool> which, double by)
+        {
+            int n = 0, now = Environment.TickCount;
+            if (stepping == null || unchecked(now - steppedAt) > 1500 || unchecked(now - steppedAt) < 0) { stepping = Sys.Apps() ?? new List<SoundApp>(); steppedAt = now; } // a held key asks many times a second
+            foreach (var a in stepping)
+            {
+                if (a.System || !which(a)) continue;
+                double v = by < 0 ? a.Volume * (1 + by) : a.Volume / Math.Max(0.05, 1 - by);
+                if (by > 0 && a.Volume < 0.02) v = by; // from silent there's nothing to multiply
+                v = Math.Round(Math.Max(0, Math.Min(1, v)), 2); if (Math.Abs(v - a.Volume) < 0.01) v = Math.Max(0, Math.Min(1, Math.Round(a.Volume, 2) + (by < 0 ? -0.01 : 0.01))); // rounding never holds it in place
+                SetVolume(a, v); n++;
+            }
+            return n;
+        }
+        List<SoundApp> stepping; int steppedAt;
+        public bool IsGame(SoundApp a) => GameWatch.Matches(set.Games, a.Program);
+
+        public SoundMix Capture(string name)
+        {
+            var m = new SoundMix { Name = name, Main = Sys.Master };
+            foreach (var a in Sys.Apps() ?? new List<SoundApp>()) if (!a.System) m.Apps[a.Program] = Math.Round(a.Volume, 2);
+            return m;
+        }
+        /// <summary>Apps that aren't open keep whatever they have.</summary>
+        public void Load(SoundMix m)
+        {
+            if (Quiet) SetQuiet(false, "");
+            if (m.Main >= 0) Sys.Master = m.Main;
+            foreach (var a in Sys.Apps() ?? new List<SoundApp>())
+                foreach (var p in m.Apps) if (string.Equals(p.Key, a.Program, StringComparison.OrdinalIgnoreCase)) SetVolume(a, Math.Max(0, Math.Min(1, p.Value)));
         }
         public void SetMute(SoundApp a, bool m) { a.Muted = m; foreach (var k in a.Keys) Sys.SetMute(k, m); }
     }

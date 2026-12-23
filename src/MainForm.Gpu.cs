@@ -93,8 +93,8 @@ namespace Vivid
         public void BlendPage(float slide)
         {
             if (!Anim.Enabled) return;
-            float S = Theme.Scale, x = SideBar.Width(ClientSize.Width), y = TopBarH * S;
-            if (comp != null) comp.ChangePage(new RectangleF(x, y, ClientSize.Width - x, ClientSize.Height - y), (int)(slide * S));
+            float S = Theme.Scale, w = SideBar.Width(ClientSize.Width), x = Look.SideRight ? 0 : w, y = TopBarH * S;
+            if (comp != null) comp.ChangePage(new RectangleF(x, y, ClientSize.Width - w, ClientSize.Height - y), (int)(slide * S));
             else pageFadeAt = DateTime.UtcNow;
         }
 

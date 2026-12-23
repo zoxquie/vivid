@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Stats, Quick, Sound, Rust, History, Settings }
+    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Screen, Stats, Quick, Keys, Sound, Rust, History, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -101,6 +101,8 @@ namespace Vivid
             };
             Ctl.StructureChanged += () => { if (!IsDisposed) { foreach (var p in pages.Values) p.Build(); if (pages.Count > 0) DoLayout(); Invalidate(); } };
             Ctl.Toast += ShowToast;
+            Ctl.Screens.Leaving += () => { if (WindowState == FormWindowState.Normal && before.IsEmpty) before = Bounds; };
+            Ctl.Screens.Switched += FitScreen;
             Ctl.ShowWindowRequested = () => { if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus) HideToTray(); else ShowFromTray(); };
 
             tray = new NotifyIcon { Text = AppInfo.Name, Icon = Program.TrayIcon ?? Icon ?? SystemIcons.Application, Visible = Native.IsWindows };
@@ -215,6 +217,20 @@ namespace Vivid
             Ctl.Quietly(true);
         }
 
+        Rectangle before; // where the window was on the normal resolution
+        /// <summary>A smaller desktop: come along so nothing is off screen. Back to normal: back to where it was.</summary>
+        void FitScreen()
+        {
+            if (IsDisposed || !Native.IsWindows) return; FitMinimum(); ReadScreenHz();
+            if (!Ctl.Screens.Changed) { if (!before.IsEmpty && WindowState == FormWindowState.Normal) Bounds = before; before = Rectangle.Empty; }
+            else if (WindowState == FormWindowState.Normal)
+            {
+                var wa = Screen.FromHandle(Handle).WorkingArea; int w = Math.Min(Width, wa.Width), h = Math.Min(Height, wa.Height);
+                Bounds = new Rectangle(Math.Max(wa.X, Math.Min(Left, wa.Right - w)), Math.Max(wa.Y, Math.Min(Top, wa.Bottom - h)), w, h);
+            }
+            if (pages.Count > 0) { DoLayout(); Invalidate(); }
+        }
+
         void FitMinimum()
         {
             var wa = Screen.PrimaryScreen.WorkingArea; float S = Theme.Scale;
@@ -234,7 +250,7 @@ namespace Vivid
 
         public void SavePack(Pack p)
         {
-            using (var dlg = new SaveFileDialog { Filter = AppInfo.Name + " setup (*.fjord)|*.fjord", FileName = MakeFileName(p.Name) + ".fjord", Title = "Save setup" })
+            using (var dlg = new SaveFileDialog { Filter = AppInfo.Name + " setup (*.batware)|*.batware", FileName = MakeFileName(p.Name) + ".batware", Title = "Save setup" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try { File.WriteAllText(dlg.FileName, p.Json()); ShowToast("Setup saved"); }
@@ -287,7 +303,7 @@ namespace Vivid
             RenderCache.Clear();
             bgCache?.Dispose(); bgCache = null;
             edit.BackColor = Theme.Surface3; edit.ForeColor = Theme.Text; BackColor = Theme.Bg;
-            if (Ctl.Osd != null) Ctl.Osd.Low = Ctl.Settings.Look.MessagesLow;
+            if (Ctl.Osd != null) Ctl.Osd.Look = Ctl.Settings.Look;
             if (Theme.Scale != was) FitMinimum();
             SyncBackdrop();
             tray.ContextMenuStrip?.Dispose();
@@ -380,7 +396,7 @@ namespace Vivid
             if (Current != id) cameFrom = Current;
             Current = id;
             if (Current == PageId.Settings) Ctl.Engine.ProbeNv(); // fills in the vibrance status line
-            if (Current != before) BlendPage(Current > before ? 18 : -18);
+            if (Current != before) BlendPage(SideBar.IndexOf(Current) > SideBar.IndexOf(before) ? 18 : -18);
             DoLayout();
             Invalidate();
             KickFrames();
@@ -412,6 +428,8 @@ namespace Vivid
                 case PageId.Sound: return new SoundPage();
                 case PageId.Rust: return new RustPage();
                 case PageId.Quick: return new QuickPage();
+                case PageId.Screen: return new ResolutionPage();
+                case PageId.Keys: return new KeysPage();
                 case PageId.History: return new HistoryPage();
                 case PageId.Settings: return new SettingsPage();
                 default: return new HomePage();
@@ -441,9 +459,10 @@ namespace Vivid
             var cs = ClientSize;
             topBar.Layout(new RectangleF(0, 0, cs.Width, TopBarH * S));
             float sw = SideBar.Width(cs.Width);
-            side.Layout(new RectangleF(0, TopBarH * S, sw, cs.Height - TopBarH * S));
-            var area = new RectangleF(sw + 24 * S, TopBarH * S + 22 * S, cs.Width - sw - 48 * S, cs.Height - TopBarH * S - 44 * S);
-            comp?.SetTitle(new RectangleF(sw, TopBarH * S, (cs.Width - sw) * 0.62f, 130 * S));
+            bool right = Look.SideRight; float left = right ? 0 : sw;
+            side.Layout(new RectangleF(right ? cs.Width - sw : 0, TopBarH * S, sw, cs.Height - TopBarH * S));
+            var area = new RectangleF(left + 24 * S, TopBarH * S + 22 * S, cs.Width - sw - 48 * S, cs.Height - TopBarH * S - 44 * S);
+            comp?.SetTitle(new RectangleF(left, TopBarH * S, (cs.Width - sw) * 0.62f, 130 * S));
             var cur = CurrentPage;
             foreach (var p in pages.Values) p.Visible = false;
             cur.Visible = true;
@@ -546,7 +565,7 @@ namespace Vivid
                     try { if (IsHandleCreated && !IsDisposed) BeginInvoke(frameTick); else frameQueued = 0; }
                     catch { frameQueued = 0; }
                 }
-            }) { IsBackground = true, Name = "Fjord Vision frames", Priority = System.Threading.ThreadPriority.AboveNormal };
+            }) { IsBackground = true, Name = "Batware frames", Priority = System.Threading.ThreadPriority.AboveNormal };
             frameThread.Start();
         }
 
@@ -847,6 +866,7 @@ namespace Vivid
         public bool IsEditing(RectangleF r) => edit.Visible && editRect == r;
 
         public bool IsEditingAny => edit.Visible;
+        public bool DialogOpen => dialog != null;
 
         public void MoveEditor(RectangleF r)
         {
@@ -1161,7 +1181,7 @@ namespace Vivid
 
         void ImportFromFile()
         {
-            using (var dlg = new OpenFileDialog { Filter = AppInfo.Name + " files (*.json;*.fjord)|*.json;*.fjord|All files (*.*)|*.*", Multiselect = true, Title = "Import profiles" })
+            using (var dlg = new OpenFileDialog { Filter = AppInfo.Name + " files (*.json;*.batware;*.fjord)|*.json;*.batware;*.fjord|All files (*.*)|*.*", Multiselect = true, Title = "Import profiles" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 int n = 0;
@@ -1199,6 +1219,7 @@ namespace Vivid
                 m.Items.Add(f);
                 m.Items.Add(new ToolStripMenuItem("Crosshair", null, (a, b) => Ctl.Cross.SetOn(!Ctl.Settings.Crosshair.On)) { Checked = Ctl.Settings.Crosshair.On });
                 m.Items.Add(new ToolStripMenuItem("Stats overlay", null, (a, b) => Ctl.SetStats(!Ctl.Settings.Stats.On)) { Checked = Ctl.Settings.Stats.On });
+                if (Ctl.Settings.Screen.Picked || Ctl.Screens.Wanted != null) m.Items.Add(new ToolStripMenuItem(Ctl.Screens.Wanted != null ? "Normal resolution" : new ScreenMode(Ctl.Settings.Screen.W, Ctl.Settings.Screen.H, 0).Name, null, (a, b) => Ctl.ToggleStretch()) { Checked = Ctl.Screens.Wanted != null });
                 m.Items.Add(new ToolStripMenuItem("Quiet other apps", null, (a, b) => Ctl.SetQuiet(!Ctl.QuietNow)) { Checked = Ctl.QuietNow });
                 m.Items.Add(new ToolStripMenuItem("Auto night mode", null, (a, b) => Ctl.SetAutoNight(!Ctl.Settings.AutoNight)) { Checked = Ctl.Settings.AutoNight });
                 m.Items.Add(new ToolStripMenuItem("Filters only in game", null, (a, b) => Ctl.SetOnlyInGame(!Ctl.Settings.OnlyInGame)) { Checked = Ctl.Settings.OnlyInGame });
@@ -1214,7 +1235,7 @@ namespace Vivid
                 ((ToolStripDropDownMenu)prof.DropDown).ShowCheckMargin = true;
                 m.Items.Add(prof);
                 m.Items.Add(new ToolStripSeparator());
-                m.Items.Add("Visit " + AppInfo.SiteLabel, null, (a, b) => Program.OpenSite());
+                m.Items.Add("What's new", null, (a, b) => Program.OpenSite());
                 m.Items.Add("Quit", null, (a, b) => ExitApp());
                 e.Cancel = false;
             };

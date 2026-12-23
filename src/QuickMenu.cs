@@ -22,8 +22,8 @@ namespace Vivid
         public int Wait { get; set; } = 8;
         public List<string> Hide { get; set; } = new List<string>();
 
-        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Quiet", "Master", "Apps" };
-        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Quiet others", "Main volume", "App volumes" };
+        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Screen", "Quiet", "Master", "Apps" };
+        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Resolution", "Quiet others", "Main volume", "App volumes" };
 
         public void Sanitize()
         {
@@ -79,6 +79,7 @@ namespace Vivid
             if (q.Shows("Filter")) l.Add(new Item { Name = "Filter", Icon = Icons.Sliders, Value = () => c.FilterShowing ? c.OnScreen.Name : "Off", On = () => c.FilterShowing, Change = d => StepFilter(c, d) });
             if (q.Shows("Crosshair")) l.Add(new Item { Name = "Crosshair", Icon = Icons.Crosshair, Value = () => CrosshairName(c), On = () => c.Cross.OnScreen, Change = d => StepCrosshair(c, d) });
             if (q.Shows("Stats")) l.Add(new Item { Name = "Stats overlay", Icon = Icons.Pulse, Value = () => StatsOn(c) ? "On" : "Off", On = () => StatsOn(c), Change = d => c.SetStats(!StatsOn(c)) });
+            if (q.Shows("Screen") && (c.Settings.Screen.Picked || c.Screens.Yours != null)) l.Add(new Item { Name = "Resolution", Icon = Icons.Stretch, Value = () => c.Screens.Busy ? "Switching" : c.Screens.Wanted != null ? c.Screens.Wanted.Name : "Normal", On = () => c.Screens.Wanted != null, Change = d => c.ToggleStretch() });
             if (q.Shows("Quiet")) l.Add(new Item { Name = "Quiet others", Icon = Icons.Mute, Value = () => c.QuietNow ? "On" : "Off", On = () => c.QuietNow, Change = d => c.SetQuiet(!c.QuietNow) });
             if (q.Shows("Master") && main != null) l.Add(new Item { Name = "Main volume", Icon = Icons.Speaker, Value = () => Pct(main.Volume), Level = () => main.Volume, Change = d => c.Sound.Sys.Master = main.Volume = Snap(main.Volume, d) });
             if (q.Shows("Apps") && apps != null)

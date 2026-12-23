@@ -120,7 +120,7 @@ namespace Vivid
             Set(State.Ready, "Version " + v + " is installed. Restart " + AppInfo.Name + " to use it.");
         }
 
-        static Dictionary<string, object> Fetch(string url)
+        internal static Dictionary<string, object> Fetch(string url)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = "Vivid/" + AppInfo.Version;

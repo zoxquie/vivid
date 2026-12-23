@@ -84,6 +84,15 @@ namespace Vivid
             }
         }
 
+        public static void Mic(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c))
+            {
+                using (var path = Theme.Round(new RectangleF(r.X + r.Width * 9 / 24f, r.Y + r.Height * 3 / 24f, r.Width * 6 / 24f, r.Height * 11 / 24f), r.Width * 3 / 24f)) g.DrawPath(p, path);
+                g.DrawArc(p, Circle(r, 12, 11, 6.5f), 0, 180); Line(g, p, r, 12, 17.5f, 12, 21); Line(g, p, r, 8.5f, 21, 15.5f, 21);
+            }
+        }
+
         public static void Mute(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c)) { Poly(g, p, r, 3.5f, 9.5f, 7, 9.5f, 11.5f, 5.5f, 11.5f, 18.5f, 7, 14.5f, 3.5f, 14.5f, 3.5f, 9.5f); Line(g, p, r, 15.5f, 9.5f, 20.5f, 14.5f); Line(g, p, r, 20.5f, 9.5f, 15.5f, 14.5f); }

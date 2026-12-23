@@ -115,6 +115,7 @@ namespace Vivid
                     var x = f; bool have = Mine.Any(m => m.Address == x.Server.Address);
                     find.AddRow(new ServerRow(x.Server, () => x.Status, false, have ? "Added" : "Add", () => Keep(x.Server, x.Status), null));
                 }
+            if (failed.Length > 0) find.AddRow(new ControlRow("Look it up on BattleMetrics", () => "Opens in your browser. Copy the server's address there and paste it here.", new Button { Text = "Open", Icon = Icons.Link, IconSize = 15, Style = BtnStyle.Secondary, OnClick = () => Program.OpenUrl("https://www.battlemetrics.com/servers/rust?q=" + Uri.EscapeDataString(failed)) }, 96, 36));
             find.FooterNote = () => note;
         }
 
@@ -127,9 +128,10 @@ namespace Vivid
             Rebuild(); AskAll();
         }
 
+        string failed = "";
         void Search()
         {
-            string t = box.Text.Trim(); int id = ++job;
+            string t = box.Text.Trim(); int id = ++job; bool bad = false;
             bool address = RustQuery.TryAddress(t, out _, out _) && (t.Contains(":") || System.Text.RegularExpressions.Regex.IsMatch(t, @"\d+\.\d+\.\d+\.\d+"));
             if (!address && t.Length < 3) return;
             note = address ? "Asking the server…" : "Searching…"; Ui.Invalidate();
@@ -141,8 +143,8 @@ namespace Vivid
                     if (address) { var s = RustQuery.Find(t); l = new List<RustQuery.Found>(); if (s != null) l.Add(new RustQuery.Found { Server = s, Status = s.Now }); n = s == null ? "That server didn't answer. Check the address, or try again later." : ""; }
                     else { l = RustQuery.Search(t); n = l.Count == 0 ? "No servers with that name are online." : "Results from BattleMetrics."; }
                 }
-                catch (Exception ex) { Program.Log(ex, quiet: true); n = "Search isn't answering right now. Adding a server by its address still works."; }
-                return () => { if (id != job) return; found = l; note = n; Rebuild(); };
+                catch (Exception ex) { Program.Log(ex, quiet: true); bad = true; n = "BattleMetrics doesn't let apps search right now. Adding a server by its address works."; }
+                return () => { if (id != job) return; found = l; note = n; failed = bad ? t : ""; Rebuild(); };
             });
         }
 

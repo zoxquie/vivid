@@ -23,6 +23,8 @@ namespace Vivid
         public static bool Enabled = true;
         /// <summary>Preview renders: never animate, whatever the look says.</summary>
         public static bool Off;
+        /// <summary>How quick everything moves: 1 is normal.</summary>
+        public static float Pace = 1f;
 
         public static bool Busy
         {
@@ -71,7 +73,7 @@ namespace Vivid
             if (!Enabled || !vals.TryGetValue(key, out var e)) { vals[key] = (target, frame); return target; }
             if (e.frame == frame) return e.v; // asked again in the same frame: don't advance twice
             float v = e.v;
-            float nv = v + (target - v) * (1 - (float)Math.Exp(-speed * dt));
+            float nv = v + (target - v) * (1 - (float)Math.Exp(-speed * Pace * dt));
             if (Math.Abs(nv - target) < 0.003f) { nv = target; moving.Remove(key); }
             else moving[key] = DateTime.UtcNow;
             vals[key] = (nv, frame);

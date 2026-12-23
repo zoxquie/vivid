@@ -1,37 +1,36 @@
-<p align="center"><img src="assets/brand/mark.png" width="96" alt="Fjord Vision logo"></p>
+<p align="center"><img src="assets/brand/logo.png" width="96" alt="Batware logo"></p>
 
-# Fjord Vision — filters, crosshairs and game setups in one app
+# Batware — filters, crosshairs and game setups in one app
 
-By [fjord.wtf](https://fjord.wtf). Formerly called Vivid. Includes Fjord Sight, which used to be a separate crosshair app.
+Batware changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, a crosshair with 13,463 built-in designs and a designer, and a Boost page that sets Windows up for games. Every game can have its own setup, including a stretched resolution, that switches on when the game opens and goes away when it closes. There's also a stats overlay, a sound mixer, a Rust server page, and themes for the app itself.
 
-Fjord Vision changes the colors of your whole screen, the way the old NVIDIA game filters worked: brightness, contrast, saturation, hue and a night-vision shadow lift. It has built-in presets, your own profiles, hotkeys that work in game, an auto night mode for Rust, a crosshair with 13,463 built-in designs and a designer, and a Boost page that sets Windows up for games. Every game can have its own setup, including a stretched resolution, that switches on when the game opens and goes away when it closes. There's also a stats overlay, a sound mixer, a Rust server page, and themes for the app itself.
-
-Filters change colors at the display level and Boost changes ordinary Windows settings. Fjord Vision never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
+Filters change colors at the display level and Boost changes ordinary Windows settings. Batware never opens, reads or modifies a game's files or memory, and it doesn't inject anything into a game. Auto night mode looks at three thin lines of your screen every 2 seconds to see how bright it is, like a screenshot would, and keeps nothing.
 
 **What goes over the internet:** update checks to GitHub; a ping to 1.1.1.1 (or a server you pick) while the stats overlay shows ping; and on the Rust page, questions to your favorite servers, Steam's server list and BattleMetrics' search. Nothing about you is sent, and none of it needs an account.
 
 ## Running it
 
-1. Download `Fjord-Vision-Setup.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and run it. It installs for your account only (no admin prompt) and adds Fjord Vision to the Start menu, plus a desktop shortcut and **Start with Windows** if you leave those ticked. After that, open it from the Start menu or the desktop like any other app, or pin it to the taskbar. Uninstall it from **Settings → Apps**; that also puts back anything Boost changed. Prefer no install? `Fjord-Vision.exe` in the same release runs on its own; keep it in a folder you own, like Downloads or Documents, so it can update itself. Either way it needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows).
+1. Download `Batware-Setup.exe` from the [latest release](https://github.com/zoxquie/vivid/releases/latest) and run it. It installs for your account only (no admin prompt) and adds Batware to the Start menu, plus a desktop shortcut and **Start with Windows** if you leave those ticked. After that, open it from the Start menu or the desktop like any other app, or pin it to the taskbar. Uninstall it from **Settings → Apps**; that also puts back anything Boost changed. Prefer no install? `Batware.exe` in the same release runs on its own; keep it in a folder you own, like Downloads or Documents, so it can update itself. Either way it needs 64-bit Windows 10 or 11 (it uses the .NET Framework 4.8 that comes with Windows).
 2. The installer and exe aren't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. Pick a preset on the left or move the sliders on the right. Changes show in the big preview in the middle first: **Before** is the picture with no filter, **After** is the preset or edits you're looking at (drag the line to compare). Press **Apply** to put them on screen and save them, or **Discard** to drop them. Turn on **Apply instantly** to skip that step. Hotkeys and the tray menu always apply straight away.
 
-Closing the window keeps Fjord Vision running in the tray so your filters stay on. To quit, right-click the tray icon and choose **Quit**. Quitting always puts your screen back to normal.
+Closing the window keeps Batware running in the tray so your filters stay on. To quit, right-click the tray icon and choose **Quit**. Quitting always puts your screen back to normal.
 
 ## Features
 
 - **Home:** the game you're in, what's switched on, how busy the PC is, and **Game ready**, which turns on your filter and crosshair and boosts the PC.
 - **Games:** give each game its own filter, crosshair, resolution, power plan, stats overlay and quiet mode. It switches on when the game comes to the front. Alt-tab and your desktop looks normal again; close the game and the resolution and volumes go back. If you pick a filter or crosshair yourself while playing, your pick wins until the game closes.
-  - **Stretched resolution:** only sizes your monitor offers are listed. Missing 1440 × 1080? Add it as a custom resolution in the NVIDIA panel. Games in exclusive fullscreen choose their own resolution, so pick the same one there. The change is never saved in Windows, and it's put back even after a crash.
   - **Play** sets the resolution first and then starts the game, through Steam if it's a Steam game.
-- **Stats overlay:** FPS, ping, CPU, GPU, GPU temperature (NVIDIA), memory, time played and a clock, in any corner, as a list or one line. It's a window on top like the crosshair. `Ctrl+Alt+S` shows and hides it once you've used it.
+- **Resolution:** switch to a stretched or lower resolution with one click or key. The first time you use a size it asks whether it looks right and goes back by itself if you don't answer. Choose the refresh rate, and whether a different shape is stretched or gets black bars. Only sizes your monitor offers are listed; missing ones can be added as custom resolutions in the NVIDIA panel. Games in exclusive fullscreen choose their own resolution, so pick the same one there. Nothing is saved in Windows, and it's put back even after a crash.
+- **Keybinds:** set a key for volumes (everything, every app, only the game, everything but the game, one app), the microphone, saved mixes, resolutions, filters, brightness, night vision, the overlay, the crosshair and more. Hold a volume key and it keeps going. The built-in keys are on the same page.
+- **Stats overlay:** FPS with a graph of the last minute, 1% low, frame time, ping, CPU, GPU, GPU temperature (NVIDIA), memory, download speed, time played and a clock. Four styles (panel, bar, tiles, plain), any corner and distance, your own color. It's a window on top like the crosshair. `Ctrl+Alt+S` shows and hides it once you've used it.
   - **FPS needs one permission.** Frame times come from Windows' own graphics log, which only some users may read. **Allow** adds you to the built-in *Performance Log Users* group (Windows asks you to confirm), then sign out and in once. It counts DirectX 10, 11 and 12 games.
 - **Quick menu:** `F10` opens a small panel over the game to change the filter, crosshair, stats overlay, quiet mode and volumes. Arrow keys choose and change, the game stays in front, and the mouse works too when the game shows its cursor. Those four keys are taken only while it's open. It can't be seen over exclusive fullscreen; use borderless. Pick its side, size and contents on its page.
 - **History:** notes average FPS, 1% lows, the longest hitch, load, temperature and time played for each session of 2 minutes or more, with a chart. Compare two sessions to see whether a setting helped, along with what was set differently. Kept only on your PC, in `%AppData%\Vivid\history.json`. FPS needs the permission described above.
-- **Sound:** a volume for every app, and **Turn other apps down**, which leaves only your game loud. Mark apps like Discord to keep them loud too. `Ctrl+Alt+M` once you've used it. Volumes are put back when you turn it off, when you quit, or at the next start after a crash.
-- **Rust:** favorite servers with players, queue, wipe time and ping, a **Join** button, server search, and a countdown to the monthly forced wipe (first Thursday, about 7 PM UK time; Facepunch can move it).
-- **Setup codes:** put filters, crosshairs, a game setup, the overlay and the theme into one `FJORD1:…` code or a `.fjord` file. Pasting one shows what's in it and asks first. A code is only settings: it can't run anything and never contains your folders.
-- **Themes (Settings → Look):** ten colors or your own, five base colors, corners, size, font, side bar, start page and which pages you see.
+- **Sound:** the main volume, the microphone and every app, **saved mixes** you can load with a click or key, and **Turn other apps down**, which leaves only your game loud. Mark apps like Discord to keep them loud too. `Ctrl+Alt+M` once you've used it. Volumes are put back when you turn it off, when you quit, or at the next start after a crash.
+- **Rust:** favorite servers with players, queue, wipe time and ping, a **Join** button, adding by address, and a countdown to the monthly forced wipe (first Thursday, about 7 PM UK time; Facepunch can move it).
+- **Setup codes:** put filters, crosshairs, a game setup, the overlay and the theme into one `BATWARE1:…` code or a `.batware` file. Pasting one shows what's in it and asks first. A code is only settings: it can't run anything and never contains your folders.
+- **Themes (Settings → Look):** ten colors or your own, a second color for fades, five base colors or your own, glow, panel lines, text brightness, corners, size, font, animation speed, which side the side bar is on, the order of its pages (right-click one), the switches on Home, and where and how on-screen messages show.
 - **Moving backgrounds (Settings → Background):** Nebula, Galaxy, Northern lights, Star flight, Liquid metal, Ink, Water, Flow, Silk, Embers, Snowfall, Rain on glass, Neon grid and Contour map, or your own picture, GIF or video. Set speed, brightness, detail, stars and colors, shuffle a random one, and save your favorites. They react to your mouse, and panels on top are frosted glass. Your graphics card draws them; they stop as soon as another window or a game is in front. Without a DirectX 10 card, or with **Use the graphics card** off, the background stands still.
 - **Light on your PC:** pages load when you open them and are dropped when the window closes to the tray. There it does nothing until a game opens or you press a key. **Settings → General** shows what the app is using.
 - **Filters:** Brightness, Contrast, Shadows, Highlights, Saturation, Temperature, Tint, Hue rotation and Night vision. Click any number to type a value, double-click a slider to reset it, or use **Reset all**.
@@ -50,7 +49,7 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   - **Design** your own from lines, a dot, a circle, 12 shapes, an outline, a glow and 11 animations. **Live on screen** shows your edits over the game as you make them.
   - **Size, place and monitor**, and **Only while you play** to hide it on the desktop.
   - **Hotkeys:** `Ctrl+Alt+X` show/hide, `Ctrl+Alt+N` next, `Ctrl+Alt+B` previous. They're only taken once you've picked a crosshair.
-  - **Coming from Fjord Sight or Crosshair Studio?** The first start copies your crosshairs, the one in use, its size and place, and your hotkeys. Share codes (`XHS1-…`) and backups from there work here too. A card on the page then offers to remove the old app.
+  - **Coming from the separate crosshair app (Fjord Sight or Crosshair Studio)?** The first start copies your crosshairs, the one in use, its size and place, and your hotkeys. Share codes (`XHS1-…`) and backups from there work here too. A card on the page then offers to remove the old app.
 - **Boost (Boost page):** One button sets Windows up for games, and **Undo everything** puts each setting back exactly as it was. No admin needed. Expect steadier frames rather than a much higher FPS number.
   - **Windows Game Mode** on, **Game Bar recording** off, **transparency effects** off.
   - **Full power while you play:** switches to the High performance plan while a game from your list is in front, and back about 20 seconds after you leave it. It doesn't replace a plan you picked yourself, stays off on battery, and isn't offered on 12 and 16-core X3D Ryzens, which need the Balanced plan.
@@ -60,7 +59,7 @@ Closing the window keeps Fjord Vision running in the tray so your filters stay o
   - **Old temporary files:** deletes files in your temp folder that nothing has touched for a week. This frees space and can't be undone.
 - **Color blind modes:** Red, green and blue, with a strength slider, on top of every profile (**Settings → Color vision**).
 - **Smooth changes:** Profiles fade into each other instead of snapping. Turn it off in **Settings → Behavior**.
-- **Automatic updates:** Fjord Vision checks this repository's releases, downloads the new version and swaps it in place, whatever you named the file. A **Restart to update** button appears when it's ready. Turn it off or check by hand in **Settings → Updates**.
+- **Automatic updates:** Batware checks this repository's releases, downloads the new version and swaps it in place, whatever you named the file. A **Restart to update** button appears when it's ready. Turn it off or check by hand in **Settings → Updates**.
 - **On-screen messages:** A short message appears when a hotkey switches something while you're in game.
 - **Tray, start with Windows, start minimized, single instance.**
 
@@ -91,11 +90,11 @@ They're HLSL shaders in `assets/shaders/backdrops.hlsl`. `tools/shaders/build.sh
 | Night vision, shadows, highlights | Yes (always use the gamma ramp) | Yes |
 | Exclusive fullscreen games | Usually no; run the game in borderless or windowed mode | Yes |
 
-**Strong night vision limited?** By default Windows limits how far gamma curves can move. Fjord Vision applies the strongest curve Windows accepts and tells you when it's capped. **Settings → Full gamma range → Unlock** sets the `GdiIcmGammaRange` registry value. This needs admin approval and a restart.
+**Strong night vision limited?** By default Windows limits how far gamma curves can move. Batware applies the strongest curve Windows accepts and tells you when it's capped. **Settings → Full gamma range → Unlock** sets the `GdiIcmGammaRange` registry value. This needs admin approval and a restart.
 
 ## Safety
 
-- Fjord Vision records what it changed before it changes the display. If it ever crashes, the next launch puts your gamma and NVIDIA vibrance back the way they were. The screen-matrix effect ends on its own when the process exits.
+- Batware records what it changed before it changes the display. If it ever crashes, the next launch puts your gamma and NVIDIA vibrance back the way they were. The screen-matrix effect ends on its own when the process exits.
 - **Settings → Restore normal colors** resets everything right away.
 - Settings live in `%AppData%\Vivid\settings.json` (the folder kept its old name so nothing is lost when you update). Errors, if any, are written to `error.log` in the same folder.
 - Overlays and color filters are generally allowed, but every game sets its own rules. Check yours if you're unsure.
@@ -129,29 +128,33 @@ Code layout:
 | `src/AutoNight.cs` | Auto night mode: reading how bright the screen is and deciding day or night |
 | `src/GameWatch.cs` | Which program is in front |
 | `src/Sight.cs`, `src/SightDraw.cs` | What a crosshair is, its share codes, and drawing it |
-| `src/Crosshairs.cs` | The crosshair on screen, My crosshairs, and moving in from Fjord Sight |
+| `src/Crosshairs.cs` | The crosshair on screen, My crosshairs, and moving in from the old crosshair app |
 | `src/CrosshairPage.cs`, `src/CrosshairParts.cs` | The Crosshair page |
 | `tools/crosshairs` | Writes the built-in list, `assets/crosshairs.gz` (`node tools/crosshairs/make.js`) |
 | `src/Boost.cs` | The Boost settings, their undo, and cleaning old temporary files |
 | `src/BoostWindows.cs`, `src/BoostPage.cs` | The Windows calls behind Boost, and its page |
 | `src/Overlays.cs` | The click-through overlay window and the on-screen messages |
+| `src/Keybinds.cs` | Everything a key can do, and the Keybinds and Resolution pages |
+| `src/GameSetups.cs` | Setups per game, and changing the resolution safely |
+| `src/Sound.cs`, `src/Stats.cs` | Volumes and mixes; the stats overlay |
+| `src/Mover.cs` | Moves an install from before 4.0 to its new name |
 | `src/AppController.cs` | App state, profiles and hotkeys |
-| `src/AppInfo.cs` | Name, version, fjord.wtf link and the GitHub repo used for updates |
+| `src/AppInfo.cs` | Name, version and the GitHub repo used for updates |
 | `src/MainForm.cs`, `src/Pages.cs`, `src/Layout.cs`, `src/Widgets.cs` | The custom-drawn UI |
 
 ## Releasing a new version
 
-Releases are built by GitHub Actions, and every copy of Fjord Vision (and of Vivid 1.3 and later) updates itself from the latest one.
+Releases are built by GitHub Actions, and every copy of Batware (and of Vivid 1.3 and later) updates itself from the latest one.
 
 1. Raise `Version` in `src/AppInfo.cs` (for example `2.2.0` → `2.2.1`).
 2. Commit and push to `main`.
 
-The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.2.1` with the installer `Fjord-Vision-Setup.exe` (built from `installer/FjordVision.nsi` with NSIS) and two copies of the exe: `Fjord-Vision.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
+The workflow sees a version that hasn't been released yet, builds with `build.sh`, runs the tests and publishes release `v2.2.1` with the installer `Batware-Setup.exe` (built from `installer/Batware.nsi` with NSIS) and two copies of the exe: `Batware.exe` for people who don't want to install and `Vivid.exe`, the name the built-in updater looks for. Pushes that don't change the version don't publish anything.
 
 ## Branding
 
-The logo is `assets/brand/fjord-logo.jpg`. `python3 tools/make_icon.py` makes the app icon (`assets/fjord-vision.ico`), the window and tray icon (`assets/brand/window.ico`) and the badge drawn in the app (`assets/brand/mark.png`) from it.
+The logo is drawn by `python3 tools/make_icon.py`, which writes the app icon (`assets/batware.ico`), the window and tray icon (`assets/brand/window.ico`) and the one drawn in the app (`assets/brand/mark.png`).
 
-Inside the code the app is still called Vivid: the assembly, the `Vivid.exe` build output, the `%AppData%\Vivid` folder and the single-instance names. Keep them, or copies installed before the rebrand stop updating.
+Inside the code the app is still called Vivid: the assembly, the `Vivid.exe` build output, the `%AppData%\Vivid` folder and the single-instance names. Keep them, or copies installed under an earlier name stop updating. An older installed copy updates itself first and then moves to the Batware folder on its next start, with its settings, shortcuts and startup choice.
 
 To build locally on Linux: `apt install dotnet-sdk-8.0 mono-devel`, then `./build.sh` (tests: `tests/run.sh`).

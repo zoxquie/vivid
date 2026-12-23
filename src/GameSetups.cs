@@ -25,6 +25,8 @@ namespace Vivid
         /// <summary>0: leave the screen's resolution alone.</summary>
         public int Width { get; set; }
         public int Height { get; set; }
+        /// <summary>0: as close as possible to what the screen runs at.</summary>
+        public int Hz { get; set; }
         public GameChoice Power { get; set; }
         public GameChoice Stats { get; set; }
         /// <summary>Turn other apps down while it runs.</summary>
@@ -38,7 +40,7 @@ namespace Vivid
 
         public void Sanitize()
         {
-            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? "";
+            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Hz = Math.Max(0, Math.Min(1000, Hz));
             if (Width < 640 || Height < 480 || Width > 16384 || Height > 16384) Width = Height = 0;
             if (!Enum.IsDefined(typeof(GameChoice), Power)) Power = GameChoice.Keep;
             if (!Enum.IsDefined(typeof(GameChoice), Stats)) Stats = GameChoice.Keep;
@@ -64,20 +66,28 @@ namespace Vivid
         }
     }
 
+    /// <summary>How a smaller picture is put on the monitor.</summary>
+    public enum Fill { Stretch, KeepShape, Leave }
+
     /// <summary>The part that really changes the monitor, so tests can use a pretend one.</summary>
     public interface IScreens
     {
         /// <summary>The monitor a window is on, or the main one.</summary>
         string DeviceOf(IntPtr window);
+        List<(string device, string name)> Monitors();
         ScreenMode Current(string device);
+        /// <summary>The size and rate Windows goes back to.</summary>
+        ScreenMode Normal(string device);
         /// <summary>Every size this monitor offers, each at its fastest rate.</summary>
         List<ScreenMode> Modes(string device);
-        /// <summary>Until the PC restarts or <see cref="Restore"/> is called. Never saved in Windows.</summary>
-        bool Set(string device, ScreenMode m);
+        /// <summary>The rates one size can do, fastest first.</summary>
+        List<int> Rates(string device, int w, int h);
+        /// <summary>Until the PC restarts or <see cref="Restore"/> is called. Never saved in Windows. Hz 0: the best one that works.</summary>
+        bool Set(string device, ScreenMode m, Fill fill);
         void Restore(string device);
     }
 
-    public sealed class WindowsScreens : IScreens
+    public sealed unsafe class WindowsScreens : IScreens
     {
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct DEVMODE
@@ -96,102 +106,223 @@ namespace Vivid
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr param);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, IntPtr dm, IntPtr hwnd, uint flags, IntPtr param);
+        [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+        [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint paths, byte* p, ref uint modes, byte* m, IntPtr topology);
+        [DllImport("user32.dll")] static extern int SetDisplayConfig(uint paths, byte* p, uint modes, byte* m, uint flags);
+        [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte* info);
 
-        const uint BPP = 0x40000, W_ = 0x80000, H_ = 0x100000, HZ = 0x400000, FIXED = 0x20000000, INTERLACED = 2, TEST = 2, STRETCH = 1;
+        const uint BPP = 0x40000, W_ = 0x80000, H_ = 0x100000, HZ = 0x400000, FIXED = 0x20000000, INTERLACED = 2, TEST = 2;
         static DEVMODE New() => new DEVMODE { Size = (ushort)Marshal.SizeOf(typeof(DEVMODE)) };
 
         public string DeviceOf(IntPtr window) => (window == IntPtr.Zero ? Screen.PrimaryScreen : Screen.FromHandle(window)).DeviceName;
 
-        public ScreenMode Current(string device)
+        public List<(string device, string name)> Monitors()
+        {
+            var l = Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.DeviceName, StringComparer.Ordinal).ToList();
+            return l.Select((s, i) => (s.DeviceName, l.Count == 1 ? "Your screen" : s.Primary ? "Main screen" : "Screen " + (i + 1))).ToList();
+        }
+
+        static ScreenMode Read(string device, int which)
         {
             var m = New();
-            return EnumDisplaySettings(device, -1, ref m) ? new ScreenMode((int)m.W, (int)m.H, (int)m.Hz) : null;
+            return EnumDisplaySettings(device, which, ref m) && m.W > 0 ? new ScreenMode((int)m.W, (int)m.H, (int)m.Hz) : null;
+        }
+        public ScreenMode Current(string device) => Read(device, -1);
+        public ScreenMode Normal(string device) => Read(device, -2) ?? Current(device);
+
+        static IEnumerable<DEVMODE> All(string device)
+        {
+            var now = New(); EnumDisplaySettings(device, -1, ref now);
+            var m = New();
+            for (int i = 0; EnumDisplaySettings(device, i, ref m); i++)
+                if ((m.DisplayFlags & INTERLACED) == 0 && m.BitsPerPel == now.BitsPerPel && m.W >= 800 && m.H >= 600) yield return m;
         }
 
         public List<ScreenMode> Modes(string device)
         {
             var best = new Dictionary<(int, int), int>();
-            var now = New(); EnumDisplaySettings(device, -1, ref now);
-            var m = New();
-            for (int i = 0; EnumDisplaySettings(device, i, ref m); i++)
-            {
-                if ((m.DisplayFlags & INTERLACED) != 0 || m.BitsPerPel != now.BitsPerPel || m.W < 800 || m.H < 600) continue;
-                var k = ((int)m.W, (int)m.H);
-                if (!best.TryGetValue(k, out int hz) || hz < m.Hz) best[k] = (int)m.Hz;
-            }
+            foreach (var m in All(device)) { var k = ((int)m.W, (int)m.H); if (!best.TryGetValue(k, out int hz) || hz < m.Hz) best[k] = (int)m.Hz; }
             return best.Select(b => new ScreenMode(b.Key.Item1, b.Key.Item2, b.Value)).OrderByDescending(x => x.W * (long)x.H).ThenByDescending(x => x.W).ToList();
         }
+        public List<int> Rates(string device, int w, int h) => All(device).Where(m => m.W == w && m.H == h).Select(m => (int)m.Hz).Distinct().OrderByDescending(x => x).ToList();
 
-        public bool Set(string device, ScreenMode s)
+        public bool Set(string device, ScreenMode s, Fill fill)
         {
             var m = New();
             if (!EnumDisplaySettings(device, -1, ref m)) return false;
-            m.W = (uint)s.W; m.H = (uint)s.H;
-            uint basic = BPP | W_ | H_;
-            // best first: fastest rate and stretched over the whole screen, then with less asked of the driver
-            foreach (var (hz, stretch) in new[] { (true, true), (true, false), (false, true), (false, false) })
+            var log = new System.Text.StringBuilder(s.W + "x" + s.H + ":");
+            // the rate asked for, or the closest to what the screen runs at now; then slower ones; then whatever Windows likes
+            var rates = Rates(device, s.W, s.H); int want = s.Hz > 1 ? s.Hz : (int)m.Hz;
+            foreach (int hz in rates.OrderBy(r => Math.Abs(r - want)).Take(4).Concat(new[] { 0 }))
             {
-                if (hz && s.Hz <= 1) continue;
-                m.Fields = basic | (hz ? HZ : 0) | (stretch ? FIXED : 0);
-                m.Hz = hz ? (uint)s.Hz : 0; m.FixedOutput = stretch ? STRETCH : 0;
-                if (ChangeDisplaySettingsEx(device, ref m, IntPtr.Zero, TEST, IntPtr.Zero) != 0) continue;
-                if (ChangeDisplaySettingsEx(device, ref m, IntPtr.Zero, 0, IntPtr.Zero) == 0) return true;
+                m.W = (uint)s.W; m.H = (uint)s.H; m.Hz = (uint)hz; m.FixedOutput = 0;
+                m.Fields = BPP | W_ | H_ | (hz > 0 ? HZ : 0);
+                int r = ChangeDisplaySettingsEx(device, ref m, IntPtr.Zero, TEST, IntPtr.Zero);
+                if (r == 0) r = ChangeDisplaySettingsEx(device, ref m, IntPtr.Zero, 0, IntPtr.Zero);
+                log.Append(' ').Append(hz).Append("Hz=").Append(r);
+                if (r != 0) continue;
+                // drivers sometimes say yes and do something else: look
+                for (int i = 0; i < 20; i++) { var now = Current(device); if (now != null && now.W == s.W && now.H == s.H) { if (fill != Fill.Leave) Scale(device, fill == Fill.Stretch ? 3u : 4u); return true; } System.Threading.Thread.Sleep(50); }
+                log.Append("(ignored)");
             }
+            Program.Log(new InvalidOperationException("resolution " + log), quiet: true);
             return false;
         }
 
-        public void Restore(string device) => ChangeDisplaySettingsEx(device, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        /// <summary>
+        /// Tells the graphics driver to fill the screen (or keep the shape), the setting the NVIDIA and AMD panels
+        /// call scaling. Checked first and not saved, so a driver that doesn't want to simply keeps its own.
+        /// </summary>
+        static void Scale(string device, uint how)
+        {
+            try
+            {
+                if (GetDisplayConfigBufferSizes(2, out uint np, out uint nm) != 0) return;
+                var pb = new byte[np * 72]; var mb = new byte[nm * 64];
+                fixed (byte* p = pb) fixed (byte* m = mb)
+                {
+                    if (QueryDisplayConfig(2, ref np, p, ref nm, m, IntPtr.Zero) != 0) return;
+                    bool changed = false;
+                    for (uint i = 0; i < np; i++)
+                    {
+                        byte* path = p + i * 72; byte* info = stackalloc byte[84];
+                        for (int k = 0; k < 84; k++) info[k] = 0;
+                        *(uint*)info = 1; *(uint*)(info + 4) = 84; *(long*)(info + 8) = *(long*)path; *(uint*)(info + 16) = *(uint*)(path + 8);
+                        if (DisplayConfigGetDeviceInfo(info) != 0 || new string((char*)(info + 20)) != device) continue;
+                        uint* scaling = (uint*)(path + 44);
+                        if (*scaling != how) { *scaling = how; changed = true; }
+                    }
+                    if (!changed) return;
+                    const uint supplied = 0x20, allow = 0x400;
+                    if (SetDisplayConfig(np, p, nm, m, 0x40 | supplied | allow) == 0) SetDisplayConfig(np, p, nm, m, 0x80 | supplied | allow);
+                }
+            }
+            catch (Exception ex) { Program.Log(ex, quiet: true); }
+        }
+
+        public void Restore(string device) { if (ChangeDisplaySettingsEx(device, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero) != 0) ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero); }
     }
 
     public sealed class PretendScreens : IScreens
     {
         public ScreenMode Now = new ScreenMode(2560, 1440, 165), Home = new ScreenMode(2560, 1440, 165);
-        public List<ScreenMode> All = new List<ScreenMode> { new ScreenMode(2560, 1440, 165), new ScreenMode(1920, 1440, 165), new ScreenMode(1920, 1080, 165), new ScreenMode(1680, 1050, 144), new ScreenMode(1440, 1080, 165), new ScreenMode(1280, 1024, 165), new ScreenMode(1280, 960, 165) };
-        public int Changes;
+        public List<ScreenMode> All = new List<ScreenMode> { new ScreenMode(2560, 1440, 165), new ScreenMode(1920, 1440, 165), new ScreenMode(1920, 1080, 165), new ScreenMode(1680, 1050, 144), new ScreenMode(1440, 1080, 165), new ScreenMode(1280, 1024, 165), new ScreenMode(1280, 960, 165), new ScreenMode(1024, 768, 120) };
+        public int Changes; public Fill Fill;
         public string DeviceOf(IntPtr w) => "1";
+        public List<(string device, string name)> Monitors() => new List<(string, string)> { ("1", "Your screen") };
         public ScreenMode Current(string d) => Now;
+        public ScreenMode Normal(string d) => Home;
         public List<ScreenMode> Modes(string d) => All;
-        public bool Set(string d, ScreenMode m) { if (!All.Any(a => a.W == m.W && a.H == m.H)) return false; Now = m; Changes++; return true; }
+        public List<int> Rates(string d, int w, int h) => All.Where(m => m.W == w && m.H == h).SelectMany(m => new[] { m.Hz, 60 }).ToList();
+        public bool Set(string d, ScreenMode m, Fill f) { if (!All.Any(a => a.W == m.W && a.H == m.H)) return false; Now = new ScreenMode(m.W, m.H, m.Hz > 0 ? m.Hz : 165); Fill = f; Changes++; return true; }
         public void Restore(string d) { Now = Home; Changes++; }
     }
 
+    /// <summary>What the Resolution page remembers.</summary>
+    public sealed class ScreenSettings
+    {
+        /// <summary>The size your key and the Home tile switch to. 0: none picked yet.</summary>
+        public int W { get; set; }
+        public int H { get; set; }
+        /// <summary>0: as close as possible to what the screen runs at.</summary>
+        public int Hz { get; set; }
+        public Fill Fill { get; set; }
+        /// <summary>Sizes you said look right, so they aren't asked about again.</summary>
+        public List<string> Good { get; set; } = new List<string>();
+        /// <summary>Back to normal while you alt-tab out of a game.</summary>
+        public bool DesktopNormal { get; set; }
+        public void Sanitize() { if (W < 640 || H < 480 || W > 16384 || H > 16384) W = H = 0; Hz = Math.Max(0, Math.Min(1000, Hz)); if (!Enum.IsDefined(typeof(Fill), Fill)) Fill = Fill.Stretch; Good = (Good ?? new List<string>()).Where(g => !string.IsNullOrEmpty(g)).Distinct().Take(60).ToList(); }
+        public bool Picked => W > 0;
+    }
+
     /// <summary>
-    /// Changes the resolution while a game runs and always puts it back: when the game closes, when the app closes,
-    /// and the next time the app starts if it was cut off.
+    /// Changes the resolution and always puts it back: when you say so, when the game or the app closes, and the next
+    /// time the app starts if it was cut off. Two things can ask for a size, you and the running game; the last one to
+    /// ask wins, and when it's done the other's comes back.
     /// </summary>
     public sealed class ScreenSwitcher
     {
-        readonly AppSettings set; readonly Action saveNow;
+        readonly AppSettings set; readonly Action saveNow; readonly object io = new object();
         public readonly IScreens Sys;
+        /// <summary>Raised just before the normal resolution is left.</summary>
+        public event Action Leaving;
+        /// <summary>Raised when a switch is done.</summary>
+        public event Action Switched;
         public ScreenSwitcher(AppSettings s, IScreens sys, Action save) { set = s; Sys = sys; saveNow = save; }
 
         public bool Changed => set.ScreenChanged.Length > 0;
+        public bool Busy { get; private set; }
+        /// <summary>What's asked for right now, or null for the normal one.</summary>
+        public ScreenMode Yours { get; private set; }
+        public ScreenMode Games { get; private set; }
+        public ScreenMode Wanted => Games ?? Yours;
+        public string Device { get; private set; } = "";
+        string wantDevice = ""; int turn;
 
-        public bool Apply(int w, int h, IntPtr window)
+        /// <summary>"done" hears whether the screen really changed. Without a window to wait for (tests) it happens straight away.</summary>
+        public void SetYours(ScreenMode m, string device, Action<bool> done = null)
         {
-            try
-            {
-                string dev = Changed ? set.ScreenChanged : Sys.DeviceOf(window);
-                var now = Sys.Current(dev);
-                if (now == null) return false;
-                if (now.W == w && now.H == h) return true;
-                var mode = Sys.Modes(dev).FirstOrDefault(m => m.W == w && m.H == h);
-                if (mode == null) return false;
-                bool first = !Changed;
-                if (first) { set.ScreenChanged = dev; saveNow(); } // on disk before the screen changes
-                if (Sys.Set(dev, mode)) return true;
-                if (first) { set.ScreenChanged = ""; saveNow(); }
-            }
-            catch (Exception ex) { Program.Log(ex, quiet: true); }
-            return false;
+            if (Games != null) { Overruled = true; Games = null; } // you pressed it while playing: that wins until the game closes
+            Yours = m; Go(m, device, done);
+        }
+        /// <summary>You changed the resolution yourself while a game had its own.</summary>
+        public bool Overruled { get; set; }
+        public void SetGame(ScreenMode m, IntPtr window, Action<bool> done = null)
+        {
+            if (m == null && Games == null) { done?.Invoke(true); return; }
+            Games = m; Go(Wanted, m == null ? null : Changed ? set.ScreenChanged : Sys.DeviceOf(window), done);
         }
 
+        void Go(ScreenMode m, string device, Action<bool> done)
+        {
+            string dev = !string.IsNullOrEmpty(device) ? device : Changed ? set.ScreenChanged : wantDevice.Length > 0 ? wantDevice : Sys.DeviceOf(IntPtr.Zero);
+            if (m == null && !Changed) { done?.Invoke(true); return; }
+            if (m != null)
+            {
+                // the note to put it back is on disk before anything changes
+                if (Changed && set.ScreenChanged != dev) RestoreNow();
+                if (!Changed) { Leaving?.Invoke(); set.ScreenChanged = dev; saveNow(); }
+                wantDevice = dev;
+            }
+            int my = ++turn; Busy = true; var fill = set.Screen.Fill; string back = set.ScreenChanged; bool ok = false;
+            void Work()
+            {
+                lock (io)
+                {
+                    if (my != turn) { ok = true; return; } // a newer wish came in while this one waited
+                    try
+                    {
+                        if (m == null) { Sys.Restore(back); ok = true; return; }
+                        var now = Sys.Current(dev);
+                        ok = now != null && now.W == m.W && now.H == m.H && (m.Hz <= 1 || now.Hz == m.Hz) || Sys.Set(dev, m, fill);
+                        if (!ok) Sys.Restore(back);
+                    }
+                    catch (Exception ex) { Program.Log(ex, quiet: true); }
+                }
+            }
+            void Done()
+            {
+                if (my != turn) { done?.Invoke(ok); return; }
+                Busy = false; Device = dev;
+                if (m == null || !ok) { set.ScreenChanged = ""; if (!ok) { if (m == Games) Games = null; if (m == Yours) Yours = null; } saveNow(); }
+                done?.Invoke(ok); Switched?.Invoke();
+            }
+            var ui = System.Threading.SynchronizationContext.Current;
+            if (!Native.IsWindows || ui == null) { Work(); Done(); return; }
+            System.Threading.ThreadPool.QueueUserWorkItem(_ => { Work(); ui.Post(o => Done(), null); });
+        }
+
+        void RestoreNow()
+        {
+            lock (io) try { Sys.Restore(set.ScreenChanged); } catch (Exception ex) { Program.Log(ex, quiet: true); }
+            set.ScreenChanged = ""; saveNow();
+        }
+
+        /// <summary>Straight away, whatever was asked for: closing, crashed, or left over from last time.</summary>
         public void Restore()
         {
-            if (!Changed) return;
-            try { Sys.Restore(set.ScreenChanged); } catch (Exception ex) { Program.Log(ex, quiet: true); }
-            set.ScreenChanged = "";
-            saveNow();
+            turn++; Busy = false; Yours = Games = null;
+            if (Changed) RestoreNow();
         }
     }
 
@@ -253,7 +384,18 @@ namespace Vivid
         readonly AppController ctl;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 3000 };
         readonly System.Windows.Forms.Timer waitTimer = new System.Windows.Forms.Timer { Interval = 180000 };
+        /// <summary>Leaving the game for less than this doesn't touch the resolution.</summary>
+        readonly System.Windows.Forms.Timer deskTimer = new System.Windows.Forms.Timer { Interval = 2500 };
         [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+
+        /// <summary>Puts the running game's resolution on screen, or your own when it has none.</summary>
+        void Size(IntPtr hwnd)
+        {
+            var g = Setup; deskTimer.Stop();
+            if (ctl.Screens.Overruled) return;
+            if (g == null || !g.HasSize) { ctl.Screens.SetGame(null, hwnd); return; }
+            ctl.Screens.SetGame(new ScreenMode(g.Width, g.Height, g.Hz), hwnd, ok => { if (!ok) ctl.RaiseToast("Your monitor didn't accept " + g.Width + " × " + g.Height); });
+        }
 
         public string Running { get; private set; } = "";
         public GameSetup Setup { get; private set; }
@@ -270,7 +412,8 @@ namespace Vivid
         {
             ctl = c;
             timer.Tick += (s, e) => Check();
-            waitTimer.Tick += (s, e) => { waitTimer.Stop(); if (Running.Length == 0) ctl.Screens.Restore(); }; // it never opened
+            waitTimer.Tick += (s, e) => { waitTimer.Stop(); if (Running.Length == 0) ctl.Screens.SetGame(null, IntPtr.Zero); }; // it never opened
+            deskTimer.Tick += (s, e) => { deskTimer.Stop(); if (Running.Length > 0 && !InFront && ctl.Settings.Screen.DesktopNormal) ctl.Screens.SetGame(null, IntPtr.Zero); };
         }
 
         public GameSetup SetupFor(string program)
@@ -290,9 +433,9 @@ namespace Vivid
 
         public void FrontChanged()
         {
-            if (!ctl.GameInFront) return;
+            if (!ctl.GameInFront) { if (Running.Length > 0 && ctl.Settings.Screen.DesktopNormal && ctl.Screens.Games != null) deskTimer.Start(); return; }
             string g = ctl.Games.Front;
-            if (string.Equals(g, Running, StringComparison.OrdinalIgnoreCase)) { window = ctl.Games.FrontWindow; return; }
+            if (string.Equals(g, Running, StringComparison.OrdinalIgnoreCase)) { window = ctl.Games.FrontWindow; if (deskTimer.Enabled || (Setup != null && Setup.HasSize && ctl.Screens.Games == null && ctl.Settings.Screen.DesktopNormal)) Size(window); return; }
             Begin(g, ctl.Games.FrontWindow);
         }
 
@@ -301,10 +444,9 @@ namespace Vivid
             bool switching = Running.Length > 0;
             Running = program; window = hwnd; Setup = SetupFor(program); Since = DateTime.Now;
             FilterHeld = CrosshairHeld = StatsHeld = false;
-            waitTimer.Stop();
+            waitTimer.Stop(); ctl.Screens.Overruled = false;
             if (Setup.Path.Length == 0 && !GameLauncher.IsRust(program)) { string p = ctl.Games.FrontPath; if (p.Length > 0) { Setup.Path = p; ctl.SaveSoon(); } }
-            if (Setup.HasSize) { if (!ctl.Screens.Apply(Setup.Width, Setup.Height, hwnd)) ctl.RaiseToast("Your monitor didn't accept " + Setup.Width + " × " + Setup.Height); }
-            else ctl.Screens.Restore(); // left over from Play or from the game before this one
+            Size(hwnd);
             if (Setup.Quiet) ctl.SetQuiet(true, auto: true); else if (switching) ctl.EndAutoQuiet();
             timer.Start();
             Changed?.Invoke();
@@ -332,7 +474,8 @@ namespace Vivid
             timer.Stop();
             Running = ""; Setup = null; window = IntPtr.Zero;
             FilterHeld = CrosshairHeld = StatsHeld = false;
-            ctl.Screens.Restore();
+            deskTimer.Stop(); ctl.Screens.Overruled = false;
+            ctl.Screens.SetGame(null, IntPtr.Zero);
             ctl.EndAutoQuiet();
             Changed?.Invoke();
         }
@@ -340,9 +483,9 @@ namespace Vivid
         /// <summary>The setup of the running game was edited: bring what's on screen in line.</summary>
         public void SetupEdited(GameSetup g)
         {
-            if (Setup != g) return;
+            if (Setup != g) return; ctl.Screens.Overruled = false;
             FilterHeld = CrosshairHeld = StatsHeld = false;
-            if (g.HasSize) ctl.Screens.Apply(g.Width, g.Height, window); else ctl.Screens.Restore();
+            Size(window);
             if (g.Quiet) ctl.SetQuiet(true, auto: true); else ctl.EndAutoQuiet();
         }
 
@@ -352,12 +495,12 @@ namespace Vivid
             var g = SetupFor(program);
             string cmd = GameLauncher.CommandFor(g);
             if (cmd == null || Running.Length > 0) return false;
-            if (g.HasSize) ctl.Screens.Apply(g.Width, g.Height, IntPtr.Zero);
-            if (!GameLauncher.Start(cmd)) { ctl.Screens.Restore(); return false; }
-            waitTimer.Stop(); waitTimer.Start();
+            void Launch() { if (!GameLauncher.Start(cmd)) { ctl.Screens.SetGame(null, IntPtr.Zero); ctl.RaiseToast("Couldn't start " + GameWatch.Pretty(program)); return; } waitTimer.Stop(); waitTimer.Start(); }
+            // the game starts once the screen is ready, so it opens at the right size
+            if (g.HasSize) ctl.Screens.SetGame(new ScreenMode(g.Width, g.Height, g.Hz), IntPtr.Zero, ok => Launch()); else Launch();
             return true;
         }
 
-        public void Dispose() { timer.Dispose(); waitTimer.Dispose(); }
+        public void Dispose() { timer.Dispose(); waitTimer.Dispose(); deskTimer.Dispose(); }
     }
 }

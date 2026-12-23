@@ -190,6 +190,27 @@ namespace Vivid
         }
     }
 
+    /// <summary>A row of color dots plus one to pick any color. -1 means "like the theme".</summary>
+    public sealed class PaletteRow : Row
+    {
+        readonly List<Swatch> dots = new List<Swatch>(); readonly string title;
+        public PaletteRow(string title, (string name, int rgb)[] choices, Func<int> get, Action<int> set)
+        {
+            this.title = title; H = 82;
+            foreach (var (name, rgb) in choices) { int v = rgb; dots.Add(Add(new Swatch { Color = v < 0 ? Theme.Mix(Theme.Accent, Theme.Surface2, .55f) : Backdrops.Rgb(v), Hint = name, SelectedWhen = () => get() == v, OnClick = () => set(v) })); }
+            bool Own() => choices.All(c => c.rgb != get());
+            var own = Add(new Swatch { IsCustom = true, Color = Backdrops.Rgb(Math.Max(0, get())), SelectedWhen = Own });
+            own.OnClick = () => { using (var d = new ColorDialog { FullOpen = true, Color = Backdrops.Rgb(Math.Max(0, get())) }) if (d.ShowDialog(Ui.Form) == DialogResult.OK) { own.Color = d.Color; set(d.Color.ToArgb() & 0xFFFFFF); } };
+            dots.Add(own);
+        }
+        public override void Layout(RectangleF r)
+        {
+            Bounds = r; float d = Math.Min(38 * S, r.Width / dots.Count);
+            for (int i = 0; i < dots.Count; i++) dots[i].Bounds = new RectangleF(r.X - 4 * S + i * d, r.Y + 32 * S, d, d);
+        }
+        protected override void PaintSelf(Graphics g) => Theme.Txt(g, title, Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(Bounds.X, Bounds.Y + 6 * S, Bounds.Width, 22 * S));
+    }
+
     public sealed class SwatchRow : Widget
     {
         public void Layout(RectangleF r)

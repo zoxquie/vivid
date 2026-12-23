@@ -145,7 +145,7 @@ namespace Vivid
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var r = (HttpWebRequest)WebRequest.Create(url);
-            r.UserAgent = "FjordVision/" + AppInfo.Version; r.Timeout = r.ReadWriteTimeout = 9000; r.AutomaticDecompression = DecompressionMethods.GZip;
+            r.UserAgent = "Batware/" + AppInfo.Version; r.Timeout = r.ReadWriteTimeout = 9000; r.AutomaticDecompression = DecompressionMethods.GZip;
             using (var a = r.GetResponse()) using (var t = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) return t.ReadToEnd();
         }
 

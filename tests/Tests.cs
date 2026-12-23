@@ -629,7 +629,7 @@ public static class VividTests
         Check(ak.Made && ak.Name == "My AK" && ak.Sight[SF.Color] == 0xff0000 && ak.Sight[SF.LinesLen] == 9.5 && !ak.Sight.Is(SF.LinesTop) && ak.Created == 1762900000000, "a crosshair you made keeps its design");
         Check(!cs.Library.Find(x => x.Id == "def").Made && cs.Library.Find(x => x.Id == "def").PresetId == "p002", "a saved one stays saved");
         Check(cs.On && cs.Picked && cs.From == "abc" && cs.X == 3 && cs.Y == -7 && cs.Size == 1.5, "the one in use, its size and place come over");
-        Check(cs.ToggleKey.ToString() == "F6" && cs.NextKey.IsEmpty && cs.PrevKey.IsEmpty, "keys come over, unless Fjord Vision uses them");
+        Check(cs.ToggleKey.ToString() == "F6" && cs.NextKey.IsEmpty && cs.PrevKey.IsEmpty, "keys come over, unless the app uses them");
         Check(OldFjordSight.Import(s0, dir, 1) == 0 && cs.Library.Count == 2, "importing twice adds nothing");
         File.WriteAllText(Path.Combine(fs, "library.json"), "{oops");
         Check(OldFjordSight.Import(new AppSettings(), dir, 1) == 0, "a broken file doesn't stop it");
@@ -641,13 +641,15 @@ public static class VividTests
 
     static void BrandTests()
     {
-        Check(AppInfo.Name == "Fjord Vision", "app is called Fjord Vision");
-        Check(AppInfo.Site == "https://fjord.wtf", "links to fjord.wtf");
+        Check(AppInfo.Name == "Batware", "app is called Batware");
+        foreach (var f in Directory.GetFiles("src", "*.cs"))
+            foreach (var line in File.ReadAllLines(f))
+                if (line.IndexOf("fjord", StringComparison.OrdinalIgnoreCase) >= 0 && !System.Text.RegularExpressions.Regex.IsMatch(line, "Fjord ?Sight|FJORD1|\\.fjord|FjordVision\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) Check(false, "old name left in " + f + ": " + line.Trim());
         var mark = Theme.Mark;
-        Check(mark != null && mark.Width >= 128 && mark.Width == mark.Height, "fjord badge is built in");
+        Check(mark != null && mark.Width >= 128 && mark.Width == mark.Height, "logo is built in");
         if (mark != null)
         {
-            Check(mark.GetPixel(0, 0).A == 0, "badge has rounded (transparent) corners");
+            Check(mark.GetPixel(0, 0).A == 0, "logo is see-through around the edges");
             var mid = mark.GetPixel(mark.Width / 2, mark.Height / 2);
             Check(mid.A == 255, "badge is solid in the middle");
         }
@@ -666,6 +668,6 @@ public static class VividTests
         string build = File.ReadAllText("build.sh");
         Check(build.Contains("-out:bin/Vivid.exe"), "build still produces Vivid.exe");
         string ci = File.ReadAllText(".github/workflows/release.yml");
-        Check(ci.Contains("bin/Vivid.exe") && ci.Contains("Fjord-Vision.exe"), "release ships Vivid.exe for updates and Fjord-Vision.exe for new downloads");
+        Check(ci.Contains("bin/Vivid.exe") && ci.Contains("Batware.exe") && ci.Contains("Batware-Setup.exe"), "release ships Vivid.exe for updates, and Batware.exe and the installer for new downloads");
     }
 }

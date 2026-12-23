@@ -252,7 +252,8 @@ namespace Vivid
 
     public class AppSettings
     {
-        public int Version { get; set; } = 1;
+        /// <summary>Which version of the app these are for: 1 is anything before 4.0.</summary>
+        public int Version { get; set; } = 4;
         public EngineMode Engine { get; set; } = EngineMode.ScreenMatrix;
         public bool UseNvVibrance { get; set; } = true;
         public bool FiltersOn { get; set; } = true;
@@ -301,6 +302,9 @@ namespace Vivid
         public List<GameSetup> Setups { get; set; } = new List<GameSetup>();
         /// <summary>The monitor whose resolution is changed right now, so it's put back even after a crash.</summary>
         public string ScreenChanged { get; set; } = "";
+        public ScreenSettings Screen { get; set; } = new ScreenSettings();
+        /// <summary>Keys you set yourself on the Keybinds page.</summary>
+        public List<KeyBind> Binds { get; set; } = new List<KeyBind>();
         public StatsSettings Stats { get; set; } = new StatsSettings();
         public QuickSettings Quick { get; set; } = new QuickSettings();
         /// <summary>Note how games ran, for the History page.</summary>
@@ -318,8 +322,17 @@ namespace Vivid
 
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
+        /// <summary>Settings from before 4.0: anything never touched moves to the new look, everything chosen stays.</summary>
+        public void Upgrade()
+        {
+            if (Version >= 4) return; Version = 4;
+            if (Look.Accent == "mint" && Look.Back == "navy") { Look.Accent = "white"; Look.Back = "black"; }
+            if (Stats.Show.Count == 0) Stats.Show = new List<string>(StatsSettings.Usual);
+            else if (Stats.Shows(StatKind.Fps) && !Stats.Shows(StatKind.Low)) Stats.Show.Insert(Stats.Show.IndexOf("Fps") + 1, "Low");
+        }
+
         /// <summary>Something in the app already uses this key.</summary>
-        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k) || Quick.Key.SameAs(k);
+        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k) || Quick.Key.SameAs(k) || Binds.Any(b => b.Key.SameAs(k));
 
         public void Sanitize()
         {
@@ -349,6 +362,9 @@ namespace Vivid
             foreach (var g in Setups) g.Sanitize();
             Setups = Setups.Where(g => g.Program.Length > 0).GroupBy(g => g.Program, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
             ScreenChanged = ScreenChanged ?? "";
+            Screen = Screen ?? new ScreenSettings(); Screen.Sanitize();
+            Binds = (Binds ?? new List<KeyBind>()).Where(b => b != null && KeyActions.Find(b.Action) != null).Take(60).ToList();
+            foreach (var b in Binds) b.Sanitize();
             Stats = Stats ?? new StatsSettings(); Stats.Sanitize();
             Sound = Sound ?? new SoundSettings(); Sound.Sanitize();
             Rust = Rust ?? new RustSettings(); Rust.Sanitize();

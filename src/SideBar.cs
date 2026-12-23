@@ -18,13 +18,37 @@ namespace Vivid
             new Item { Id = PageId.Games, Name = "Games", Icon = Icons.Pad },
             new Item { Id = PageId.Auto, Name = "Day & night", Icon = Icons.Moon },
             new Item { Id = PageId.Boost, Name = "Boost", Icon = Icons.Gauge },
+            new Item { Id = PageId.Screen, Name = "Resolution", Icon = Icons.Stretch },
             new Item { Id = PageId.Stats, Name = "Stats overlay", Icon = Icons.Pulse },
             new Item { Id = PageId.Quick, Name = "Quick menu", Icon = Icons.List },
+            new Item { Id = PageId.Keys, Name = "Keybinds", Icon = Icons.Keyboard },
             new Item { Id = PageId.Sound, Name = "Sound", Icon = Icons.Speaker },
             new Item { Id = PageId.Rust, Name = "Rust", Icon = Icons.Server },
             new Item { Id = PageId.History, Name = "History", Icon = Icons.Clock },
             new Item { Id = PageId.Settings, Name = "Settings", Icon = Icons.Gear },
         };
+        /// <summary>In your order; pages you haven't moved keep their usual place at the end of it.</summary>
+        public static List<Item> Ordered(LookSettings l) => All.OrderBy(i => i.Id == PageId.Settings ? 9999 : l.Order.Contains(i.Id.ToString()) ? l.Order.IndexOf(i.Id.ToString()) : 1000 + Array.IndexOf(All, i)).ToList();
+        public static int IndexOf(PageId id) => Ordered(Ui.Form.Ctl.Settings.Look).FindIndex(i => i.Id == id);
+
+        static void Move(PageId id, int by)
+        {
+            var l = Ui.Form.Ctl.Settings.Look; var o = Ordered(l).Where(i => i.Id != PageId.Settings).Select(i => i.Id.ToString()).ToList(); var seen = o.Where(x => !l.Hidden.Contains(x)).ToList();
+            int at = seen.IndexOf(id.ToString()), to = Math.Max(0, Math.Min(seen.Count - 1, at + by)); if (at < 0 || at == to) return;
+            string other = seen[to]; o.Remove(id.ToString()); o.Insert(o.IndexOf(other) + (by > 0 ? 1 : 0), id.ToString()); l.Order = o; Ui.Form.RebuildAll(); Ui.Form.Ctl.SaveSoon();
+        }
+
+        static void Menu(PageId id, PointF at)
+        {
+            if (id == PageId.Settings) return; var l = Ui.Form.Ctl.Settings.Look; var m = Ui.Form.NewMenu();
+            m.Items.Add("Move up", null, (s, e) => Move(id, -1)); m.Items.Add("Move down", null, (s, e) => Move(id, 1)); m.Items.Add("Move to the top", null, (s, e) => Move(id, -99));
+            m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            m.Items.Add("Open the app on this page", null, (s, e) => { l.StartPage = id.ToString(); Ui.Form.Ctl.SaveSoon(); Ui.Form.ShowToast(AppInfo.Name + " now opens on " + NameOf(id)); });
+            if (id != PageId.Home) m.Items.Add("Hide from the side bar", null, (s, e) => { l.Hidden.Add(id.ToString()); if (l.StartPage == id.ToString()) l.StartPage = "Home"; if (Ui.Form.Current == id) Ui.Form.ShowPage(PageId.Home); Ui.Form.RebuildAll(); Ui.Form.Ctl.SaveSoon(); Ui.Form.ShowToast("Bring it back in Settings, Look"); });
+            if (l.Order.Count > 0) m.Items.Add("Reset the order", null, (s, e) => { l.Order.Clear(); Ui.Form.RebuildAll(); Ui.Form.Ctl.SaveSoon(); });
+            Ui.Form.ShowMenu(m, at);
+        }
+
         public static string NameOf(PageId id) => All.First(i => i.Id == id).Name;
 
         sealed class Entry : Widget
@@ -33,6 +57,7 @@ namespace Vivid
             public override bool Interactive => true;
             public override string Tooltip => Names ? null : It.Name;
             public override void Click() => Ui.Form.ShowPage(It.Id);
+            public override void RightClick(PointF p) => Menu(It.Id, p);
             protected override void PaintSelf(Graphics g)
             {
                 float t = Anim.To(this, "sel", Ui.Form.Current == It.Id ? 1 : 0, 14f), h = HoverT;
@@ -49,7 +74,7 @@ namespace Vivid
         {
             Children.Clear();
             var hidden = Ui.Form.Ctl.Settings.Look.Hidden;
-            foreach (var i in All) if (!hidden.Contains(i.Id.ToString())) Add(new Entry { It = i });
+            foreach (var i in Ordered(Ui.Form.Ctl.Settings.Look)) if (!hidden.Contains(i.Id.ToString())) Add(new Entry { It = i });
         }
 
         public static bool Names(float windowWidth) => Ui.Form.Ctl.Settings.Look.SideNames && windowWidth >= 1200 * S;
@@ -59,7 +84,7 @@ namespace Vivid
         {
             Bounds = r;
             bool names = r.Width > 100 * S;
-            float pad = 10 * S, y = r.Y + 12 * S, h = 41 * S;
+            float pad = 10 * S, y = r.Y + 12 * S, h = Math.Max(28 * S, Math.Min(41 * S, (r.Height - 26 * S) / Math.Max(1, Children.Count) - 2 * S)); // small windows get slimmer rows
             foreach (Entry e in Children)
             {
                 e.Names = names;
@@ -81,7 +106,7 @@ namespace Vivid
                 float bh = (r.Height - 18 * S) * (1 + gap * .35f); // the bar stretches a little on the way
                 Theme.FillRound(g, new RectangleF(r.X, r.Y + (r.Height - bh) / 2, 3 * S, bh), 1.5f * S, Theme.Accent);
             }
-            using (var p = new Pen(Theme.White(16), Math.Max(1, S))) g.DrawLine(p, Bounds.Right - 0.5f, Bounds.Y, Bounds.Right - 0.5f, Bounds.Bottom);
+            using (var p = new Pen(Theme.White(16), Math.Max(1, S))) { float lx = Ui.Form.Ctl.Settings.Look.SideRight ? Bounds.X + 0.5f : Bounds.Right - 0.5f; g.DrawLine(p, lx, Bounds.Y, lx, Bounds.Bottom); }
         }
     }
 

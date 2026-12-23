@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyDescription("Screen color filters, crosshairs and PC boost for games. By fjord.wtf")]
+[assembly: AssemblyDescription("Filters, crosshairs, sound and game setups in one app")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Vivid
@@ -20,7 +20,7 @@ namespace Vivid
 
         static Icon trayIcon;
 
-        /// <summary>The fjord icon built into the exe, at a given size (null = the icon's default size).</summary>
+        /// <summary>The icon built into the exe, at a given size (null = the icon's default size).</summary>
         static Icon BrandIcon(Size? size)
         {
             try
@@ -40,10 +40,11 @@ namespace Vivid
         /// <summary>Small icon for the tray, taken from the icon's own 16/20/24 px art instead of a scaled-down 32.</summary>
         public static Icon TrayIcon => trayIcon ?? (trayIcon = BrandIcon(SystemInformation.SmallIconSize));
 
-        public static void OpenSite()
+        public static void OpenSite() => OpenUrl(AppInfo.Page + "/releases");
+        public static void OpenUrl(string url)
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppInfo.Site) { UseShellExecute = true }); }
-            catch (Exception ex) { Log(ex); Ui.Form?.ShowToast("Couldn't open " + AppInfo.SiteLabel); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) { Log(ex); Ui.Form?.ShowToast("Couldn't open the browser"); }
         }
 
         public static Icon AppIcon
@@ -82,7 +83,7 @@ namespace Vivid
             using (var mutex = new Mutex(true, @"Local\Vivid.ScreenFilters.SingleInstance", out bool first))
             {
                 // "--updated": the previous version is closing; wait for it instead of handing off
-                if (!first && args.Contains("--updated"))
+                if (!first && (args.Contains("--updated") || args.Contains("--moved")))
                 {
                     try { first = mutex.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
                 }
@@ -120,7 +121,9 @@ namespace Vivid
                 if (hidden) ctl.Quietly(true);
                 Updater.Start(settings);
                 ctl.SyncStartupEntry();
-                SyncInstalledVersion();
+                Mover.SyncVersion();
+                Mover.Start(ctl);
+                if (args.Contains("--moved")) form.Shown += (o, e) => form.ShowToast("Welcome to " + AppInfo.Name + ". Your settings came along");
                 try { Application.Run(form); }
                 finally
                 {
@@ -128,25 +131,6 @@ namespace Vivid
                 }
             }
             return 0;
-        }
-
-        /// <summary>
-        /// When this copy came from Fjord-Vision-Setup.exe, keeps the version shown in
-        /// Settings > Apps current after the updater swaps in a new exe.
-        /// </summary>
-        static void SyncInstalledVersion()
-        {
-            try
-            {
-                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FjordVision", true))
-                {
-                    var dir = k?.GetValue("InstallLocation") as string;
-                    if (string.IsNullOrEmpty(dir)) return;
-                    if (!string.Equals(Path.GetFullPath(dir).TrimEnd('\\'), Path.GetDirectoryName(Path.GetFullPath(Application.ExecutablePath)).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
-                    if (k.GetValue("DisplayVersion") as string != AppInfo.Version) k.SetValue("DisplayVersion", AppInfo.Version);
-                }
-            }
-            catch { }
         }
 
         static string InstanceFile => Path.Combine(Storage.Folder, "running.txt");

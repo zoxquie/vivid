@@ -11,7 +11,7 @@ namespace Vivid
             void Front(string n) { typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(ctl.Games, new object[] { n }); ctl.Runs.FrontChanged(); }
             s.Games.Add("cs2");
             ctl.Cross.Use(SightCatalog.All[23].Sight, SightCatalog.All[23].Name, SightCatalog.All[23].Id);
-            void Fill(HomePage home) { home.Meter.Cpu = 0.23; home.Meter.MemoryTotal = 32UL << 30; home.Meter.MemoryUsed = 14UL << 30; home.Gpu.Load = 0.31; home.Gpu.Temp = 52; }
+            void Fill(HomePage home) { home.Meter.Cpu = 0.23; home.Meter.MemoryTotal = 32UL << 30; home.Meter.MemoryUsed = 14UL << 30; home.Gpu.Load = 0.31; home.Gpu.Temp = 52; var r = new Random(3); double a = .2, b = .3, c = .42; for (int i = 0; i < HomePage.Past; i++) { a += (.23 - a) * .3 + (r.NextDouble() - .5) * .16; b += (.31 - b) * .25 + (r.NextDouble() - .5) * .14; c += (r.NextDouble() - .48) * .012; home.Cpus.Add((float)Math.Max(.02, a)); home.Gpus.Add((float)Math.Max(.02, b)); home.Mems.Add((float)c); } }
             Fill((HomePage)form.PageOf(PageId.Home));
             Shot("home", () => form.ShowPage(PageId.Home));
             var g = ctl.Runs.SetupFor("RustClient"); g.Filter = "builtin.summer"; g.Crosshair = SightCatalog.All[23].Id; g.Width = 1440; g.Height = 1080; g.Power = GameChoice.On; g.Quiet = true;
@@ -19,7 +19,7 @@ namespace Vivid
             Shot("games", () => form.ShowPage(PageId.Games));
             Shot("games-cs2", () => GamesPage.Open("cs2"));
             Shot("stats", () => form.ShowPage(PageId.Stats));
-            Shot("stats-line", () => { s.Stats.Line = true; s.Stats.Corner = 0; s.Stats.Show.Add("Session"); });
+            for (int i = 1; i < 4; i++) { int n = i; Shot("stats-" + StatsSettings.Styles[n].ToLowerInvariant(), () => { s.Stats.Style = n; s.Stats.Corner = n == 3 ? 1 : 0; form.CurrentPage.Relayout(); }); }
             s.Stats = new StatsSettings();
             var snd = (PretendSound)ctl.Sound.Sys; snd.Add("RustClient", 1); snd.Add("Discord", 0.8); snd.Add("Spotify", 0.45); snd.Add("chrome", 0.7, false);
             s.Sound.Keep.Add("Discord");
@@ -34,13 +34,24 @@ namespace Vivid
                 ctl.History.All.Clear();
                 Shot("history-empty", () => ((HistoryPage)form.CurrentPage).Demo(null, null));
             }
+            s.Sound.Mixes.Add(new SoundMix { Name = "Gaming", Main = .7, Apps = { ["Discord"] = .8, ["Spotify"] = .2 } }); s.Sound.Mixes.Add(new SoundMix { Name = "Music", Main = .5, Apps = { ["Spotify"] = 1 } });
+            Shot("keys-empty", () => form.ShowPage(PageId.Keys));
+            s.Binds.Add(new KeyBind { Action = "main.down", Key = new Hotkey(System.Windows.Forms.Keys.D1, Native.MOD_ALT) }); s.Binds.Add(new KeyBind { Action = "main.up", Key = new Hotkey(System.Windows.Forms.Keys.D2, Native.MOD_ALT) });
+            s.Binds.Add(new KeyBind { Action = "app.down", Target = "Discord", Amount = 5, Key = new Hotkey(System.Windows.Forms.Keys.D3, Native.MOD_ALT) }); s.Binds.Add(new KeyBind { Action = "mix", Target = s.Sound.Mixes[0].Id, Key = new Hotkey(System.Windows.Forms.Keys.G, Native.MOD_CONTROL | Native.MOD_ALT) });
+            s.Binds.Add(new KeyBind { Action = "size.toggle", Key = new Hotkey(System.Windows.Forms.Keys.F7) }); s.Binds.Add(new KeyBind { Action = "mic.mute" });
+            Shot("keys", () => ((KeysPage)form.CurrentPage).Rebuild());
+            Shot("resolution", () => form.ShowPage(PageId.Screen));
+            Shot("resolution-on", () => ResolutionPage.SwitchTo(new ScreenMode(1440, 1080, 0), ""));
+            form.CloseDialog(); ctl.UseSize(null);
+            Shot("resolution-43", () => { s.Screen.W = 1440; s.Screen.H = 1080; ctl.UseSize(new ScreenMode(1440, 1080, 0)); ((ResolutionPage)form.CurrentPage).Rebuild(); });
+            ctl.UseSize(null);
             Shot("sound", () => form.ShowPage(PageId.Sound));
             Shot("sound-quiet", () => { ctl.SetQuiet(true); form.CurrentPage.Refreshed(); });
             ctl.SetQuiet(false);
             RustServer Sv(string n, int p, int m, int q, double days, double ms) => new RustServer { Name = n, Address = "10.0.0." + (s.Rust.Servers.Count + 1) + ":28015", Query = "10.0.0.1:28017", Asked = true, Now = m == 0 ? null : new RustStatus { Name = n, Players = p, Max = m, Queue = q, Ms = ms, Wiped = HomePage.Now.AddDays(-days) } };
             s.Rust.Servers.Add(Sv("Northern Lights | US Main | Weekly", 312, 325, 41, 5, 38));
             s.Rust.Servers.Add(Sv("Quiet Bay Solo/Duo/Trio 2x", 148, 200, 0, 1.4, 52));
-            s.Rust.Servers.Add(Sv("Fjord Vanilla Monthly", 0, 0, 0, 0, 0));
+            s.Rust.Servers.Add(Sv("Harbor Vanilla Monthly", 0, 0, 0, 0, 0));
             Shot("rust", () => form.ShowPage(PageId.Rust));
             Shot("rust-search", () => ((RustPage)form.CurrentPage).Demo(new[] { Sv("Harbor 3x | No BPs | Mondays", 201, 250, 0, 0.6, -1), Sv("Harbor Vanilla EU", 88, 150, 0, 12, -1) }.Select(x => new RustQuery.Found { Server = x, Status = x.Now }).ToList(), "harbor", "Results from BattleMetrics."));
             Shot("share", () => { form.ShowPage(PageId.Home); form.OpenDialog(new ShareDialog()); });
@@ -49,6 +60,7 @@ namespace Vivid
             Shot("home-playing", () => form.CurrentPage.Refreshed());
             ctl.Runs.StillOpen = (a, b) => false; ctl.Runs.Check(); Front("");
             Shot("look", () => form.ShowPage(PageId.Settings));
+            { int n = 0; foreach (var (st, lev) in new[] { (0, .4), (1, .4), (2, .4), (0, -1.0), (1, -1.0) }) using (var b = OsdToast.Render(new LookSettings { OsdStyle = st }, lev < 0 ? "Night vision" : "Everything", lev < 0 ? "filter" : "40%", lev < 0 ? Theme.Green : Theme.Accent, lev)) b.Save(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "osd" + n++ + ".png")); }
             Shot("background", () => ((SettingsPage)form.CurrentPage).Demo(1));
             ((SettingsPage)form.CurrentPage).Demo(0);
             foreach (var (acc, back, corner) in new[] { ("violet", "plum", 2), ("rust", "black", 0), ("gold", "graphite", 1) })

@@ -19,11 +19,23 @@ namespace Vivid
         public bool Used { get; set; }
         public bool OnlyInGame { get; set; } = true;
         /// <summary>What to show, in <see cref="StatKind"/> order.</summary>
-        public List<string> Show { get; set; } = new List<string> { "Fps", "Ping", "Cpu", "Gpu", "GpuTemp", "Memory" };
+        public List<string> Show { get; set; } = new List<string>(Usual);
+        public static readonly string[] Usual = { "Fps", "Low", "Ping", "Cpu", "Gpu", "GpuTemp", "Memory" };
         /// <summary>0 top left, 1 top right, 2 bottom left, 3 bottom right.</summary>
         public int Corner { get; set; } = 1;
-        /// <summary>One line instead of a list.</summary>
+        /// <summary>From before 4.0, when there were only two shapes.</summary>
         public bool Line { get; set; }
+        public static readonly string[] Styles = { "Panel", "Bar", "Tiles", "Plain" };
+        public int Style { get; set; }
+        /// <summary>The FPS of the last minute as a line.</summary>
+        public bool Graph { get; set; } = true;
+        /// <summary>Names next to the numbers.</summary>
+        public bool Names { get; set; } = true;
+        /// <summary>Color for the graph and bars: -1 follows the theme.</summary>
+        public int Tint { get; set; } = -1;
+        /// <summary>Distance from the corner.</summary>
+        public int GapX { get; set; } = 14;
+        public int GapY { get; set; } = 14;
         public int Size { get; set; } = 100;
         /// <summary>How solid the background is, 0–100.</summary>
         public int Back { get; set; } = 65;
@@ -37,22 +49,26 @@ namespace Vivid
         {
             Show = (Show ?? new List<string>()).Where(s => Enum.TryParse(s, out StatKind _)).Distinct().ToList();
             Corner = Math.Max(0, Math.Min(3, Corner)); Size = Math.Max(70, Math.Min(200, Size)); Back = Math.Max(0, Math.Min(100, Back));
+            if (Line) { Style = 1; Line = false; }
+            Style = Math.Max(0, Math.Min(Styles.Length - 1, Style)); GapX = Math.Max(0, Math.Min(600, GapX)); GapY = Math.Max(0, Math.Min(600, GapY)); if (Tint >= 0) Tint &= 0xFFFFFF; else Tint = -1;
             ToggleKey = ToggleKey ?? new Hotkey(); PingTo = PingTo ?? "";
         }
         public bool Shows(StatKind k) => Show.Contains(k.ToString());
     }
 
-    public enum StatKind { Fps, Ping, Cpu, Gpu, GpuTemp, Memory, Session, Clock }
+    public enum StatKind { Fps, Low, FrameTime, Ping, Cpu, Gpu, GpuTemp, Memory, Net, Session, Clock }
 
     /// <summary>One set of readings. Anything unknown is negative.</summary>
     public sealed class StatValues
     {
-        public double Fps = -1, Cpu = -1, Gpu = -1, GpuTemp = -1, Memory = -1, Ping = -1;
+        public double Fps = -1, Cpu = -1, Gpu = -1, GpuTemp = -1, Memory = -1, Ping = -1, Low = -1, Down = -1;
+        /// <summary>FPS over the last minute, oldest first.</summary>
+        public float[] Line = new float[0];
         public TimeSpan Session = TimeSpan.MinValue;
         public DateTime Clock = DateTime.Now;
 
-        public static string NameOf(StatKind k) { switch (k) { case StatKind.GpuTemp: return "GPU temperature"; case StatKind.Memory: return "Memory"; case StatKind.Session: return "Time played"; case StatKind.Clock: return "Clock"; case StatKind.Ping: return "Ping"; default: return k.ToString().ToUpperInvariant(); } }
-        public static string ShortOf(StatKind k) { switch (k) { case StatKind.GpuTemp: return "TEMP"; case StatKind.Memory: return "MEM"; case StatKind.Session: return "TIME"; default: return k.ToString().ToUpperInvariant(); } }
+        public static string NameOf(StatKind k) { switch (k) { case StatKind.GpuTemp: return "GPU temperature"; case StatKind.Memory: return "Memory"; case StatKind.Session: return "Time played"; case StatKind.Clock: return "Clock"; case StatKind.Ping: return "Ping"; case StatKind.Low: return "1% low"; case StatKind.FrameTime: return "Frame time"; case StatKind.Net: return "Download"; default: return k.ToString().ToUpperInvariant(); } }
+        public static string ShortOf(StatKind k) { switch (k) { case StatKind.GpuTemp: return "TEMP"; case StatKind.Memory: return "MEM"; case StatKind.Session: return "TIME"; case StatKind.Low: return "1% LOW"; case StatKind.FrameTime: return "FRAME"; case StatKind.Net: return "NET"; default: return k.ToString().ToUpperInvariant(); } }
 
         public string Text(StatKind k)
         {
@@ -60,6 +76,9 @@ namespace Vivid
             switch (k)
             {
                 case StatKind.Fps: return Fps < 0 ? "–" : Math.Round(Fps).ToString();
+                case StatKind.Low: return Low < 0 ? "–" : Math.Round(Low).ToString();
+                case StatKind.FrameTime: return Fps <= 0 ? "–" : (1000 / Fps).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms";
+                case StatKind.Net: return Down < 0 ? "–" : Down < 1e6 ? Math.Round(Down / 1e3) + " KB/s" : (Down / 1e6).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB/s";
                 case StatKind.Ping: return Ping < 0 ? "–" : Math.Round(Ping) + " ms";
                 case StatKind.Cpu: return P(Cpu);
                 case StatKind.Gpu: return P(Gpu);
@@ -69,6 +88,9 @@ namespace Vivid
                 default: return Clock.ToShortTimeString();
             }
         }
+
+        /// <summary>0–1 for the ones that have a top, otherwise -1.</summary>
+        public double Share(StatKind k) { switch (k) { case StatKind.Cpu: return Cpu; case StatKind.Gpu: return Gpu; case StatKind.Memory: return Memory; case StatKind.GpuTemp: return GpuTemp < 0 ? -1 : Math.Min(1, GpuTemp / 95); default: return -1; } }
 
         /// <summary>0 fine, 1 worth a look, 2 bad.</summary>
         public int Level(StatKind k)
@@ -202,7 +224,7 @@ namespace Vivid
     /// </summary>
     public sealed class FpsMeter : IDisposable
     {
-        const string Name = "FjordVisionFps", GroupSid = "S-1-5-32-559";
+        const string Name = "BatwareFps", GroupSid = "S-1-5-32-559";
         static readonly Guid Dxgi = new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint StartTrace(out ulong handle, string name, IntPtr props);
@@ -268,7 +290,7 @@ namespace Vivid
         {
             if (processId <= 0 || !Native.IsWindows || IntPtr.Size != 8 || Blocked) return;
             if (Running && processId == pid) return;
-            pid = processId; frames = 0; last = newest = 0;
+            pid = processId; frames = 0; last = newest = 0; recentN = recentAt = 0; recentLast = 0;
             if (!Running && !Open()) return;
             Filter();
         }
@@ -329,11 +351,24 @@ namespace Vivid
         void Record(IntPtr r)
         {
             int id = Marshal.ReadInt16(r, 40);
-            if ((id == 42 || id == 55) && Marshal.ReadInt32(r, 12) == pid) { Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); Count?.Add(newest); }
+            if ((id == 42 || id == 55) && Marshal.ReadInt32(r, 12) == pid) { Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); Count?.Add(newest); Recent(newest); }
         }
 
         /// <summary>Also gets every frame's time, for the 1% low.</summary>
         public volatile FrameCounter Count;
+        // the last few thousand frames, for the live 1% low
+        readonly float[] recent = new float[4096]; int recentAt, recentN; long recentLast;
+        void Recent(long at)
+        {
+            if (recentLast != 0 && at > recentLast) { float ms = (at - recentLast) / 1e4f; if (ms < 1000) { recent[recentAt] = ms; recentAt = (recentAt + 1) % recent.Length; if (recentN < recent.Length) recentN++; } }
+            recentLast = at;
+        }
+        public double Low()
+        {
+            int n = recentN; if (!Running || n < 200) return -1;
+            var a = new float[n]; Array.Copy(recent, a, n); Array.Sort(a); int k = Math.Max(1, n / 100); double t = 0; for (int i = 0; i < k; i++) t += a[n - 1 - i];
+            return k * 1000.0 / t;
+        }
         double smooth = -1; int quiet;
         /// <summary>Frames a second since the last call, or -1.</summary>
         public double Read()
@@ -369,6 +404,7 @@ namespace Vivid
         readonly SystemMeter meter = new SystemMeter();
         readonly GpuMeter gpu = new GpuMeter();
         public readonly FpsMeter Fps = new FpsMeter();
+        readonly Queue<float> line = new Queue<float>(); NetMeter net = new NetMeter();
         LayeredWindow win; string shown = ""; int busy, ticks; double ping = -1; int pinging; string pingOf = "";
         bool demo;
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -415,13 +451,16 @@ namespace Vivid
             if ((rec || S.Shows(StatKind.Fps)) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
             if ((rec || S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
+            if (panel && S.Shows(StatKind.Net)) net.Read();
             if (panel && S.Shows(StatKind.Ping) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping();
             ticks++;
             var v = Last = new StatValues
             {
                 Cpu = meter.Cpu, Memory = meter.MemoryTotal > 0 ? meter.MemoryUsed / (double)meter.MemoryTotal : -1, Gpu = gpu.Load, GpuTemp = gpu.Temp,
-                Fps = Fps.Read(), Ping = ping, Session = ctl.Runs.Running.Length > 0 ? DateTime.Now - ctl.Runs.Since : TimeSpan.MinValue,
+                Fps = Fps.Read(), Low = Fps.Low(), Down = net.Down, Ping = ping, Session = ctl.Runs.Running.Length > 0 ? DateTime.Now - ctl.Runs.Since : TimeSpan.MinValue,
             };
+            if (v.Fps > 0) { line.Enqueue((float)v.Fps); while (line.Count > 60) line.Dequeue(); } else if (!game) line.Clear();
+            v.Line = line.ToArray();
             if (Recording) ctl.RecordTick(game ? v : null);
             if (panel) Draw(v);
         }
@@ -448,7 +487,7 @@ namespace Vivid
         void Draw(StatValues v)
         {
             if (!Native.IsWindows) return;
-            string key = string.Join("|", S.Show.Select(k => v.Text((StatKind)Enum.Parse(typeof(StatKind), k)))) + "|" + S.Corner + S.Line + S.Size + "," + S.Back + S.Colors + Theme.Accent.ToArgb();
+            string key = string.Join("|", S.Show.Select(k => v.Text((StatKind)Enum.Parse(typeof(StatKind), k)))) + "|" + (S.Graph ? string.Join(",", v.Line.Select(x => (int)x)) : "") + LookKey(S);
             if (key == shown && Visible) return; // the same numbers: leave the picture alone
             shown = key;
             try
@@ -457,8 +496,8 @@ namespace Vivid
                 {
                     IntPtr w = ctl.GameInFront ? ctl.Games.FrontWindow : IntPtr.Zero;
                     var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds;
-                    int m = (int)(14 * Theme.Dpi);
-                    int x = S.Corner % 2 == 0 ? scr.X + m : scr.Right - m - b.Width, y = S.Corner < 2 ? scr.Y + m : scr.Bottom - m - b.Height;
+                    int mx = (int)(S.GapX * Theme.Dpi), my = (int)(S.GapY * Theme.Dpi);
+                    int x = S.Corner % 2 == 0 ? scr.X + mx : scr.Right - mx - b.Width, y = S.Corner < 2 ? scr.Y + my : scr.Bottom - my - b.Height;
                     if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " stats" };
                     if (!win.Visible) { win.Bounds = new Rectangle(x, y, b.Width, b.Height); win.Show(); }
                     if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);
@@ -471,51 +510,143 @@ namespace Vivid
 
         public void KeepOnTop() { if (Visible) win.KeepOnTop(); }
 
-        static Color ColorOf(StatsSettings s, StatValues v, StatKind k) { int l = s.Colors ? v.Level(k) : 0; return l == 2 ? Theme.Red : l == 1 ? Theme.Amber : Color.White; }
+        public static string LookKey(StatsSettings s) => "|" + s.Corner + s.Style + s.Graph + s.Names + s.Tint + "," + s.GapX + "," + s.GapY + "," + s.Size + "," + s.Back + s.Colors + Theme.Accent.ToArgb() + Theme.RegularFamily;
+        static Color ColorOf(StatsSettings s, StatValues v, StatKind k, Color fine) { int l = s.Colors ? v.Level(k) : 0; return l == 2 ? Theme.Red : l == 1 ? Theme.Amber : fine; }
 
-        /// <summary>The panel as a picture (also used for the sample on the Stats page).</summary>
+        /// <summary>The overlay as a picture (also used for the sample on the Stats page).</summary>
         public static Bitmap Render(StatsSettings s, StatValues v)
         {
-            float k = Theme.Dpi * s.Size / 100f, fs = 14 * k, pad = 11 * k, lh = 22 * k, gap = 16 * k;
+            float u = Theme.Dpi * s.Size / 100f; var tint = s.Tint < 0 ? Theme.Accent : Backdrops.Rgb(s.Tint);
             var kinds = Enum.GetValues(typeof(StatKind)).Cast<StatKind>().Where(s.Shows).ToList();
-            using (var fn = new Font(Theme.SemiboldFamily, fs * 0.76f, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var fv = new Font(Theme.SemiboldFamily, fs, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var one = new Bitmap(1, 1))
-            using (var mg = Graphics.FromImage(one))
+            using (var p = new Painter(s, v, u, tint)) return kinds.Count == 0 ? new Bitmap(1, 1, PixelFormat.Format32bppPArgb) : s.Style == 1 ? p.Bar(kinds) : s.Style == 2 ? p.Tiles(kinds) : s.Style == 3 ? p.Plain(kinds) : p.Panel(kinds);
+        }
+
+        sealed class Painter : IDisposable
+        {
+            readonly StatsSettings s; readonly StatValues v; readonly float u; readonly Color tint; readonly Font big, val, small, tiny; readonly Graphics mg; readonly Bitmap one = new Bitmap(1, 1); readonly StringFormat tf = StringFormat.GenericTypographic; Graphics g;
+            static readonly Color Soft = Color.FromArgb(255, 168, 174, 182);
+            Color Ink => Color.White; int Alpha => (int)(255 * s.Back / 100f);
+
+            public Painter(StatsSettings s, StatValues v, float u, Color tint)
             {
-                var tf = StringFormat.GenericTypographic;
-                float NameW(StatKind x) => mg.MeasureString(StatValues.ShortOf(x), fn, 999, tf).Width;
-                float ValW(StatKind x) => Math.Max(mg.MeasureString(v.Text(x), fv, 999, tf).Width, mg.MeasureString(x == StatKind.Clock ? "00:00" : "100%", fv, 999, tf).Width);
-                float nw = kinds.Count == 0 ? 0 : kinds.Max(NameW), vw = kinds.Count == 0 ? 0 : kinds.Max(ValW);
-                float w = s.Line ? kinds.Sum(x => NameW(x) + 6 * k + ValW(x)) + gap * Math.Max(0, kinds.Count - 1) + 2 * pad : nw + 20 * k + vw + 2 * pad;
-                float h = s.Line ? lh + pad : lh * kinds.Count + pad * 1.4f;
-                var b = new Bitmap(Math.Max(1, (int)Math.Ceiling(w)), Math.Max(1, (int)Math.Ceiling(h)), PixelFormat.Format32bppPArgb);
-                using (var g = Graphics.FromImage(b))
+                this.s = s; this.v = v; this.u = u; this.tint = tint; mg = Graphics.FromImage(one);
+                Font F(string fam, float px) => new Font(fam, px * u, FontStyle.Regular, GraphicsUnit.Pixel);
+                big = F(Theme.SemiboldFamily, 30); val = F(Theme.SemiboldFamily, 13.5f); small = F(Theme.RegularFamily, 12); tiny = F(Theme.SemiboldFamily, 9.5f);
+            }
+            public void Dispose() { big.Dispose(); val.Dispose(); small.Dispose(); tiny.Dispose(); mg.Dispose(); one.Dispose(); }
+
+            Bitmap Begin(float w, float h) { var b = new Bitmap(Math.Max(1, (int)Math.Ceiling(w)), Math.Max(1, (int)Math.Ceiling(h)), PixelFormat.Format32bppPArgb); g = Graphics.FromImage(b); g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit; return b; }
+            Bitmap End(Bitmap b) { g.Dispose(); return b; }
+            float W(string t, Font f) => mg.MeasureString(t, f, 9999, tf).Width;
+            /// <summary>Text with its middle at y. Shadowed where there's no background to read it on.</summary>
+            void T(string t, Font f, Color c, float x, float y, int align = 0)
+            {
+                if (align != 0) x -= align == 1 ? W(t, f) : W(t, f) / 2; y -= f.GetHeight(g) / 2;
+                if (s.Back < 45 || s.Style == 3) { using (var o = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) foreach (var (dx, dy) in new[] { (-1f, 0f), (1f, 0f), (0f, -1f), (0f, 1.4f) }) g.DrawString(t, f, o, x + dx * u, y + dy * u, tf); }
+                using (var b = new SolidBrush(c)) g.DrawString(t, f, b, x, y, tf);
+            }
+            void Glass(RectangleF r, float rad, bool light = true)
+            {
+                if (s.Back <= 0) return;
+                using (var p = Theme.Round(RectangleF.Inflate(r, -.5f, -.5f), rad * u))
                 {
-                    g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    if (s.Back > 0)
-                        using (var path = Theme.Round(new RectangleF(0.5f, 0.5f, b.Width - 1, b.Height - 1), 9 * k))
-                        using (var br = new SolidBrush(Theme.WithAlpha(Theme.Mix(Theme.Bg, Color.Black, 0.3f), (int)(255 * s.Back / 100f))))
-                        using (var pn = new Pen(Theme.WithAlpha(Theme.Accent, (int)(90 * s.Back / 100f)), Math.Max(1, k))) { g.FillPath(br, path); g.DrawPath(pn, path); }
-                    void Txt(string t, Font f, Color c, float x, float y)
-                    {
-                        float yy = y + (lh - f.GetHeight(g)) / 2;
-                        using (var sh = new SolidBrush(Color.FromArgb(190, 0, 0, 0))) g.DrawString(t, f, sh, x + k, yy + k, tf);
-                        using (var br = new SolidBrush(c)) g.DrawString(t, f, br, x, yy, tf);
-                    }
-                    float cx = pad, cy = s.Line ? pad / 2 : pad * 0.7f;
-                    foreach (var x in kinds)
-                    {
-                        string val = v.Text(x); var c = ColorOf(s, v, x);
-                        Txt(StatValues.ShortOf(x), fn, Theme.Accent, cx, cy);
-                        if (s.Line) { cx += NameW(x) + 6 * k; Txt(val, fv, c, cx, cy); cx += ValW(x) + gap; }
-                        else { Txt(val, fv, c, b.Width - pad - mg.MeasureString(val, fv, 999, tf).Width, cy); cy += lh; }
-                    }
+                    using (var b = new SolidBrush(Theme.WithAlpha(Theme.Mix(Theme.Bg, Color.Black, .35f), Alpha))) g.FillPath(b, p);
+                    if (light) { var st = g.Save(); g.SetClip(p); Theme.RadialGlow(g, new PointF(r.X + 20 * u, r.Y), 130 * u, 70 * u, tint, (int)(34 * s.Back / 100f)); g.Restore(st); }
+                    using (var pn = new Pen(Color.FromArgb((int)(38 * s.Back / 100f), 255, 255, 255), Math.Max(1, u))) g.DrawPath(pn, p);
                 }
-                return b;
+            }
+            void Meter(float x, float y, float w, double f, Color c) { Theme.FillRound(g, new RectangleF(x, y, w, 2.5f * u), 1.25f * u, Color.FromArgb(38, 255, 255, 255)); if (f > .01) Theme.FillRound(g, new RectangleF(x, y, Math.Max(2.5f * u, w * (float)f), 2.5f * u), 1.25f * u, c); }
+            bool CanGraph => s.Graph && s.Shows(StatKind.Fps);
+
+            /// <summary>FPS over the last minute, newest at the right, the last point lit.</summary>
+            void Spark(RectangleF r)
+            {
+                var l = v.Line; using (var b = new Pen(Color.FromArgb(26, 255, 255, 255), Math.Max(1, u))) g.DrawLine(b, r.X, r.Bottom, r.Right, r.Bottom);
+                if (l.Length < 2) return; float max = l.Max() * 1.08f, min = Math.Min(l.Min() * .82f, max - 12); var pts = new PointF[l.Length];
+                for (int i = 0; i < l.Length; i++) pts[i] = new PointF(r.Right - (l.Length - 1 - i) * r.Width / 59f, r.Bottom - (l[i] - min) / (max - min) * r.Height);
+                using (var br = new LinearGradientBrush(RectangleF.Inflate(r, 1, 2), Theme.WithAlpha(tint, 90), Theme.WithAlpha(tint, 0), 90f)) g.FillPolygon(br, pts.Concat(new[] { new PointF(pts.Last().X, r.Bottom), new PointF(pts[0].X, r.Bottom) }).ToArray());
+                using (var pn = new Pen(tint, 1.6f * u) { LineJoin = LineJoin.Round }) g.DrawLines(pn, pts);
+                float d = 2.4f * u; using (var br = new SolidBrush(Color.White)) g.FillEllipse(br, pts.Last().X - d, pts.Last().Y - d, 2 * d, 2 * d);
+            }
+
+            public Bitmap Panel(List<StatKind> kinds)
+            {
+                bool fps = kinds.Contains(StatKind.Fps); var rows = kinds.Where(k => k != StatKind.Fps && !(fps && k == StatKind.Low)).ToList(); float w = 186 * u, pad = 14 * u, head = fps ? (CanGraph ? 88 : 52) * u : 6 * u; float RowH(StatKind k) => (v.Share(k) >= 0 ? 29 : 23) * u;
+                var b = Begin(w, head + rows.Sum(RowH) + 8 * u); Glass(new RectangleF(0, 0, b.Width, b.Height), 15);
+                if (fps)
+                {
+                    string t = v.Text(StatKind.Fps); T(t, big, ColorOf(s, v, StatKind.Fps, Ink), pad, 27 * u); if (s.Names) T("FPS", tiny, tint, pad + W(t, big) + 6 * u, 33 * u);
+                    if (kinds.Contains(StatKind.Low)) { T(v.Text(StatKind.Low), val, Ink, w - pad, 22 * u, 1); T("1% LOW", tiny, Soft, w - pad, 36 * u, 1); }
+                    if (CanGraph) Spark(new RectangleF(pad, 52 * u, w - 2 * pad, 26 * u));
+                }
+                float y = head;
+                foreach (var k in rows)
+                {
+                    double f = v.Share(k); var c = ColorOf(s, v, k, Ink); float my = y + 11 * u; if (s.Names) T(StatValues.NameOf(k) == "GPU temperature" ? "GPU temp" : StatValues.NameOf(k), small, Soft, pad, my); T(v.Text(k), val, c, s.Names ? w - pad : pad, my, s.Names ? 1 : 0);
+                    if (f >= 0) Meter(pad, y + 21.5f * u, w - 2 * pad, f, ColorOf(s, v, k, tint)); y += RowH(k);
+                }
+                return End(b);
+            }
+
+            public Bitmap Bar(List<StatKind> kinds)
+            {
+                float pad = 15 * u, gap = 14 * u, h = 34 * u, spark = CanGraph ? 58 * u : 0; float Item(StatKind k) => Math.Max(W(v.Text(k), val), W(k == StatKind.Ping ? "100 ms" : k == StatKind.Net ? "10.0 MB/s" : "100", val)) + (s.Names ? 5 * u + W(StatValues.ShortOf(k), tiny) : 0);
+                var b = Begin(2 * pad + kinds.Sum(Item) + gap * (kinds.Count - 1) + (spark > 0 ? spark + gap : 0), h); Glass(new RectangleF(0, 0, b.Width, b.Height), 17); float x = pad;
+                for (int i = 0; i < kinds.Count; i++)
+                {
+                    var k = kinds[i]; float iw = Item(k), nx = x; if (i > 0) using (var pn = new Pen(Color.FromArgb(34, 255, 255, 255), Math.Max(1, u))) g.DrawLine(pn, x - gap / 2, h * .3f, x - gap / 2, h * .7f);
+                    if (s.Names) { string n = StatValues.ShortOf(k); T(n, tiny, tint, x, h / 2 + .5f * u); nx += W(n, tiny) + 5 * u; } T(v.Text(k), val, ColorOf(s, v, k, Ink), nx, h / 2); x += iw + gap;
+                    if (k == StatKind.Fps && spark > 0) { Spark(new RectangleF(x - 4 * u, h * .27f, spark - 4 * u, h * .46f)); x += spark + gap - 4 * u; }
+                }
+                return End(b);
+            }
+
+            public Bitmap Tiles(List<StatKind> kinds)
+            {
+                float tw = 86 * u, th = 48 * u, gap = 6 * u; bool fps = kinds.Contains(StatKind.Fps); var rest = kinds.Where(k => k != StatKind.Fps).ToList(); float top = fps ? (CanGraph ? 82 : 52) * u + gap : 0; int rows = (rest.Count + 1) / 2, cols = fps || rest.Count > 1 ? 2 : 1;
+                var b = Begin(cols * tw + (cols - 1) * gap, Math.Max(1, top + rows * th + Math.Max(0, rows - 1) * gap)); float pad = 11 * u;
+                if (fps) { var r = new RectangleF(0, 0, b.Width, top - gap); Glass(r, 13); string t = v.Text(StatKind.Fps); T(t, big, ColorOf(s, v, StatKind.Fps, Ink), pad, 26 * u); if (s.Names) T("FPS", tiny, tint, pad + W(t, big) + 5 * u, 32 * u); if (CanGraph) Spark(new RectangleF(pad, 48 * u, r.Width - 2 * pad, 24 * u)); }
+                for (int i = 0; i < rest.Count; i++)
+                {
+                    var k = rest[i]; bool wide = i == rest.Count - 1 && rest.Count % 2 == 1 && cols == 2; var r = new RectangleF(i % 2 * (tw + gap), top + i / 2 * (th + gap), wide ? b.Width : tw, th); double f = v.Share(k); Glass(r, 11, false); float mid = s.Names ? (f >= 0 ? 27 : 29) : 22;
+                    if (s.Names) T(StatValues.ShortOf(k), tiny, Soft, r.X + pad, r.Y + 12.5f * u); T(v.Text(k), val, ColorOf(s, v, k, Ink), r.X + pad, r.Y + mid * u); if (f >= 0) Meter(r.X + pad, r.Y + 39 * u, r.Width - 2 * pad, f, ColorOf(s, v, k, tint));
+                }
+                return End(b);
+            }
+
+            public Bitmap Plain(List<StatKind> kinds)
+            {
+                bool right = s.Corner % 2 == 1, fps = kinds.Contains(StatKind.Fps); var rest = kinds.Where(k => k != StatKind.Fps).ToList(); float nameW = s.Names ? rest.Select(k => W(StatValues.ShortOf(k), tiny)).DefaultIfEmpty(0).Max() + 9 * u : 0, valW = rest.Select(k => Math.Max(W(v.Text(k), val), W("100 ms", val))).DefaultIfEmpty(0).Max(), w = Math.Max(nameW + valW, W("240", big) + 30 * u) + 6 * u, y = 3 * u;
+                var b = Begin(w, (fps ? (CanGraph ? 60 : 36) * u : 0) + rest.Count * 19 * u + 8 * u); float ex = right ? w - 3 * u : 3 * u;
+                if (fps) { string t = v.Text(StatKind.Fps); float tw = W(t, big), lw = s.Names ? W("FPS", tiny) + 5 * u : 0; T(t, big, ColorOf(s, v, StatKind.Fps, Ink), right ? ex - lw - tw : ex, y + 16 * u); if (s.Names) T("FPS", tiny, tint, right ? ex - lw + 5 * u : ex + tw + 5 * u, y + 22 * u); y += 34 * u; if (CanGraph) { Spark(new RectangleF(3 * u, y, w - 6 * u, 18 * u)); y += 24 * u; } }
+                foreach (var k in rest) { float my = y + 9.5f * u; if (right) { T(v.Text(k), val, ColorOf(s, v, k, Ink), ex, my, 1); if (s.Names) T(StatValues.ShortOf(k), tiny, tint, ex - valW - 9 * u, my + .5f * u, 1); } else { if (s.Names) T(StatValues.ShortOf(k), tiny, tint, ex, my + .5f * u); T(v.Text(k), val, ColorOf(s, v, k, Ink), ex + nameW, my); } y += 19 * u; }
+                return End(b);
             }
         }
 
         public void Dispose() { HidePanel(); Stop(); timer.Dispose(); Fps.Dispose(); gpu.Dispose(); if (win != null && !win.IsDisposed) win.Close(); }
+    }
+
+    /// <summary>How much is coming in over the network, from Windows' own counters.</summary>
+    public sealed class NetMeter
+    {
+        System.Net.NetworkInformation.NetworkInterface[] cards; long[] last; int age, busy; long at; public double Down = -1;
+        public void Read()
+        {
+            if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    if (cards == null || ++age > 30) { age = 0; cards = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(c => c.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && c.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback && c.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Tunnel).ToArray(); last = null; }
+                    var n = cards.Select(c => c.GetIPStatistics().BytesReceived).ToArray(); long now = Stopwatch.GetTimestamp();
+                    // virtual cards repeat what the real one carries: the busiest one counts
+                    if (last != null && n.Length > 0) Down = Math.Max(0, n.Select((x, i) => x - last[i]).Max()) * (double)Stopwatch.Frequency / (now - at);
+                    last = n; at = now;
+                }
+                catch { Down = -1; }
+                finally { busy = 0; }
+            });
+        }
     }
 }

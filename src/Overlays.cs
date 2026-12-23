@@ -91,96 +91,84 @@ namespace Vivid
         }
     }
 
+    /// <summary>A short message over whatever is on screen, with a bar when it's about a volume.</summary>
     public sealed class OsdToast : IDisposable
     {
-        LayeredWindow win;
-        readonly Timer timer;
-        DateTime shownAt;
-        Bitmap current;
-        int x, y;
-        const int HoldMs = 1100, FadeMs = 350;
+        LayeredWindow win; readonly Timer timer; DateTime shownAt; Bitmap current; int x, y; bool fresh; double level = -1, levelTo = -1; string title = "", detail = ""; Color dot;
+        const int FadeMs = 260;
+        public LookSettings Look = new LookSettings();
 
-        /// <summary>Near the bottom of the screen instead of the top.</summary>
-        public bool Low;
+        public OsdToast() { timer = new Timer { Interval = 15 }; timer.Tick += Tick; }
 
-        public OsdToast()
-        {
-            timer = new Timer { Interval = 30 };
-            timer.Tick += Tick;
-        }
+        public void Show(string title, string detail, Color dot) => Show(title, detail, dot, -1);
 
-        public void Show(string title, string detail, Color dot)
+        /// <summary>"level" is 0–1. Showing the same thing again moves the bar instead of starting over.</summary>
+        public void Show(string title, string detail, Color dot, double level)
         {
             if (!Native.IsWindows) return;
-            current?.Dispose();
-            current = RenderPill(title, detail, dot);
-            var b = Screen.PrimaryScreen.Bounds;
-            x = b.X + (b.Width - current.Width) / 2;
-            y = Low ? b.Bottom - (int)(b.Height * 0.12) - current.Height : b.Y + (int)(b.Height * 0.06);
-            if (win == null || win.IsDisposed) { win = new LayeredWindow(); win.Show(); }
-            else if (!win.Visible) win.Show();
-            win.Bounds = new Rectangle(x, y, current.Width, current.Height);
-            win.SetBitmap(current, x, y, 255);
-            win.KeepOnTop();
-            shownAt = DateTime.UtcNow;
+            bool same = win != null && !win.IsDisposed && win.Visible && level >= 0 && this.level >= 0 && title == this.title;
+            this.title = title; this.detail = detail; this.dot = dot; levelTo = level; if (!same) this.level = level;
+            fresh = !same; if (!same) shownAt = DateTime.UtcNow; else shownAt = DateTime.UtcNow.AddMilliseconds(-FadeMs);
+            Draw(same ? 1 : 0); win.KeepOnTop();
             timer.Start();
+        }
+
+        void Draw(double shown)
+        {
+            current?.Dispose(); current = Render(Look, title, detail, dot, level);
+            var b = Screen.PrimaryScreen.Bounds; int m = (int)(b.Height * 0.055), col = Look.OsdPlace % 3; bool low = Look.OsdPlace > 2; int slide = (int)((1 - shown) * 16 * Theme.Dpi);
+            x = col == 0 ? b.X + m : col == 1 ? b.X + (b.Width - current.Width) / 2 : b.Right - m - current.Width; y = low ? b.Bottom - m - (int)(b.Height * 0.05) - current.Height + slide : b.Y + m - slide;
+            if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " message" };
+            if (!win.Visible) { win.Bounds = new Rectangle(x, y, current.Width, current.Height); win.Show(); }
+            if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);
+            win.SetBitmap(current, x, y, (byte)(255 * shown));
         }
 
         void Tick(object s, EventArgs e)
         {
-            double ms = (DateTime.UtcNow - shownAt).TotalMilliseconds;
-            if (ms < HoldMs) return;
-            double f = 1 - (ms - HoldMs) / FadeMs;
-            if (f <= 0 || current == null) { timer.Stop(); win?.Hide(); return; }
-            win.SetBitmap(current, x, y, (byte)(255 * f));
+            double ms = (DateTime.UtcNow - shownAt).TotalMilliseconds, hold = FadeMs + Look.OsdTime; bool move = Look.Motion;
+            if (ms > hold + FadeMs) { timer.Stop(); win?.Hide(); current?.Dispose(); current = null; level = -1; return; }
+            bool bar = level >= 0 && Math.Abs(level - levelTo) > .002; if (bar) level += (levelTo - level) * .35;
+            double inn = move ? Math.Min(1, ms / FadeMs) : 1, outt = ms > hold ? 1 - (ms - hold) / FadeMs : 1, k = Math.Min(1 - Math.Pow(1 - inn, 3), outt);
+            if (fresh || bar || ms > hold) { Draw(Math.Max(0, k)); if (inn >= 1) fresh = false; }
         }
 
-        static Bitmap RenderPill(string title, string detail, Color dot)
+        public static Bitmap Render(LookSettings l, string title, string detail, Color dot, double level)
         {
-            float S = Theme.Scale;
-            using (var ft = new Font(Theme.SemiboldFamily, 15 * S, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var fd = new Font(Theme.RegularFamily, 13 * S, FontStyle.Regular, GraphicsUnit.Pixel))
+            float u = Theme.Dpi * l.OsdSize / 100f; bool card = l.OsdStyle == 1, bare = l.OsdStyle == 2, bar = level >= 0;
+            using (var ft = new Font(Theme.SemiboldFamily, (card ? 16 : 15) * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var fd = new Font(Theme.RegularFamily, 13 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var one = new Bitmap(1, 1)) using (var mg = Graphics.FromImage(one))
             {
-                SizeF st, sd;
-                using (var tmp = new Bitmap(1, 1))
-                using (var g = Graphics.FromImage(tmp))
+                var tf = StringFormat.GenericTypographic; detail = detail ?? "";
+                SizeF st = mg.MeasureString(title, ft, 2000, tf), sd = detail.Length == 0 ? SizeF.Empty : mg.MeasureString(detail, fd, 2000, tf);
+                float pad = (card ? 20 : 19) * u, d = 9 * u, gap = 11 * u, barW = 128 * u, w, h;
+                if (card) { w = Math.Max(210 * u, Math.Max(st.Width, sd.Width + (bar ? 60 * u : 0)) + 2 * pad + 14 * u); h = (bar ? 74 : detail.Length > 0 ? 66 : 48) * u; }
+                else { w = pad + (bare ? 0 : d + gap) + st.Width + (bar ? gap * 1.5f + barW : 0) + (sd.Width > 0 ? gap + sd.Width : 0) + pad; h = 44 * u; }
+                var b = new Bitmap(Math.Max(1, (int)Math.Ceiling(w)), Math.Max(1, (int)Math.Ceiling(h)), PixelFormat.Format32bppPArgb);
+                using (var g = Graphics.FromImage(b))
                 {
-                    st = g.MeasureString(title, ft);
-                    sd = string.IsNullOrEmpty(detail) ? SizeF.Empty : g.MeasureString(detail, fd);
-                }
-                float pad = 18 * S, dotD = 10 * S, gap = 10 * S;
-                float w = pad + dotD + gap + st.Width + (sd.Width > 0 ? gap + sd.Width : 0) + pad;
-                float h = 46 * S;
-                var bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppArgb);
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                    g.Clear(Color.Transparent);
-                    var r = new RectangleF(0.5f, 0.5f, w - 1, h - 1);
-                    using (var path = Theme.Round(r, h / 2))
+                    g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; var r = new RectangleF(.5f, .5f, b.Width - 1, b.Height - 1);
+                    void T(string t, Font f, Color c, float tx, float ty) { if (bare) using (var sh = new SolidBrush(Color.FromArgb(200, 0, 0, 0))) g.DrawString(t, f, sh, tx + u, ty + u, tf); using (var br = new SolidBrush(c)) g.DrawString(t, f, br, tx, ty, tf); }
+                    void Bar(float bx, float by, float bw) { Theme.FillRound(g, new RectangleF(bx, by, bw, 4 * u), 2 * u, Theme.White(bare ? 70 : 34)); if (level > .005) Theme.FillRound(g, new RectangleF(bx, by, Math.Max(4 * u, bw * (float)Math.Min(1, level)), 4 * u), 2 * u, dot); }
+                    if (!bare)
+                        using (var path = Theme.Round(r, card ? 14 * u : h / 2)) using (var br = new SolidBrush(Theme.WithAlpha(Theme.Solid, 242))) using (var pn = new Pen(Theme.WithAlpha(Theme.Accent, 110), Math.Max(1, u)))
+                        { g.FillPath(br, path); var sv = g.Save(); g.SetClip(path); Theme.RadialGlow(g, new PointF(0, h / 2), 130 * u, h, dot, 40); g.Restore(sv); g.DrawPath(pn, path); }
+                    if (card)
                     {
-                        using (var bg = new SolidBrush(Theme.WithAlpha(Theme.Solid, 240))) g.FillPath(bg, path);
-                        using (var pen = new Pen(Theme.Accent, 1)) g.DrawPath(pen, path);
+                        Theme.FillRound(g, new RectangleF(0, 12 * u, 3 * u, h - 24 * u), 1.5f * u, dot);
+                        T(title, ft, Theme.Text, pad, 13 * u); if (detail.Length > 0) { if (bar) T(detail, fd, Theme.TextMuted, b.Width - pad - sd.Width, 16 * u); else T(detail, fd, Theme.TextMuted, pad, 37 * u); }
+                        if (bar) Bar(pad, 50 * u, b.Width - 2 * pad); return b;
                     }
-                    float cx = pad;
-                    using (var db = new SolidBrush(dot)) g.FillEllipse(db, cx, (h - dotD) / 2, dotD, dotD);
-                    cx += dotD + gap;
-                    using (var tb = new SolidBrush(Theme.Text)) g.DrawString(title, ft, tb, cx, (h - st.Height) / 2);
-                    cx += st.Width + gap;
-                    if (sd.Width > 0)
-                        using (var mb = new SolidBrush(Theme.TextMuted)) g.DrawString(detail, fd, mb, cx, (h - sd.Height) / 2 + 1 * S);
+                    float cx = pad; if (!bare) { using (var br = new SolidBrush(dot)) g.FillEllipse(br, cx, (h - d) / 2, d, d); cx += d + gap; }
+                    T(title, ft, Theme.Text, cx, (h - st.Height) / 2); cx += st.Width + gap;
+                    if (bar) { cx += gap / 2; Bar(cx, h / 2 - 2 * u, barW); cx += barW + gap; }
+                    if (detail.Length > 0) T(detail, fd, bare ? Color.White : Theme.TextMuted, cx, (h - sd.Height) / 2 + .5f * u);
                 }
-                return bmp;
+                return b;
             }
         }
 
-        public void Dispose()
-        {
-            timer.Stop();
-            timer.Dispose();
-            current?.Dispose();
-            if (win != null && !win.IsDisposed) win.Close();
-        }
+        public void Dispose() { timer.Stop(); timer.Dispose(); current?.Dispose(); if (win != null && !win.IsDisposed) win.Close(); }
     }
 }

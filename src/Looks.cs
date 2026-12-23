@@ -10,10 +10,14 @@ namespace Vivid
     public sealed class LookSettings
     {
         /// <summary>One of <see cref="Looks.Accents"/>, or "custom".</summary>
-        public string Accent { get; set; } = "mint";
+        public string Accent { get; set; } = "white";
         public int CustomAccent { get; set; } = 0x65E4C4;
+        /// <summary>Second color for buttons, titles and lines that fade from one to the other. -1: worked out from the first.</summary>
+        public int Accent2 { get; set; } = -1;
         /// <summary>One of <see cref="Looks.Backs"/>.</summary>
-        public string Back { get; set; } = "navy";
+        public string Back { get; set; } = "black";
+        /// <summary>Your own base color, for Back = "custom".</summary>
+        public int CustomBack { get; set; } = 0x15101C;
         /// <summary>From 3.0, where a picture was the only choice. Moved into <see cref="Backdrop"/>.</summary>
         public string Picture { get; set; } = "";
         public int PictureDim { get; set; } = 70;
@@ -39,16 +43,40 @@ namespace Vivid
         public List<string> Hidden { get; set; } = new List<string>();
         /// <summary>Fades, pulses and sliding switches inside the window.</summary>
         public bool Motion { get; set; } = true;
-        /// <summary>On-screen messages at the bottom instead of the top.</summary>
+        /// <summary>From before 4.0: messages at the bottom.</summary>
         public bool MessagesLow { get; set; }
+        /// <summary>On-screen messages: 0–2 along the top, 3–5 along the bottom.</summary>
+        public int OsdPlace { get; set; } = 1;
+        public int OsdSize { get; set; } = 100;
+        /// <summary>Milliseconds.</summary>
+        public int OsdTime { get; set; } = 1200;
+        /// <summary>0 pill, 1 card, 2 only text.</summary>
+        public int OsdStyle { get; set; }
+        /// <summary>Percent: lines around panels, glows, how quick things move, how bright small text is.</summary>
+        public int Outline { get; set; } = 100;
+        public int Glows { get; set; } = 100;
+        public int Pace { get; set; } = 100;
+        public int SmallText { get; set; } = 50;
+        public bool SideRight { get; set; }
+        /// <summary>The side bar's order, by page.</summary>
+        public List<string> Order { get; set; } = new List<string>();
+        /// <summary>The logo in the theme's color instead of white.</summary>
+        public bool LogoTint { get; set; }
+        /// <summary>Which switches are on the Home page, in order. Null: the usual ones.</summary>
+        public List<string> Tiles { get; set; }
 
-        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
+        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Order = new List<string>(Order); c.Tiles = Tiles == null ? null : new List<string>(Tiles); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
 
         public void Sanitize()
         {
-            if (Accent != "custom" && !Looks.Accents.Any(a => a.Id == Accent)) Accent = "mint";
-            if (!Looks.Backs.Any(b => b.Id == Back)) Back = "navy";
-            CustomAccent &= 0xFFFFFF;
+            if (Accent != "custom" && !Looks.Accents.Any(a => a.Id == Accent)) Accent = "white";
+            if (Back != "custom" && !Looks.Backs.Any(b => b.Id == Back)) Back = "black";
+            CustomAccent &= 0xFFFFFF; CustomBack &= 0xFFFFFF; if (Accent2 >= 0) Accent2 &= 0xFFFFFF; else Accent2 = -1;
+            if (MessagesLow) { OsdPlace = 4; MessagesLow = false; }
+            OsdPlace = Math.Max(0, Math.Min(5, OsdPlace)); OsdSize = Math.Max(70, Math.Min(180, OsdSize)); OsdTime = Math.Max(400, Math.Min(6000, OsdTime)); OsdStyle = Math.Max(0, Math.Min(2, OsdStyle));
+            Outline = Math.Max(0, Math.Min(300, Outline)); Glows = Math.Max(0, Math.Min(200, Glows)); Pace = Math.Max(50, Math.Min(250, Pace)); SmallText = Math.Max(0, Math.Min(100, SmallText));
+            Order = (Order ?? new List<string>()).Where(o => Enum.TryParse(o, out PageId _)).Distinct().ToList();
+            if (Tiles != null) { Tiles = Tiles.Where(HomeTop.TileIds.Contains).Distinct().Take(7).ToList(); if (Tiles.Count == 0) Tiles = null; }
             Picture = Picture ?? ""; Font = Font ?? "";
             Backdrop = Backdrop ?? new BackdropSettings();
             if (Picture.Length > 0) { if (Backdrop.Kind == "") { Backdrop.Kind = "media"; Backdrop.File = Picture; Backdrop.Strength = Math.Max(10, 100 - PictureDim); } Picture = ""; }
@@ -79,6 +107,7 @@ namespace Vivid
 
         public static readonly AccentLook[] Accents =
         {
+            new AccentLook { Id = "white", Name = "White", Color = H("#E6EDF0") },
             new AccentLook { Id = "mint", Name = "Mint", Color = H("#65E4C4") },
             new AccentLook { Id = "sky", Name = "Sky", Color = H("#5CC8FF") },
             new AccentLook { Id = "blue", Name = "Blue", Color = H("#6D9BFF") },
@@ -88,8 +117,18 @@ namespace Vivid
             new AccentLook { Id = "rust", Name = "Rust", Color = H("#FF8A4C") },
             new AccentLook { Id = "gold", Name = "Gold", Color = H("#FFC94D") },
             new AccentLook { Id = "lime", Name = "Lime", Color = H("#A6E84F") },
-            new AccentLook { Id = "white", Name = "White", Color = H("#E6EDF0") },
         };
+
+        public static BackLook BackOf(LookSettings l) => l.Back == "custom" ? FromColor(l.CustomBack) : Backs.FirstOrDefault(b => b.Id == l.Back) ?? Backs[0];
+
+        /// <summary>A whole set of dark surfaces from one color. Light picks are darkened, since all text here is light.</summary>
+        public static BackLook FromColor(int rgb)
+        {
+            var c = Backdrops.Rgb(rgb); for (int i = 0; i < 40 && Light(c) > 0.10; i++) c = Theme.Mix(c, Color.Black, 0.12f);
+            Color W(float t) => Theme.Mix(c, Color.White, t); var tone = Theme.Mix(c, Color.White, 0.82f);
+            var muted = Theme.Mix(tone, c, .22f); for (int i = 0; i < 20 && (Light(muted) + .05) / (Light(W(.13f)) + .05) < 5; i++) muted = Theme.Mix(muted, Color.White, .15f); // strong colors need lighter small text
+            return new BackLook { Id = "custom", Name = "Your own", Bg = c, Card = W(.045f), Inner = W(.08f), Raised = W(.13f), Edge = W(.18f), EdgeStrong = W(.27f), Muted = muted, Dim = Theme.Mix(muted, c, .38f), Key = Theme.Mix(c, Color.Black, .55f) };
+        }
 
         public static readonly BackLook[] Backs =
         {
@@ -116,7 +155,7 @@ namespace Vivid
             return Theme.HueColor(h, max <= 0 ? 0 : (max - min) / max, Math.Min(1, max * bright));
         }
 
-        static readonly string[] FontPicks = { "Segoe UI", "Bahnschrift", "Trebuchet MS", "Verdana", "Calibri", "Consolas" };
+        static readonly string[] FontPicks = { "Segoe UI", "Bahnschrift", "Calibri", "Century Gothic", "Trebuchet MS", "Verdana", "Candara", "Cascadia Mono", "Consolas" };
         public static List<string> Fonts() => FontPicks.Where(Theme.FontExists).ToList();
     }
 }

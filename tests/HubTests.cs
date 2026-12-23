@@ -19,6 +19,7 @@ public static class HubTests
     {
         Check = check;
         Setups(); ScreenRecovery(); Launching(); Sound(); Stats(); Servers(); Wipes(); Sharing(); LooksTests(); Saving();
+        Batware4.Run(Check);
     }
 
     static void Front(AppController c, string n) { typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(c.Games, new object[] { n }); typeof(AppController).GetMethod("OnFrontChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(c, null); }
@@ -109,7 +110,7 @@ public static class HubTests
     {
         var s = new AppSettings(); s.Sanitize(); var p = new PretendScreens(); var saved = new List<string>();
         var w = new ScreenSwitcher(s, p, () => saved.Add(s.ScreenChanged + "@" + p.Now.W));
-        w.Apply(1280, 960, IntPtr.Zero);
+        w.SetYours(new ScreenMode(1280, 960, 0), null);
         Check(saved[0] == "1@2560", "the note to put the screen back is saved before it changes");
         // the app is cut off here; a new run starts with the same settings
         var w2 = new ScreenSwitcher(s, p, () => { });
@@ -170,7 +171,7 @@ public static class HubTests
         Check(v.Text(StatKind.Fps) == "144" && v.Text(StatKind.Ping) == "34 ms" && v.Text(StatKind.Cpu) == "42%" && v.Text(StatKind.Gpu) == "–" && v.Text(StatKind.Session) == "1:05", "stats read well, unknown ones show a dash");
         Check(v.Level(StatKind.GpuTemp) == 2 && v.Level(StatKind.Fps) == 0 && new StatValues { Fps = 30 }.Level(StatKind.Fps) == 2 && new StatValues { Gpu = 1 }.Level(StatKind.Gpu) == 0, "only bad numbers get a warning color");
         var s = new StatsSettings();
-        using (var list = StatsOverlay.Render(s, v)) { s.Line = true; using (var line = StatsOverlay.Render(s, v)) Check(list.Height > list.Width / 2 && line.Width > line.Height * 6, "list and line shapes"); }
+        using (var list = StatsOverlay.Render(s, v)) { s.Style = 1; using (var line = StatsOverlay.Render(s, v)) Check(list.Height > list.Width / 2 && line.Width > line.Height * 6, "list and line shapes"); }
         s.Show.Clear(); using (var none = StatsOverlay.Render(s, v)) Check(none.Width > 0, "nothing to show doesn't break it");
         s.Show = new List<string> { "Fps", "nonsense", "Fps" }; s.Corner = 9; s.Size = 5000; s.Sanitize();
         Check(s.Show.Count == 1 && s.Corner == 3 && s.Size == 200, "bad stats settings are cleaned");
@@ -248,9 +249,10 @@ public static class HubTests
         var g = a.Runs.SetupFor("RustClient"); g.Filter = "p1"; g.Crosshair = cross.Id; g.Width = 1440; g.Height = 1080; g.Quiet = true; g.Path = @"C:\Users\someone\secret\RustClient.exe";
         var pack = Pack.ForGame(a, g); pack.Look = new LookSettings { Accent = "rust", Backdrop = new BackdropSettings { Kind = "media", File = @"C:\Users\someone\pic.png" } }; pack.Stats = new StatsSettings { Corner = 2, PingTo = "1.2.3.4:28015" };
         string code = pack.Code();
-        Check(code.StartsWith("FJORD1:") && code.Length < 1900, "a whole setup fits in one Discord message (" + code.Length + ")");
+        Check(code.StartsWith(Pack.Prefix) && code.Length < 1900, "a whole setup fits in one Discord message (" + code.Length + ")");
         var back = Pack.Read("here you go ```" + code + "``` enjoy");
         Check(back == null || back.Filters.Count == 1, "a code inside other text");
+        Check(Pack.Read(code.Replace(Pack.Prefix, "FJORD1:")) != null, "codes shared before the new name still work");
         back = Pack.Read("```\n" + code + "\n```");
         Check(back != null && back.Filters.Count == 1 && back.Crosshairs.Count == 1 && back.Game.Width == 1440, "the code reads back");
         Check(back.Game.Path == "" && !Pack.ForGame(a, g).Json().Contains("secret"), "your folders are never in a code");
@@ -264,7 +266,7 @@ public static class HubTests
         var file = Pack.Read(pack.Json()); Check(file != null && file.Contents().Contains("Rust day"), "files read too");
         // hostile values
         var bad = Pack.Read("{\"Crosshairs\":[],\"Filters\":[{\"Name\":\"x\\u0000\\n" + new string('y', 300) + "\",\"Values\":{\"Brightness\":1e300}}],\"Game\":{\"Program\":\"C:\\\\a\\\\b.exe\",\"Path\":\"C:\\\\evil.exe\",\"Width\":-5,\"Filter\":\"#99\"},\"Look\":{\"Size\":9999,\"Accent\":\"zz\"}}");
-        Check(bad != null && bad.Filters[0].Name.Length <= 40 && bad.Filters[0].Values.Brightness <= 10 && bad.Game.Path == "" && bad.Game.Program == "b" && bad.Game.Width == 0 && bad.Look.Size <= 130 && bad.Look.Accent == "mint", "strange values are cleaned and a program path never comes in");
+        Check(bad != null && bad.Filters[0].Name.Length <= 40 && bad.Filters[0].Values.Brightness <= 10 && bad.Game.Path == "" && bad.Game.Program == "b" && bad.Game.Width == 0 && bad.Look.Size <= 130 && bad.Look.Accent == "white", "strange values are cleaned and a program path never comes in");
         var c = New(); bad.Use(c); Check(c.Runs.SetupFor("b").Filter == "", "a filter that isn't in the pack is left out");
         using (var m = new MemoryStream()) { using (var z = new System.IO.Compression.DeflateStream(m, System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(new byte[30 << 20], 0, 30 << 20); Check(Pack.Read("FJORD1:" + Convert.ToBase64String(m.ToArray())) == null, "a code that unpacks to something huge is refused"); }
     }
@@ -284,8 +286,8 @@ public static class HubTests
                 if (Contrast(Theme.Accent, Theme.Bg) < 3) Check(false, "accent visible: " + n);
                 if (Contrast(Theme.TextMuted, Theme.Solid) < 4.5) Check(false, "small text readable: " + n);
             }
-        Theme.Apply(new LookSettings()); var acc = Theme.Accent;
-        Check(acc == Theme.Hex("#65E4C4") && Theme.Bg == Theme.Hex("#070F17") && Theme.SliderEnd == Theme.Hex("#5CC8FF"), "the original look is exactly as before");
+        Theme.Apply(new LookSettings { Accent = "mint", Back = "navy" }); var acc = Theme.Accent;
+        Check(acc == Theme.Hex("#65E4C4") && Theme.Bg == Theme.Hex("#070F17") && Theme.SliderEnd == Theme.Hex("#5CC8FF"), "mint on navy is exactly as before");
         var x = new LookSettings { Hidden = new List<string> { "Home", "Rust", "Settings", "zz" }, StartPage = "Rust", Corners = 7 }; x.Sanitize();
         Check(x.Hidden.SequenceEqual(new[] { "Rust" }) && x.StartPage == "Home" && x.Corners == 2, "Home and Settings can't be hidden, nor a hidden page be the first");
     }
@@ -298,6 +300,6 @@ public static class HubTests
         string j = js.Serialize(c.Settings); var s = js.Deserialize<AppSettings>(j); s.Sanitize();
         Check(s.Setups[0].Width == 1440 && s.Setups[0].Power == GameChoice.Off && s.Look.Accent == "pink" && s.Rust.Servers[0].Query == "1.2.3.4:28017" && s.Sound.Saved["k"] == 0.5 && !j.Contains("\"Now\""), "new settings survive a save");
         var old = js.Deserialize<AppSettings>("{\"Version\":2,\"FiltersOn\":true,\"SelectedProfileId\":\"builtin.night\",\"Games\":[\"RustClient\"],\"Setups\":null,\"Look\":null}"); old.Sanitize();
-        Check(old.Look.Accent == "mint" && old.Setups.Count == 0 && !old.Stats.On && old.SelectedProfileId == "builtin.night", "settings from before 3.0 load with everything new switched off");
+        Check(old.Look.Accent == "white" && old.Setups.Count == 0 && !old.Stats.On && old.SelectedProfileId == "builtin.night", "settings from before 3.0 load with everything new switched off");
     }
 }

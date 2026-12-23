@@ -27,7 +27,7 @@ namespace Vivid
 
         [ScriptIgnore] public bool Empty => Filters.Count == 0 && Crosshairs.Count == 0 && Game == null && Stats == null && Look == null;
 
-        public const string Prefix = "FJORD1:";
+        public const string Prefix = "BATWARE1:";
         const int MaxSize = 4 << 20;
 
         public string Json() { if (Look != null) { Look = Look.Clone(); NoFiles(Look); } return Write(); }
@@ -50,7 +50,7 @@ namespace Vivid
             try
             {
                 text = (text ?? "").Trim().Trim('`').Trim(); // Discord code marks
-                var m = Regex.Match(text, @"FJORD1:\s*([A-Za-z0-9_\-\s]+)", RegexOptions.IgnoreCase);
+                var m = Regex.Match(text, @"(?:BATWARE1|FJORD1):\s*([A-Za-z0-9_\-\s]+)", RegexOptions.IgnoreCase);
                 string json = text;
                 if (m.Success)
                 {
@@ -140,7 +140,7 @@ namespace Vivid
             if (Stats != null && stats)
             {
                 var o = c.Settings.Stats; var n = Stats;
-                o.Show = n.Show; o.Corner = n.Corner; o.Line = n.Line; o.Size = n.Size; o.Back = n.Back; o.Colors = n.Colors;
+                o.Show = n.Show; o.Corner = n.Corner; o.Style = n.Style; o.Graph = n.Graph; o.Names = n.Names; o.Tint = n.Tint; o.GapX = n.GapX; o.GapY = n.GapY; o.Size = n.Size; o.Back = n.Back; o.Colors = n.Colors;
                 c.StatsEdited();
             }
             if (Look != null && look) { var n = Look.Clone(); var was = c.Settings.Look; foreach (var m in was.MyBackdrops) if (!n.MyBackdrops.Any(x => x.Look.SameAs(m.Look))) n.MyBackdrops.Add(m); n.UseGpu = was.UseGpu; n.BackFps = was.BackFps; n.BackAway = was.BackAway; n.Hidden = was.Hidden; n.StartPage = was.StartPage; n.Size = was.Size; n.Sanitize(); c.Settings.Look = n; }

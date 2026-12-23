@@ -14,7 +14,7 @@ namespace Vivid
         /// <summary>The screen's own scale, without the app's size setting.</summary>
         public static float Dpi = 1f;
 
-        // Base: the fjord.wtf palette until a look is applied
+        // Base, until a look is applied
         public static Color Bg = Hex("#070F17");
         public static Color Surface = Color.FromArgb(232, 13, 27, 39);   // glass card
         public static Color Solid = Hex("#0D1B27");                      // dialogs and messages
@@ -52,13 +52,17 @@ namespace Vivid
         /// <summary>Only how see-through panels are; fonts and sizes stay.</summary>
         public static void SetGlass(LookSettings l) => Surface = WithAlpha(Solid, Frosted ? (int)(255 * l.Glass / 100f) : 232);
 
+        /// <summary>Strength of the lines around panels and of every glow: 1 is normal.</summary>
+        public static float Outline = 1f, GlowPower = 1f;
+        public static bool LogoTint;
+
         /// <summary>How round corners are: 1 is normal.</summary>
         public static float Corner = 1f;
 
         /// <summary>Switches every color, the corners, the font and the size over to a look.</summary>
         public static void Apply(LookSettings l)
         {
-            var b = System.Linq.Enumerable.First(Looks.Backs, x => x.Id == l.Back);
+            var b = Looks.BackOf(l); Outline = l.Outline / 100f; GlowPower = l.Glows / 100f; Anim.Pace = l.Pace / 100f; LogoTint = l.LogoTint;
             Bg = b.Bg; Solid = b.Card; SetGlass(l); Surface2 = b.Inner; Surface3 = b.Raised;
             Border = b.Edge; BorderStrong = b.EdgeStrong; TextMuted = b.Muted; TextDim = b.Dim; keyEdge = b.Key;
             var c = Accent = Looks.AccentOf(l);
@@ -73,6 +77,8 @@ namespace Vivid
                 OnAccent = Mix(Color.Black, c, 0.12f); Cyan = Looks.Turn(c, 10, 0.5);
                 SwitchA = Looks.Turn(c, 6, 0.72); SwitchB = Looks.Turn(c, 0, 0.92); SliderEnd = c;
             }
+            if (l.Accent2 >= 0) { AccentEnd = Backdrops.Rgb(l.Accent2); AccentMid = Mix(c, AccentEnd, 0.5f); AccentLight = Mix(c, Color.White, 0.25f); SliderEnd = AccentEnd; Cyan = Mix(AccentEnd, Color.Black, 0.45f); if (Looks.Light(AccentEnd) < 0.35) OnAccent = Looks.Light(c) > 0.6 ? OnAccent : Color.White; }
+            float st = (l.SmallText - 50) / 50f; if (st > 0) { TextMuted = Mix(TextMuted, Text, st * .75f); TextDim = Mix(TextDim, TextMuted, st * .7f); } else if (st < 0) { TextMuted = Mix(TextMuted, Bg, -st * .28f); TextDim = Mix(TextDim, Bg, -st * .3f); }
             AccentSoft = Mix(Bg, c, 0.17f);
             Corner = l.Corners == 0 ? 0.3f : l.Corners == 2 ? 1.45f : 1f;
             string family = l.Font.Length > 0 && FontExists(l.Font) ? l.Font : "Segoe UI";
@@ -190,6 +196,7 @@ namespace Vivid
         /// <summary>Soft outer glow made of stacked translucent rounded rectangles.</summary>
         public static void Glow(Graphics g, RectangleF r, float radius, Color c, float spread, int alpha)
         {
+            alpha = (int)Math.Min(255, alpha * GlowPower); if (alpha <= 0) return;
             if (alpha <= 0 || spread <= 0.5f) return;
             alpha = Math.Min(255, (alpha + 2) / 4 * 4); // a few steps are enough for a soft glow, and keep the cache small
             if (alpha <= 0) return;
@@ -213,6 +220,7 @@ namespace Vivid
         /// <summary>Soft round light, used for ambient background and icon tiles.</summary>
         public static void RadialGlow(Graphics g, PointF c, float rx, float ry, Color col, int alpha)
         {
+            alpha = (int)Math.Min(255, alpha * GlowPower); if (alpha <= 0) return;
             if (rx < 1 || ry < 1 || alpha <= 0) return;
             alpha = Math.Min(255, (alpha + 1) / 3 * 3);
             if (alpha <= 0) return;
@@ -257,7 +265,7 @@ namespace Vivid
                 }
             }
             float w = Math.Max(1f, Scale);
-            using (var lg = Gradient(r, border ?? White(40), White(9), 90f))
+            using (var lg = Gradient(r, border ?? White((int)(40 * Outline)), White((int)(9 * Outline)), 90f))
                 StrokeRound(g, r, rad, lg, w);
         }
 
@@ -397,7 +405,7 @@ namespace Vivid
         static Bitmap mark;
         static bool markLoaded;
 
-        /// <summary>The fjord "F" badge built into the exe (assets/brand/mark.png), or null in builds without it.</summary>
+        /// <summary>The logo built into the exe (assets/brand/mark.png), white on see-through, or null in builds without it.</summary>
         public static Bitmap Mark
         {
             get
@@ -414,48 +422,26 @@ namespace Vivid
             }
         }
 
-        /// <summary>The fjord logo badge with a soft mint glow behind it.</summary>
-        public static void DrawLogo(Graphics g, RectangleF r, bool glow = true)
+        static Bitmap tinted; static int tintedFor;
+        /// <summary>The same shape in another color.</summary>
+        static Bitmap Tint(Bitmap m, Color c)
         {
-            var m = Mark;
-            if (m == null) { DrawRingLogo(g, r, glow); return; }
-            if (glow) RadialGlow(g, new PointF(r.X + r.Width / 2, r.Y + r.Height * 0.55f), r.Width * 1.15f, r.Height * 1.0f, Accent, 55);
-            RenderCache.Draw(g, RenderCache.Key("logo", r.Width, r.Height), r, gg =>
-            {
-                var im = gg.InterpolationMode; var pom = gg.PixelOffsetMode; var cq = gg.CompositingQuality;
-                gg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                gg.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                gg.CompositingQuality = CompositingQuality.HighQuality;
-                gg.DrawImage(m, r);
-                gg.InterpolationMode = im; gg.PixelOffsetMode = pom; gg.CompositingQuality = cq;
-            });
-            // thin mint rim so the dark badge doesn't sink into the dark title bar
-            var sm = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            StrokeRound(g, RectangleF.Inflate(r, -0.5f, -0.5f), r.Width * 0.24f, WithAlpha(Accent, 60), Math.Max(1, Scale));
-            g.SmoothingMode = sm;
+            var b = new Bitmap(m.Width, m.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            for (int y = 0; y < m.Height; y++) for (int x = 0; x < m.Width; x++) b.SetPixel(x, y, Color.FromArgb(m.GetPixel(x, y).A, c));
+            return b;
         }
 
-        static void DrawRingLogo(Graphics g, RectangleF r, bool glow)
+        /// <summary>The logo, white or in the theme's color, with a soft light behind it.</summary>
+        public static void DrawLogo(Graphics g, RectangleF r, bool glow = true)
         {
-            var sm = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            if (glow) RadialGlow(g, new PointF(r.X + r.Width / 2, r.Y + r.Height / 2), r.Width * 1.2f, r.Height * 1.2f, AccentMid, 100);
-            int n = 60;
-            for (int i = 0; i < n; i++)
+            var m = Mark; if (m == null) return; var c = LogoTint ? Accent : Color.White;
+            if (glow) RadialGlow(g, new PointF(r.X + r.Width / 2, r.Y + r.Height * 0.5f), r.Width * 1.15f, r.Height * 1.0f, Accent, 48);
+            if (tinted == null || tintedFor != c.ToArgb()) { tinted?.Dispose(); tinted = Tint(m, c); tintedFor = c.ToArgb(); }
+            RenderCache.Draw(g, RenderCache.Key("logo", r.Width, r.Height, c), r, gg =>
             {
-                // sweep from light mint through teal and back
-                float t = (float)(0.5 - 0.5 * Math.Cos(i * 2 * Math.PI / n));
-                using (var b = new SolidBrush(Mix(AccentLight, Cyan, t)))
-                    g.FillPie(b, r.X, r.Y, r.Width, r.Height, i * 360f / n - 90.5f, 360f / n + 1f);
-            }
-            float inset = r.Width * 0.24f;
-            var inner = RectangleF.Inflate(r, -inset, -inset);
-            using (var b = new SolidBrush(Bg)) g.FillEllipse(b, inner);
-            float d = r.Width * 0.16f;
-            using (var b = new SolidBrush(Color.White))
-                g.FillEllipse(b, r.X + r.Width / 2 - d / 2, r.Y + r.Height / 2 - d / 2, d, d);
-            g.SmoothingMode = sm;
+                var im = gg.InterpolationMode; var pom = gg.PixelOffsetMode; gg.InterpolationMode = InterpolationMode.HighQualityBicubic; gg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                gg.DrawImage(tinted, r); gg.InterpolationMode = im; gg.PixelOffsetMode = pom;
+            });
         }
 
         /// <summary>Pulsing "live" dot.</summary>

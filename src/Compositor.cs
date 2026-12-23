@@ -39,7 +39,7 @@ namespace Vivid
         {
             gpu = new Gpu(window, size.Width, size.Height); // throws when there's no usable card
             Resize(size);
-            thread = new Thread(Run) { IsBackground = true, Name = "Fjord Vision window", Priority = ThreadPriority.AboveNormal };
+            thread = new Thread(Run) { IsBackground = true, Name = "Batware window", Priority = ThreadPriority.AboveNormal };
         }
         public void Start() => thread.Start();
 

@@ -44,17 +44,34 @@ namespace Vivid
             page = p;
             ready = Add(new Button { Text = "Game ready", Icon = Icons.Bolt, IconSize = 16, Style = BtnStyle.Primary, Hint = "Turns on your filter and crosshair and boosts the PC", OnClick = () => Ctl.GameReady() });
             play = Add(new Button { TextFn = () => "Play " + GameWatch.Pretty(page.MainGame), Icon = Icons.Play, IconSize = 15, Style = BtnStyle.Secondary, OnClick = () => GamesPage.Play(page.MainGame) });
-            var s = Ctl.Settings;
-            HubTile T(string name, Icons.Drawer icon, Func<string> state, Func<bool> on, Action toggle, string hint) { var t = Add(new HubTile { Name = name, Icon = icon, State = state, On = on, Toggle = toggle, Hint = hint }); tiles.Add(t); return t; }
-            T("Filters", Icons.Sliders, () => Ctl.FilterShowing ? Ctl.OnScreen.Name : Ctl.Waiting ? "Waiting for " + Ctl.GameNames : "Off", () => s.FiltersOn, () => Ctl.SetFiltersOn(!s.FiltersOn), "Your screen filter");
-            T("Crosshair", Icons.Crosshair, () => !s.Crosshair.Picked ? "Pick one first" : s.Crosshair.On ? s.Crosshair.Name : "Off", () => s.Crosshair.On && s.Crosshair.Picked,
-                () => { if (!s.Crosshair.Picked) Ui.Form.ShowPage(PageId.Crosshair); else Ctl.Cross.SetOn(!s.Crosshair.On); }, "The crosshair over your game");
-            T("Stats overlay", Icons.Pulse, () => !s.Stats.On ? "Off" : s.Stats.OnlyInGame ? "On while you play" : "On", () => s.Stats.On, () => Ctl.SetStats(!s.Stats.On), "FPS, ping and temperatures in a corner");
-            T("Quiet others", Icons.Speaker, () => Ctl.QuietNow ? "Only the game is loud" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down");
-            T("Full power", Icons.Gauge, () => Ctl.Boost.PowerBlocked != null ? "Not on this PC" : s.BoostPower ? "On while you play" : Ctl.Runs.Power == GameChoice.On ? "On for " + GameWatch.Pretty(Ctl.Runs.Running) : "Off", () => (s.BoostPower || Ctl.Runs.Power == GameChoice.On) && Ctl.Boost.PowerBlocked == null, () => { if (Ctl.Boost.PowerBlocked == null) Ctl.SetBoostPower(!s.BoostPower); }, "High performance power plan in game");
+            foreach (var id in Ctl.Settings.Look.Tiles?.ToArray() ?? Usual) { var t = Make(id); if (t != null) tiles.Add(Add(t)); }
         }
 
-        const float HeroH = 176, TileH = 106;
+        public static readonly string[] Usual = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power" };
+        public static readonly string[] TileIds = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power", "Mute", "Mic", "Quick", "Record" };
+        public static string TileName(string id) { switch (id) { case "Screen": return "Resolution"; case "Stats": return "Stats overlay"; case "Quiet": return "Quiet others"; case "Power": return "Full power"; case "Mute": return "All sound"; case "Mic": return "Microphone"; case "Quick": return "Quick menu"; case "Record": return "Recording"; default: return id; } }
+
+        static HubTile Make(string id)
+        {
+            var s = Ctl.Settings; HubTile T(Icons.Drawer icon, Func<string> state, Func<bool> on, Action toggle, string hint) => new HubTile { Name = TileName(id), Icon = icon, State = state, On = on, Toggle = toggle, Hint = hint };
+            var snd = Ctl.Sound.Sys;
+            switch (id)
+            {
+                case "Filters": return T(Icons.Sliders, () => Ctl.FilterShowing ? Ctl.OnScreen.Name : Ctl.Waiting ? "Waiting for " + Ctl.GameNames : "Off", () => s.FiltersOn, () => Ctl.SetFiltersOn(!s.FiltersOn), "Your screen filter");
+                case "Crosshair": return T(Icons.Crosshair, () => !s.Crosshair.Picked ? "Pick one first" : s.Crosshair.On ? s.Crosshair.Name : "Off", () => s.Crosshair.On && s.Crosshair.Picked, () => { if (!s.Crosshair.Picked) Ui.Form.ShowPage(PageId.Crosshair); else Ctl.Cross.SetOn(!s.Crosshair.On); }, "The crosshair over your game");
+                case "Screen": return T(Icons.Stretch, () => Ctl.Screens.Busy ? "Switching" : Ctl.Screens.Wanted != null ? Ctl.Screens.Wanted.Name : s.Screen.Picked ? "Normal" : "Pick one first", () => Ctl.Screens.Wanted != null, () => { if (!s.Screen.Picked && Ctl.Screens.Wanted == null) Ui.Form.ShowPage(PageId.Screen); else if (Ctl.Screens.Wanted != null) ResolutionPage.SwitchTo(null, null); else ResolutionPage.SwitchTo(new ScreenMode(s.Screen.W, s.Screen.H, s.Screen.Hz), ResolutionPage.Device(Ctl)); }, "The resolution picked on the Resolution page");
+                case "Stats": return T(Icons.Pulse, () => !s.Stats.On ? "Off" : s.Stats.OnlyInGame ? "On while you play" : "On", () => s.Stats.On, () => Ctl.SetStats(!s.Stats.On), "FPS, ping and temperatures in a corner");
+                case "Quiet": return T(Icons.Speaker, () => Ctl.QuietNow ? "Only the game is loud" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down");
+                case "Power": return T(Icons.Gauge, () => Ctl.Boost.PowerBlocked != null ? "Not on this PC" : s.BoostPower ? "On while you play" : Ctl.Runs.Power == GameChoice.On ? "On for " + GameWatch.Pretty(Ctl.Runs.Running) : "Off", () => (s.BoostPower || Ctl.Runs.Power == GameChoice.On) && Ctl.Boost.PowerBlocked == null, () => { if (Ctl.Boost.PowerBlocked == null) Ctl.SetBoostPower(!s.BoostPower); }, "High performance power plan in game");
+                case "Mute": { bool m = snd.MasterMute; return T(Icons.Speaker, () => m ? "Muted" : "On", () => !m, () => { m = !m; snd.MasterMute = m; Ui.Invalidate(); }, "Mutes the whole PC"); }
+                case "Mic": { bool m = snd.MicMute, has = snd.Mic >= 0; return T(Icons.Mic, () => !has ? "None found" : m ? "Muted" : "On", () => has && !m, () => { if (!has) return; m = !m; snd.MicMute = m; Ui.Invalidate(); }, "Mutes the microphone in every app"); }
+                case "Quick": return T(Icons.List, () => s.Quick.On ? s.Quick.Key.IsEmpty ? "No key yet" : s.Quick.Key.ToString() : "Off", () => s.Quick.On, () => { s.Quick.On = !s.Quick.On; Ctl.RegisterHotkeys(); Ctl.SaveSoon(); Ui.Invalidate(); }, "The panel over your game");
+                case "Record": return T(Icons.Clock, () => s.Record ? "Notes how games run" : "Off", () => s.Record, () => { s.Record = !s.Record; Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps notes for the History page");
+                default: return null;
+            }
+        }
+
+        const float HeroH = 184, TileH = 106;
         public static float Height => (HeroH + 16 + TileH) * S;
 
         public void Layout(RectangleF r)
@@ -90,26 +107,37 @@ namespace Vivid
                 : page.MainGame.Length == 0 ? "Add a game to give it its own setup." : "Your setup switches on by itself when the game opens.";
             Theme.Txt(g, sub, Theme.F(13.5f), Theme.TextMuted, new RectangleF(x, r.Y + 80 * S, w, 22 * S));
 
-            var m = page.Meter; float pad = 18 * S, gap = 10 * S, mh = (r.Height - 2 * pad - 2 * gap) / 3;
+            var m = page.Meter; float pad = 16 * S, gap = 10 * S, gw = (r.Right - pad - mx - 2 * gap) / 3;
             double mem = m.MemoryTotal == 0 ? -1 : m.MemoryUsed / (double)m.MemoryTotal;
-            var rows = new[] { ("Processor", m.Cpu, ""), ("Graphics card", page.Gpu.Load, page.Gpu.Temp > 0 ? Math.Round(page.Gpu.Temp) + "°C" : ""), ("Memory", mem, m.MemoryTotal == 0 ? "" : (m.MemoryUsed / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB") };
-            for (int i = 0; i < 3; i++)
+            Gauge(g, new RectangleF(mx, r.Y + pad, gw, r.Height - 2 * pad), "Processor", "", m.Cpu, page.Cpus, m.Cpu > .9);
+            Gauge(g, new RectangleF(mx + gw + gap, r.Y + pad, gw, r.Height - 2 * pad), "Graphics", page.Gpu.Temp > 0 ? Math.Round(page.Gpu.Temp) + "°C" : "", page.Gpu.Load, page.Gpus, page.Gpu.Temp > 84);
+            Gauge(g, new RectangleF(mx + 2 * (gw + gap), r.Y + pad, gw, r.Height - 2 * pad), "Memory", m.MemoryTotal == 0 ? "" : (m.MemoryUsed / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB", mem, page.Mems, mem > .9);
+        }
+
+        /// <summary>A ring with the number in it, its name, and the last minute as a soft line along the bottom.</summary>
+        static void Gauge(Graphics g, RectangleF r, string name, string more, double v, List<float> past, bool warn)
+        {
+            var c = warn ? Theme.Amber : Theme.Accent;
+            Theme.FillRound(g, r, 14 * S, Theme.Black(70));
+            if (past.Count > 1)
             {
-                var (name, v, more) = rows[i];
-                var t = new RectangleF(mx, r.Y + pad + i * (mh + gap), r.Right - pad - mx, mh);
-                Theme.FillRound(g, t, 12 * S, Theme.Black(70));
-                Theme.StrokeRound(g, t, 12 * S, Theme.White(16), Math.Max(1, S));
-                float tx = t.X + 14 * S, tw = t.Width - 28 * S, ty = t.Y + (t.Height - 30 * S) / 2;
-                Theme.Txt(g, name, Theme.F(12.5f), Theme.TextMuted, new RectangleF(tx, ty, tw * 0.6f, 18 * S));
-                Theme.Txt(g, (more.Length > 0 ? more + "   " : "") + (v < 0 ? "–" : Math.Round(v * 100) + "%"), Theme.F(13, semibold: true), Theme.Text, new RectangleF(tx, ty, tw, 18 * S), Theme.H.Right);
-                var bar = new RectangleF(tx, ty + 24 * S, tw, 4 * S);
-                Theme.FillRound(g, bar, 2 * S, Theme.White(20));
-                float f = (float)Math.Max(0, Math.Min(1, v)); // not animated: these change all the time and sliding them kept the window redrawing
-                if (f > 0.01f) Theme.FillRound(g, new RectangleF(bar.X, bar.Y, Math.Max(4 * S, bar.Width * f), bar.Height), 2 * S, v > 0.9 && i != 1 ? Theme.Amber : Theme.Accent);
+                float lh = 18 * S; var pts = new PointF[past.Count]; for (int i = 0; i < pts.Length; i++) pts[i] = new PointF(r.Right - (pts.Length - 1 - i) * r.Width / (HomePage.Past - 1f), r.Bottom - 3 * S - past[i] * lh);
+                var st = g.Save(); using (var clip = Theme.Round(r, 14 * S)) g.SetClip(clip, CombineMode.Intersect);
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Bottom - lh - 6 * S, r.Width, lh + 8 * S), Theme.WithAlpha(c, 46), Theme.WithAlpha(c, 4), 90f)) g.FillPolygon(b, pts.Concat(new[] { new PointF(pts[pts.Length - 1].X, r.Bottom), new PointF(pts[0].X, r.Bottom) }).ToArray());
+                using (var p = new Pen(Theme.WithAlpha(c, 120), Math.Max(1, 1.3f * S)) { LineJoin = LineJoin.Round }) g.DrawLines(p, pts);
+                g.Restore(st);
             }
+            Theme.StrokeRound(g, r, 14 * S, Theme.White(16), Math.Max(1, S));
+            float d = Math.Min(78 * S, r.Width - 26 * S), w = 6 * S; var ring = new RectangleF(r.X + (r.Width - d) / 2, r.Y + 12 * S, d, d); var inn = RectangleF.Inflate(ring, -w / 2, -w / 2);
+            using (var p = new Pen(Theme.White(22), w)) g.DrawEllipse(p, inn);
+            if (v > .005) using (var b = new LinearGradientBrush(RectangleF.Inflate(ring, 1, 1), warn ? c : Theme.AccentLight, warn ? c : Theme.SliderEnd, 90f)) using (var p = new Pen(b, w) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(p, inn, -90, Math.Max(2, 360 * (float)Math.Min(1, v)));
+            Theme.Txt(g, v < 0 ? "–" : Math.Round(v * 100) + "%", Theme.F(18, semibold: true), Theme.Text, ring, Theme.H.Center);
+            float ty = ring.Bottom + 7 * S; bool two = more.Length > 0;
+            Theme.Txt(g, name, Theme.F(12.5f, semibold: true), Theme.Text, new RectangleF(r.X, ty, r.Width, 17 * S), Theme.H.Center);
+            if (two) Theme.Txt(g, more, Theme.F(12), warn ? c : Theme.TextMuted, new RectangleF(r.X, ty + 17 * S, r.Width, 16 * S), Theme.H.Center);
         }
         public RectangleF Meters => new RectangleF(MeterX, Bounds.Y, Bounds.Right - MeterX, HeroH * S);
-        float MeterX => Bounds.Right - Math.Min(330 * S, Bounds.Width * 0.38f);
+        float MeterX => Bounds.Right - Math.Min(430 * S, Bounds.Width * 0.44f);
         static string Played(TimeSpan t) => t.TotalMinutes < 1 ? "less than a minute" : t.TotalHours < 1 ? (int)t.TotalMinutes + " min" : (int)t.TotalHours + " h " + t.Minutes + " min";
     }
 
@@ -135,6 +163,8 @@ namespace Vivid
     {
         public readonly SystemMeter Meter = new SystemMeter();
         public readonly GpuMeter Gpu = new GpuMeter();
+        /// <summary>The last minute or so, 0–1, oldest first.</summary>
+        public readonly List<float> Cpus = new List<float>(), Gpus = new List<float>(), Mems = new List<float>(); public const int Past = 40;
         readonly Timer timer = new Timer { Interval = 1500 };
         int busy;
 
@@ -147,6 +177,8 @@ namespace Vivid
         {
             if (!Showing(PageId.Home)) { timer.Stop(); return; }
             Meter.Read();
+            void Note(List<float> l, double v) { if (v < 0) return; l.Add((float)Math.Min(1, v)); if (l.Count > Past) l.RemoveAt(0); }
+            Note(Cpus, Meter.Cpu); Note(Gpus, Gpu.Load); if (Meter.MemoryTotal > 0) Note(Mems, Meter.MemoryUsed / (double)Meter.MemoryTotal);
             if (Native.IsWindows && System.Threading.Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { Gpu.ReadNow(); } finally { busy = 0; } });
             Ui.Form.Invalidate(Rectangle.Ceiling(((HomeTop)Top).Meters));
@@ -241,7 +273,7 @@ namespace Vivid
             var l = new List<string>();
             if (g.Filter == "off") l.Add("no filter"); else if (c.Find(g.Filter) is Profile p) l.Add(p.Name);
             if (g.Crosshair == "off") l.Add("no crosshair"); else if (g.Crosshair.Length > 0) l.Add(c.Cross.NameById(g.Crosshair));
-            if (g.HasSize) l.Add(g.Width + " × " + g.Height);
+            if (g.HasSize) l.Add(g.Width + " × " + g.Height + (g.Hz > 0 ? " at " + g.Hz + " Hz" : ""));
             if (g.Power == GameChoice.On) l.Add("full power");
             if (g.Stats == GameChoice.On) l.Add("stats");
             if (g.Quiet) l.Add("others quiet");
@@ -256,8 +288,6 @@ namespace Vivid
 
         GameSetup G => Ctl.Runs.SetupFor(open);
         void Edit(Action<GameSetup> change) { var g = G; change(g); Ctl.SetupEdited(g); Ctl.SaveSoon(); Ui.Invalidate(); }
-        List<ScreenMode> modes;
-        List<ScreenMode> Modes { get { if (modes == null) try { modes = Ctl.Screens.Sys.Modes(Ctl.Screens.Sys.DeviceOf(IntPtr.Zero)); } catch { modes = new List<ScreenMode>(); } return modes; } }
 
         protected override void BuildCards()
         {
@@ -276,9 +306,10 @@ namespace Vivid
                 new (string, bool, Action)[] { ("As usual", G.Filter == "", () => Edit(g => g.Filter = "")), ("None", G.Filter == "off", () => Edit(g => g.Filter = "off")), ("-", false, null) }
                 .Concat(Ctl.AllProfiles().Select(p => (p.Name, G.Filter == p.Id, (Action)(() => Edit(g => g.Filter = p.Id)))))), 176, 38));
             look.AddRow(new ControlRow("Crosshair", () => "Any saved crosshair, or the one you're using now.", Picker(() => G.Crosshair.Length == 0 ? "As usual" : G.Crosshair == "off" ? "None" : Ctl.Cross.NameById(G.Crosshair), CrosshairChoices), 176, 38));
-            look.AddRow(new ControlRow("Resolution", SizeNote, Picker(() => G.HasSize ? G.Width + " × " + G.Height : "As usual", SizeChoices), 176, 38));
-            look.AddRow(new ControlRow("Try the resolution", () => "Shows it for 10 seconds, then goes back.", new Button { Text = "Try it", Icon = Icons.Stretch, IconSize = 16, Style = BtnStyle.Secondary, EnabledWhen = () => G.HasSize && Ctl.Runs.Running.Length == 0, OnClick = TrySize }, 110, 38));
-            look.FooterNote = () => "In exclusive fullscreen the game picks its own resolution, so choose the same one in its settings. Borderless and windowed follow this one. If the picture has black bars, set scaling to Full-screen in the NVIDIA or AMD panel.";
+            look.AddRow(new ControlRow("Resolution", SizeNote, SizePicker(open, Rebuild), 176, 38));
+            if (G.HasSize) look.AddRow(new ControlRow("Refresh rate", null, Picker(() => G.Hz > 0 ? G.Hz + " Hz" : "Same as now", () => new (string, bool, Action)[] { ("Same as now, or the closest", G.Hz == 0, () => Edit(g => g.Hz = 0)) }.Concat(Ctl.Screens.Sys.Rates(ResolutionPage.Device(Ctl), G.Width, G.Height).Select(h => (h + " Hz", G.Hz == h, (Action)(() => Edit(g => g.Hz = h)))))), 176, 38));
+            look.AddRow(new ControlRow("Try the resolution", () => "Shows it for 10 seconds, then goes back.", new Button { Text = "Try it", Icon = Icons.Stretch, IconSize = 16, Style = BtnStyle.Secondary, EnabledWhen = () => G.HasSize && !Ctl.Screens.Busy && Ctl.Runs.Running.Length == 0, OnClick = TrySize }, 110, 38));
+            look.FooterNote = () => "In exclusive fullscreen the game picks its own resolution, so choose the same one in its settings. Borderless and windowed follow this one. Stretching or black bars are set on the Resolution page.";
 
             var run = Card(1, name, "While it runs", Icons.Bolt, Theme.Blue);
             Segmented Choice(Func<GameChoice> get, Action<GameChoice> set) => new Segmented { Options = new[] { "As usual", "On", "Off" }, Get = () => (int)get(), Set = i => set((GameChoice)i) };
@@ -296,17 +327,22 @@ namespace Vivid
         string SizeNote()
         {
             if (!G.HasSize) return "Lower or stretched while you play, back to normal after.";
-            string shape = new ScreenMode(G.Width, G.Height, 0).Shape; var now = Modes.FirstOrDefault();
+            string shape = new ScreenMode(G.Width, G.Height, 0).Shape; ScreenMode now = null; try { now = Ctl.Screens.Sys.Normal(ResolutionPage.Device(Ctl)); } catch { }
             bool stretch = now != null && Math.Abs(now.W / (double)now.H - G.Width / (double)G.Height) > 0.05;
-            return (shape.Length > 0 ? shape + ". " : "") + (stretch ? "Stretched to fill the screen." : "Same shape as your screen.");
+            return (shape.Length > 0 ? shape + ". " : "") + (!stretch ? "Same shape as your screen." : Ctl.Settings.Screen.Fill == Fill.KeepShape ? "With black bars." : "Stretched to fill the screen.");
         }
 
-        IEnumerable<(string, bool, Action)> SizeChoices()
+        /// <summary>The resolution a game gets, as a button (also on the Resolution page).</summary>
+        public static Button SizePicker(string program, Action after)
         {
-            yield return ("As usual", !G.HasSize, () => Edit(g => g.Width = g.Height = 0));
-            yield return ("-", false, null);
-            foreach (var m in Modes.Take(28)) yield return (m.Name + (m.Shape.Length > 0 ? "   " + m.Shape : "") + (m.Hz > 1 ? "   " + m.Hz + " Hz" : ""), G.Width == m.W && G.Height == m.H, () => Edit(g => { g.Width = m.W; g.Height = m.H; }));
-            if (!Modes.Any(m => m.W == 1440 && m.H == 1080)) { yield return ("-", false, null); yield return ("Not listed? Add it as a custom resolution in the NVIDIA panel", false, null); }
+            GameSetup At() => Ctl.Runs.SetupFor(program);
+            void Put(int w, int h) { var g = At(); g.Width = w; g.Height = h; g.Hz = 0; Ctl.SetupEdited(g); Ctl.SaveSoon(); after(); }
+            IEnumerable<(string, bool, Action)> Choices()
+            {
+                var g = At(); yield return ("As usual", !g.HasSize, () => Put(0, 0)); yield return ("-", false, null);
+                foreach (var m in ResolutionPage.ModesOf(Ctl).Take(28)) yield return (m.Name + (m.Shape.Length > 0 ? "   " + m.Shape : ""), g.Width == m.W && g.Height == m.H, () => Put(m.W, m.H));
+            }
+            return Picker(() => At().HasSize ? At().Width + " × " + At().Height : "As usual", Choices);
         }
 
         IEnumerable<(string, bool, Action)> CrosshairChoices()
@@ -325,9 +361,12 @@ namespace Vivid
 
         void TrySize()
         {
-            var g = G;
-            if (!Ctl.Screens.Apply(g.Width, g.Height, IntPtr.Zero)) { Ui.Form.ShowToast("Your monitor didn't accept that size"); return; }
-            Ui.Form.OpenDialog(new KeepDialog(g.Width + " × " + g.Height, "This is how it looks. It's only used while you play.", 10, k => Ctl.Screens.Restore()) { OkText = "Looks good" });
+            var g = G; var m = new ScreenMode(g.Width, g.Height, g.Hz);
+            Ctl.UseSize(m, null, ok =>
+            {
+                if (!ok) { Ui.Form.ShowToast("Your monitor didn't accept " + m.Name); return; }
+                Ui.Form.OpenDialog(new KeepDialog(m.Name, "This is how it looks. It's only used while you play.", 10, k => Ctl.UseSize(null)) { OkText = "Looks good" });
+            });
         }
 
         string shape = "";
@@ -336,7 +375,7 @@ namespace Vivid
             string s = string.Join(",", Ctl.Settings.Games);
             if (s != shape) { bool first = shape.Length == 0; shape = s; if (!first) Rebuild(); }
         }
-        public override void Left() { modes = null; }
+        public override void Left() => ResolutionPage.Forget();
     }
 
     // ================================================================== stats overlay
@@ -345,7 +384,7 @@ namespace Vivid
     {
         public StatsPage() { Title = "Stats overlay"; Subtitle = "FPS, ping and temperatures in a corner of the screen, over any game in borderless or windowed mode."; Split = 0.44f; }
         static StatsSettings T => Ctl.Settings.Stats;
-        static readonly StatValues Sample = new StatValues { Fps = 143, Cpu = 0.41, Gpu = 0.96, GpuTemp = 68, Memory = 0.62, Ping = 34, Session = new TimeSpan(1, 12, 0), Clock = new DateTime(2026, 12, 22, 20, 41, 0) };
+        static readonly StatValues Sample = new StatValues { Fps = 143, Low = 112, Down = 1.4e6, Line = Enumerable.Range(0, 60).Select(i => (float)(141 + 9 * Math.Sin(i * .33) + 6 * Math.Sin(i * .9 + 1) - (i > 33 && i < 37 ? 32 : 0))).ToArray(), Cpu = 0.41, Gpu = 0.96, GpuTemp = 68, Memory = 0.62, Ping = 34, Session = new TimeSpan(1, 12, 0), Clock = new DateTime(2026, 12, 22, 20, 41, 0) };
 
         sealed class Stage : Widget
         {
@@ -364,9 +403,9 @@ namespace Vivid
                 }
                 g.DrawImage(back, (int)r.X, (int)r.Y, bw, bh);
                 var s = T;
-                string k = string.Join(",", s.Show) + s.Corner + s.Line + s.Size + "," + s.Back + s.Colors + Theme.Scale + Theme.Accent.ToArgb();
+                string k = string.Join(",", s.Show) + StatsOverlay.LookKey(s) + Theme.Scale;
                 if (k != key || pic == null) { pic?.Dispose(); pic = StatsOverlay.Render(s, Sample); key = k; }
-                float m = 14 * S, x = s.Corner % 2 == 0 ? r.X + m : r.Right - m - pic.Width, y = s.Corner < 2 ? r.Y + m : r.Bottom - m - pic.Height;
+                float mx = Math.Min(s.GapX * S, r.Width * .4f), my = Math.Min(s.GapY * S, Math.Max(0, r.Height - pic.Height - 6 * S)), x = s.Corner % 2 == 0 ? r.X + mx : r.Right - mx - pic.Width, y = s.Corner < 2 ? r.Y + my : r.Bottom - my - pic.Height;
                 if (s.Show.Count > 0) g.DrawImage(pic, (int)x, (int)y, pic.Width, pic.Height);
                 g.Restore(st);
                 Theme.StrokeRound(g, r, 18 * S, Theme.White(30), Math.Max(1, S));
@@ -379,7 +418,7 @@ namespace Vivid
         protected override void BuildCards()
         {
             stage?.Drop();
-            stage = SetTop(new Stage(), w => Math.Max(230 * S, 24 * S * (T.Line ? 1 : Math.Max(1, T.Show.Count)) * T.Size / 100f + 60 * S), r => stage.Bounds = r);
+            stage = SetTop(new Stage(), w => { using (var p = StatsOverlay.Render(T, Sample)) return Math.Max(250 * S, p.Height + 34 * S); }, r => stage.Bounds = r);
 
             var on = Card(0, "Overlay", "When it shows", Icons.Pulse, Theme.Accent);
             on.AddRow(SwitchRow("Stats overlay", () => "Updates once a second and uses next to nothing.", () => T.On, v => Ctl.SetStats(v)));
@@ -388,9 +427,14 @@ namespace Vivid
 
             var look = Card(0, "Look", "How it looks", Icons.Brush, Theme.Blue);
             look.AddRow(new ChoiceRow("Corner", 4, 34, 4, i => new[] { "Top left", "Top right", "Bottom left", "Bottom right" }[i], i => T.Corner == i, i => { T.Corner = i; Edited(); }));
-            look.AddRow(new ChoiceRow("Shape", 2, 34, 2, i => i == 0 ? "List" : "One line", i => T.Line == (i == 1), i => { T.Line = i == 1; Edited(); Relayout(); }));
+            look.AddRow(new ChoiceRow("Style", 4, 96, 4, i => StatsSettings.Styles[i], i => T.Style == i, i => { T.Style = i; Edited(); Relayout(); }, DrawStyle));
             look.AddRow(new SliderRow("Size", 70, 200, 100, 5, () => T.Size, v => { T.Size = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
             look.AddRow(new SliderRow("Background", 0, 100, 65, 5, () => T.Back, v => { T.Back = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
+            look.AddRow(new SliderRow("From the side", 0, 300, 14, 2, () => Math.Min(300, T.GapX), v => { T.GapX = (int)v; Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
+            look.AddRow(new SliderRow("From the top or bottom", 0, 300, 14, 2, () => Math.Min(300, T.GapY), v => { T.GapY = (int)v; Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
+            look.AddRow(new PaletteRow("Color", new[] { ("Like the app", -1) }.Concat(Looks.Accents.Select(a => (a.Name, a.Color.ToArgb() & 0xFFFFFF))).ToArray(), () => T.Tint, v => { T.Tint = v; Edited(); }));
+            look.AddRow(SwitchRow("FPS graph", () => "The last minute as a line.", () => T.Graph, v => { T.Graph = v; Edited(); Relayout(); }));
+            look.AddRow(SwitchRow("Names", () => "FPS, CPU and so on next to the numbers.", () => T.Names, v => { T.Names = v; Edited(); Relayout(); }));
             look.AddRow(SwitchRow("Warning colors", () => "Numbers turn amber or red when something's wrong.", () => T.Colors, v => { T.Colors = v; Edited(); }));
 
             var what = Card(1, "Numbers", "What it shows", Icons.Gauge, Theme.Green);
@@ -412,6 +456,16 @@ namespace Vivid
             }
             what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game. It counts DirectX games like Rust.";
         }
+        /// <summary>The real thing in small, with a few numbers.</summary>
+        static void DrawStyle(int i, Graphics g, RectangleF r, Color c)
+        {
+            var box = RectangleF.Inflate(r, -6 * S, -3 * S);
+            RenderCache.Draw(g, RenderCache.Key("statstyle" + i + (T.Tint < 0 ? Theme.Accent.ToArgb() : T.Tint) + Theme.RegularFamily, box.Width, box.Height), box, gg =>
+            {
+                var s = new StatsSettings { Style = i, Show = (i == 1 ? new[] { "Fps", "Gpu" } : new[] { "Fps", "Cpu", "Gpu" }).ToList(), Tint = T.Tint, Back = 80, Size = 150 };
+                using (var p = StatsOverlay.Render(s, Sample)) { float k = Math.Min(box.Width / p.Width, box.Height / p.Height); gg.InterpolationMode = InterpolationMode.HighQualityBicubic; gg.DrawImage(p, new RectangleF(box.X + (box.Width - p.Width * k) / 2, box.Y + (box.Height - p.Height * k) / 2, p.Width * k, p.Height * k)); }
+            });
+        }
         static bool asked;
 
         void Allow()
@@ -427,6 +481,9 @@ namespace Vivid
                 case StatKind.Gpu: return () => "How busy the graphics card is. Near 100% is normal in games.";
                 case StatKind.GpuTemp: return () => "NVIDIA cards only.";
                 case StatKind.Session: return () => "Since the game opened.";
+                case StatKind.Low: return () => "FPS in the slowest moments. Close to your FPS means smooth.";
+                case StatKind.FrameTime: return () => "How long one frame takes.";
+                case StatKind.Net: return () => "What the PC is downloading right now.";
                 default: return null;
             }
         }
@@ -438,16 +495,19 @@ namespace Vivid
     /// <summary>One app in the mixer: name, volume, mute, and "stays loud in quiet mode".</summary>
     public sealed class SoundRow : Row
     {
-        readonly Func<SoundApp> get; readonly Slider slider; readonly Button mute, keep;
+        readonly Func<SoundApp> get; readonly Slider slider; readonly Button mute, keep; readonly string what;
 
-        public SoundRow(Func<SoundApp> app, Mixer mix, Func<bool> kept, Action toggleKeep)
+        /// <summary>"what" replaces Playing/Silent for the main volume and the microphone.</summary>
+        public SoundRow(Func<SoundApp> app, Action<SoundApp, double> volume, Action<SoundApp, bool> muted, Func<bool> kept, Action toggleKeep, string what = null, Icons.Drawer icon = null)
         {
-            get = app; H = 62;
-            slider = Add(new Slider { Min = 0, Max = 100, Default = 100, FillFrom = 0, Step = 1, Get = () => get() is SoundApp a ? Math.Round(a.Volume * 100) : 0, Set = v => { var a = get(); if (a != null) mix.SetVolume(a, v / 100); }, Look = SliderLook.Accent, Format = v => Math.Round(v) + "%" });
-            mute = Add(new Button { Icon = Icons.Speaker, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, OnClick = () => { var a = get(); if (a != null) mix.SetMute(a, !a.Muted); Ui.Invalidate(); } });
+            get = app; H = 62; this.what = what; normal = icon ?? Icons.Speaker;
+            slider = Add(new Slider { Min = 0, Max = 100, Default = 100, FillFrom = 0, Step = 1, Get = () => get() is SoundApp a ? Math.Round(a.Volume * 100) : 0, Set = v => { var a = get(); if (a == null) return; volume(a, v / 100); a.Volume = v / 100; if (a.Muted && v > 0) { muted(a, false); a.Muted = false; } }, Look = SliderLook.Accent, Format = v => Math.Round(v) + "%" });
+            mute = Add(new Button { Icon = normal, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, OnClick = () => { var a = get(); if (a != null) { bool m = !a.Muted; muted(a, m); a.Muted = m; } Ui.Invalidate(); } });
             if (kept != null) keep = Add(new Button { Icon = Icons.Shield, Style = BtnStyle.Ghost, IconSize = 17, Radius = 9, Hint = "Stays loud in quiet mode", OnClick = toggleKeep, SelectedWhen = kept });
             if (keep != null) keep.IconColorFn = () => kept() ? Theme.Accent : Theme.TextDim;
         }
+        readonly Icons.Drawer normal;
+        public Slider Slider => slider;
 
         public override void Layout(RectangleF r)
         {
@@ -461,23 +521,47 @@ namespace Vivid
         protected override void PaintSelf(Graphics g)
         {
             var a = get(); if (a == null) return;
-            mute.Icon = a.Muted ? (Icons.Drawer)Icons.Mute : Icons.Speaker;
+            mute.Icon = a.Muted && normal == Icons.Speaker ? (Icons.Drawer)Icons.Mute : normal;
             mute.IconColorFn = () => a.Muted ? Theme.Red : Theme.TextMuted;
             float w = slider.Bounds.X - Bounds.X - 14 * S;
             Theme.Txt(g, a.Title, Theme.F(14), Theme.Text, new RectangleF(Bounds.X, Bounds.Y + 11 * S, w, 21 * S));
-            Theme.Txt(g, a.Muted ? "Muted" : keep == null && a.Program.Length == 0 ? "Master volume" : a.Active ? "Playing" : "Silent", Theme.F(12), a.Active && !a.Muted ? Theme.Accent : Theme.TextDim, new RectangleF(Bounds.X, Bounds.Y + 31 * S, w, 18 * S));
+            Theme.Txt(g, a.Muted ? "Muted" : what != null ? what : a.Active ? "Playing" : "Silent", Theme.F(12), a.Active && !a.Muted ? Theme.Accent : Theme.TextDim, new RectangleF(Bounds.X, Bounds.Y + 31 * S, w, 18 * S));
             Theme.Txt(g, Math.Round(a.Volume * 100) + "%", Theme.F(13, semibold: true), Theme.TextMuted, new RectangleF(slider.Bounds.Right, Bounds.Y, mute.Bounds.X - slider.Bounds.Right - 6 * S, Bounds.Height), Theme.H.Right);
         }
         public bool Dragging => Ui.Pressed == slider;
     }
 
+    /// <summary>One saved mix: load it, give it a key, or remove it.</summary>
+    public sealed class MixRow : Row
+    {
+        readonly SoundMix m; readonly Button load, del; readonly KeyBindButton key;
+        public MixRow(SoundMix mix, Action changed)
+        {
+            m = mix; H = 60; var c = Ui.Form.Ctl; KeyBind Bind() => c.Settings.Binds.FirstOrDefault(b => b.Action == "mix" && b.Target == m.Id);
+            load = Add(new Button { Text = "Load", Style = BtnStyle.Secondary, OnClick = () => { c.Sound.Load(m); c.SaveSoon(); changed(); Ui.Form.ShowToast(m.Name + " loaded"); } });
+            key = Add(new KeyBindButton { Get = () => Bind()?.Key ?? new Hotkey(), Set = k => { var b = Bind(); if (b == null) c.Settings.Binds.Add(b = new KeyBind { Action = "mix", Target = m.Id }); c.SetBindKey(b, k); } });
+            del = Add(new Button { Icon = Icons.Trash, Style = BtnStyle.Ghost, IconSize = 16, Radius = 9, Hint = "Remove", OnClick = () => { c.Settings.Sound.Mixes.Remove(m); c.Settings.Binds.RemoveAll(b => b.Action == "mix" && b.Target == m.Id); c.RegisterHotkeys(); c.SaveSoon(); changed(); } });
+        }
+        public override void Layout(RectangleF r)
+        {
+            Bounds = r; float y = r.Y + (r.Height - 36 * S) / 2, x = r.Right; del.Bounds = new RectangleF(x - 34 * S, y + S, 34 * S, 34 * S); x -= 40 * S;
+            float kw = Math.Min(150 * S, r.Width * .36f); key.Bounds = new RectangleF(x - kw, y, kw, 36 * S); x -= kw + 8 * S; load.Bounds = new RectangleF(x - 70 * S, y, 70 * S, 36 * S);
+        }
+        protected override void PaintSelf(Graphics g)
+        {
+            float w = load.Bounds.X - Bounds.X - 10 * S; int n = m.Apps.Count;
+            Theme.Txt(g, m.Name, Theme.F(14), Theme.Text, new RectangleF(Bounds.X, Bounds.Y + 10 * S, w, 21 * S));
+            Theme.Txt(g, (m.Main >= 0 ? Math.Round(m.Main * 100) + "%, " : "") + n + (n == 1 ? " app" : " apps"), Theme.F(12), Theme.TextMuted, new RectangleF(Bounds.X, Bounds.Y + 31 * S, w, 18 * S));
+        }
+    }
+
     public sealed class SoundPage : FlowPage
     {
         readonly Timer timer = new Timer { Interval = 1500 };
-        List<SoundApp> apps; SoundApp all; readonly List<SoundRow> rows = new List<SoundRow>();
+        List<SoundApp> apps; readonly SoundApp all = new SoundApp { Title = "Everything", Active = true }, mic = new SoundApp { Title = "Microphone", Active = true }; bool hasMic; readonly List<SoundRow> rows = new List<SoundRow>();
         SoundSettings T => Ctl.Settings.Sound;
 
-        public SoundPage() { Title = "Sound"; Subtitle = "A volume for every app, and one key that turns everything but your game down."; Split = 0.6f; timer.Tick += (s, e) => Tick(); }
+        public SoundPage() { Title = "Sound"; Subtitle = "A volume for every app, and one key that turns everything but your game down."; Split = 0.58f; timer.Tick += (s, e) => Tick(); }
 
         void Tick()
         {
@@ -488,38 +572,38 @@ namespace Vivid
 
         void Read()
         {
-            string was = Shape(apps);
-            apps = Ctl.Sound.Sys.Apps();
-            all = new SoundApp { Title = "Everything", Volume = Math.Max(0, Ctl.Sound.Sys.Master), Muted = Ctl.Sound.Sys.MasterMute, Active = true };
-            if (Shape(apps) != was) Rebuild();
+            string was = Shape(apps) + hasMic; Load();
+            if (Shape(apps) + hasMic != was) Rebuild();
+        }
+        void Load()
+        {
+            var s = Ctl.Sound.Sys; apps = s.Apps(); all.Volume = Math.Max(0, s.Master); all.Muted = s.MasterMute;
+            double m = s.Mic; hasMic = m >= 0; mic.Volume = Math.Max(0, m); mic.Muted = hasMic && s.MicMute;
         }
         static string Shape(List<SoundApp> l) => l == null ? "none" : string.Join(",", l.Select(a => a.Program));
 
-        /// <summary>The master volume, dressed up as an app so it can use the same row.</summary>
-        sealed class MasterSound : ISoundSystem
-        {
-            public ISoundSystem S; public List<SoundApp> Apps() => null; public void SetVolume(string k, double v) => S.Master = v; public void SetMute(string k, bool m) => S.MasterMute = m;
-            public double Master { get; set; } public bool MasterMute { get; set; } public double VolumeOf(string k) => S.Master;
-        }
-
         protected override void BuildCards()
         {
-            rows.Clear();
-            if (apps == null) { apps = Ctl.Sound.Sys.Apps(); all = new SoundApp { Title = "Everything", Volume = Math.Max(0, Ctl.Sound.Sys.Master), Muted = Ctl.Sound.Sys.MasterMute, Active = true }; }
-            all.Keys.Clear(); all.Keys.Add("master");
+            rows.Clear(); if (apps == null) Load(); var sys = Ctl.Sound.Sys;
             var mix = Card(0, "Mixer", "Volumes", Icons.Speaker, Theme.Accent);
-            var master = new Mixer(new AppSettings(), new MasterSound { S = Ctl.Sound.Sys }, () => { });
-            rows.Add(mix.AddRow(new SoundRow(() => all, master, null, null)));
+            rows.Add(mix.AddRow(new SoundRow(() => all, (a, v) => sys.Master = v, (a, m) => sys.MasterMute = m, null, null, "Main volume")));
+            if (hasMic) rows.Add(mix.AddRow(new SoundRow(() => mic, (a, v) => sys.Mic = v, (a, m) => sys.MicMute = m, null, null, "How loud others hear you", Icons.Mic)));
             foreach (var a in apps ?? new List<SoundApp>())
             {
-                string p = a.Program; bool sys = a.System;
-                rows.Add(mix.AddRow(new SoundRow(() => apps?.FirstOrDefault(x => x.Program == p), Ctl.Sound, sys || GameWatch.Matches(Ctl.Settings.Games, p) ? null : (Func<bool>)(() => GameWatch.Matches(T.Keep, p)), () =>
+                string p = a.Program;
+                rows.Add(mix.AddRow(new SoundRow(() => apps?.FirstOrDefault(x => x.Program == p), Ctl.Sound.SetVolume, Ctl.Sound.SetMute, a.System || GameWatch.Matches(Ctl.Settings.Games, p) ? null : (Func<bool>)(() => GameWatch.Matches(T.Keep, p)), () =>
                 {
                     if (T.Keep.RemoveAll(k => string.Equals(k, p, StringComparison.OrdinalIgnoreCase)) == 0) T.Keep.Add(p);
                     Ctl.Sound.Relevel(); Ctl.SaveSoon(); Read(); Ui.Invalidate();
                 })));
             }
             mix.FooterNote = () => apps == null ? "Windows' sound couldn't be read." : apps.Count == 0 ? "Apps show up here once they play something." : "These are Windows' own volumes, so they stay how you set them.";
+
+            var mixes = Card(1, "Mixes", "Saved volumes", Icons.Sliders, Theme.Green);
+            foreach (var x in T.Mixes) mixes.AddRow(new MixRow(x, () => { Load(); Rebuild(); }));
+            mixes.AddRow(new ControlRow("Save these volumes", () => T.Mixes.Count == 0 ? "One for playing, one for music, and a key to load each." : null, new Button { Text = "Save", Icon = Icons.Plus, IconSize = 14, Style = BtnStyle.Secondary, EnabledWhen = () => T.Mixes.Count < 20, OnClick = () =>
+                Ui.Form.OpenDialog(new PromptDialog("Name this mix", "It remembers the main volume and every app that's playing now.", T.Mixes.Count == 0 ? "Gaming" : "Mix " + (T.Mixes.Count + 1), "Save", n => { T.Mixes.Add(Ctl.Sound.Capture(n)); Ctl.SaveSoon(); Rebuild(); })) }, 100, 36));
+            mixes.AddRow(new ControlRow("Volume keys", () => "Turn everything, one app or just your game up and down.", new Button { Text = "Keybinds", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Keys) }, 100, 36));
 
             var q = Card(1, "Quiet", "Just the game", Icons.Mute, Theme.Blue);
             q.AddRow(SwitchRow("Turn other apps down", () => Ctl.QuietNow ? (Ctl.Sound.Loud.Length > 0 && GameWatch.Matches(Ctl.Settings.Games, Ctl.Sound.Loud) ? "Only " + GameWatch.Pretty(Ctl.Sound.Loud) + " is at full volume." : "Your games stay at full volume.") : "Everything except your games.", () => Ctl.QuietNow, v => { Ctl.SetQuiet(v); Read(); }));

@@ -197,7 +197,7 @@ namespace Vivid
         {
             if (!GameWatch.Matches(Settings.Games, g.Program)) Settings.Games.Add(g.Program);
             var mine = Runs.SetupFor(g.Program);
-            mine.Filter = g.Filter; mine.Crosshair = g.Crosshair; mine.Width = g.Width; mine.Height = g.Height; mine.Power = g.Power; mine.Stats = g.Stats; mine.Quiet = g.Quiet;
+            mine.Filter = g.Filter; mine.Crosshair = g.Crosshair; mine.Width = g.Width; mine.Height = g.Height; mine.Hz = g.Hz; mine.Power = g.Power; mine.Stats = g.Stats; mine.Quiet = g.Quiet;
             SetupEdited(mine);
         }
 
@@ -326,7 +326,7 @@ namespace Vivid
             ImportFjordSight();
             Engine.Init(Settings, SaveNow); // recovery flags must hit the disk before the display changes
             Hotkeys = new HotkeyManager();
-            Osd = new OsdToast { Low = Settings.Look.MessagesLow };
+            Osd = new OsdToast { Look = Settings.Look };
             RegisterHotkeys();
             Boost.RestorePower(); // left over if the last run ended without cleaning up
             Screens.Restore();
@@ -673,6 +673,13 @@ namespace Vivid
             Changed?.Invoke();
         }
 
+        public void SetBindKey(KeyBind b, Hotkey key)
+        {
+            if (key != null && !key.IsEmpty) RemoveKeyEverywhere(key);
+            b.Key = key ?? new Hotkey();
+            RegisterHotkeys(); SaveSoon(); Changed?.Invoke();
+        }
+
         public void SetGlobalKey(string which, Hotkey key)
         {
             if (key != null && !key.IsEmpty) RemoveKeyEverywhere(key);
@@ -701,6 +708,7 @@ namespace Vivid
             if (Settings.ToggleFiltersKey.SameAs(key)) Settings.ToggleFiltersKey = new Hotkey();
             if (Settings.NextProfileKey.SameAs(key)) Settings.NextProfileKey = new Hotkey();
             if (Settings.ShowWindowKey.SameAs(key)) Settings.ShowWindowKey = new Hotkey();
+            foreach (var b in Settings.Binds) if (b.Key.SameAs(key)) b.Key = new Hotkey();
             if (Settings.Quick.Key.SameAs(key)) Settings.Quick.Key = new Hotkey();
             if (Settings.Stats.ToggleKey.SameAs(key)) Settings.Stats.ToggleKey = new Hotkey();
             if (Settings.Sound.QuietKey.SameAs(key)) Settings.Sound.QuietKey = new Hotkey();
@@ -720,6 +728,11 @@ namespace Vivid
             Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!(Runs.Filter.Length > 0 ? FilterShowing : Settings.FiltersOn), true));
             Hotkeys.Add(Settings.NextProfileKey, "Next profile", NextProfile);
             Hotkeys.Add(Settings.ShowWindowKey, "Show window", () => ShowWindowRequested?.Invoke());
+            foreach (var b in Settings.Binds)
+            {
+                var bind = b; var a = KeyActions.Find(b.Action);
+                if (a != null) Hotkeys.Add(b.Key, a.Name, () => KeyActions.Run(this, bind), a.Repeat);
+            }
             if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", Quick.Toggle);
             if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!(Runs.Stats != GameChoice.Keep ? Stats.Visible : Settings.Stats.On)));
             if (Settings.Sound.Used) Hotkeys.Add(Settings.Sound.QuietKey, "Quiet other apps", () => { SetQuiet(!QuietNow); ShowOsd(QuietNow ? "Other apps are quiet" : "Other apps are back", "", QuietNow ? Theme.Green : Theme.TextMuted); });
@@ -786,11 +799,32 @@ namespace Vivid
             Changed?.Invoke();
         }
 
-        void ShowOsd(string title, string detail, Color dot)
+        internal void ShowOsd(string title, string detail, Color dot, double level = -1)
         {
-            if (!Settings.ShowOsd || Osd == null) return;
-            if (Form.ActiveForm is MainForm) return; // the app itself is in front, the UI already shows it
-            Osd.Show(title, detail, dot);
+            if (Osd == null) return;
+            if (Form.ActiveForm is MainForm) { if (level >= 0) Toast?.Invoke(title + ": " + detail); return; } // the app itself is in front, the UI already shows it
+            if (Settings.ShowOsd) Osd.Show(title, detail, dot, level);
+        }
+
+        // ---------------- resolution ----------------
+
+        /// <summary>The size picked on the Resolution page, on or off.</summary>
+        public void ToggleStretch()
+        {
+            var s = Settings.Screen;
+            if (Screens.Wanted != null) { UseSize(null); return; }
+            if (!s.Picked) { ShowOsd("No resolution picked", "Pick one on the Resolution page", Theme.Amber); return; }
+            UseSize(new ScreenMode(s.W, s.H, s.Hz));
+        }
+
+        /// <summary>Switches the desktop to a size, or back to normal with null.</summary>
+        public void UseSize(ScreenMode m, string device = null, Action<bool> done = null)
+        {
+            Screens.SetYours(m, device, ok =>
+            {
+                ShowOsd(ok ? m == null ? "Normal resolution" : m.Name : "Your monitor didn't accept " + m.Name, ok && m != null ? m.Shape : "", ok ? Theme.Green : Theme.Red);
+                Changed?.Invoke(); done?.Invoke(ok);
+            });
         }
 
         // ---------------- system ----------------
@@ -855,6 +889,7 @@ namespace Vivid
             Runs.Dispose();
             Screens.Restore();
             if (Sound.Quiet) Sound.SetQuiet(false, "");
+            Sound.Sys.Flush();
             Stats.Dispose();
             Boost.RevertHz();
             Boost.RestorePower();

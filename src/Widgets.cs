@@ -610,12 +610,10 @@ namespace Vivid
             var r = Bounds;
             if (cap)
             {
-                float pulse = 0.5f + 0.5f * (float)Math.Sin(Anim.Time * 6);
-                Theme.Glow(g, r, rad, Theme.AccentMid, 8 * S, (int)(40 + 40 * pulse));
+                Theme.Glow(g, r, rad, Theme.AccentMid, 8 * S, 70); // steady: a pulse meant redrawing all the time, which held up the key it waits for
                 Theme.FillRound(g, r, rad, Theme.AccentSoft);
                 using (var b = Theme.AccentBrush(r)) Theme.StrokeRound(g, r, rad, b, Math.Max(1, 1.4f * S));
                 Theme.Txt(g, "Press a key…", Theme.F(13, semibold: true), Theme.Text, r, Theme.H.Center);
-                Ui.Form?.RequestAnimationFrame();
                 return;
             }
             Theme.FillRound(g, r, rad, Theme.Mix(Theme.Surface2, Theme.Surface3, h));

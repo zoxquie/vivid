@@ -29,12 +29,12 @@ namespace Vivid
         }
 
         /// <summary>Registers a hotkey. Returns false if another app already owns it.</summary>
-        public bool Add(Hotkey key, string name, Action action)
+        public bool Add(Hotkey key, string name, Action action, bool repeat = false)
         {
             if (key == null || key.IsEmpty || Handle == IntPtr.Zero) return false;
             int id = nextId++;
             if (nextId > 0xBFFF) nextId = 1;
-            bool ok = !suspended && Native.RegisterHotKey(Handle, id, (uint)key.Mods | Native.MOD_NOREPEAT, (uint)key.Key);
+            bool ok = !suspended && Native.RegisterHotKey(Handle, id, (uint)key.Mods | (repeat ? 0 : Native.MOD_NOREPEAT), (uint)key.Key);
             if (!ok && !suspended) { Failures.Add($"{key} ({name})"); return false; }
             actions[id] = action;
             names[id] = name;

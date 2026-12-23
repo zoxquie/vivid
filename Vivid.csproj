@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Fjord Vision. Build on Windows:  dotnet build -c Release      (output: bin\Release\net48\Vivid.exe)
-    The assembly stays "Vivid" so copies installed before the rebrand keep auto-updating.
+    Batware. Build on Windows:  dotnet build -c Release      (output: bin\Release\net48\Vivid.exe)
+    The assembly stays "Vivid" so copies installed under its first name keep auto-updating.
     Targets .NET Framework 4.8, which ships with Windows 10 and 11, so the exe needs no installer.
   -->
   <PropertyGroup>
@@ -12,7 +12,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Vivid</AssemblyName>
     <RootNamespace>Vivid</RootNamespace>
-    <ApplicationIcon>assets\fjord-vision.ico</ApplicationIcon>
+    <ApplicationIcon>assets\batware.ico</ApplicationIcon>
     <ApplicationManifest>src\app.manifest</ApplicationManifest>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
