@@ -18,7 +18,7 @@ namespace Vivid
         public void Sanitize() { Target = Target ?? ""; Amount = Math.Max(1, Math.Min(50, Amount)); Key = Key ?? new Hotkey(); }
     }
 
-    public enum BindTarget { None, App, Mix, Size, Filter }
+    public enum BindTarget { None, App, Mix, Size, Filter, Timer }
 
     public sealed class KeyAction
     {
@@ -85,11 +85,21 @@ namespace Vivid
             A("Overlays", "cross.bigger", "Crosshair bigger", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Min(4, x.Size * (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
             A("Overlays", "cross.smaller", "Crosshair smaller", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Max(.5, x.Size / (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
             A("Overlays", "layout.edit", "Arrange the overlays", Icons.Layout, (c, b) => OverlayEditor.Open(c), hint: "Drag them where you want them."),
+            A("Overlays", "notes.toggle", "Notes on / off", Icons.Pencil, (c, b) => { var s = c.Settings.Extras; if (s.Lines.Count == 0) { c.ShowOsd("No notes yet", "write some in " + AppInfo.Name, Theme.Amber); return; } s.Notes = !s.Notes; c.Extras.Sync(); c.SaveSoon(); }),
+            A("Overlays", "notes.next", "Tick off the next note", Icons.Check, (c, b) => { string t = c.Extras.TickNext(); c.ShowOsd(t ?? "Everything is ticked off", t != null ? "done" : "", Theme.Green); }),
+            A("Overlays", "timer", "Start or stop a timer", Icons.Clock, (c, b) => { var t = c.Settings.Extras.Timers.FirstOrDefault(x => x.Id == b.Target); if (t != null) c.Extras.Toggle(t); }, false, BindTarget.Timer),
+            A("Music", "music.toggle", "Play or pause", Icons.Play, (c, b) => c.Extras.Music.Press(0)),
+            A("Music", "music.next", "Next song", Icons.Play, (c, b) => c.Extras.Music.Press(1, () => { var s = c.Extras.Music.Now; if (s != null) c.ShowOsd(s.Title, s.Artist, Theme.Accent); })),
+            A("Music", "music.back", "Previous song", Icons.Play, (c, b) => c.Extras.Music.Press(-1, () => { var s = c.Extras.Music.Now; if (s != null) c.ShowOsd(s.Title, s.Artist, Theme.Accent); })),
             A("Clips", "clip.save", "Save a clip", Icons.Film, (c, b) => c.Clips.Save(), hint: "The last seconds of your game."),
             A("Clips", "clip.short", "Save the last 15 seconds", Icons.Film, (c, b) => c.Clips.Save(15)),
             A("PC", "ready", "Game ready", Icons.Bolt, (c, b) => { c.GameReady(); c.ShowOsd("Ready to play", "", Theme.Green); }, hint: "Filter, crosshair and boost."),
+            A("PC", "focus", "Focus mode on / off", Icons.Shield, (c, b) => { var f = c.Settings.Focus; f.On = !f.On; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.On ? "Focus mode on" : "Focus mode off", "", f.On ? Theme.Green : Theme.TextMuted); }, hint: "Windows key, pop-ups and notifications."),
+            A("PC", "dim", "Dim the other screens", Icons.Monitor, (c, b) => { var f = c.Settings.Focus; f.Dim = f.Dim > 0 ? 0 : 80; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.Dim > 0 ? "Other screens dimmed" : "Other screens back", "", f.Dim > 0 ? Theme.Green : Theme.TextMuted); }, hint: "Only while a game is in front."),
+            A("PC", "vision", "Color vision on / off", Icons.Drop, (c, b) => { var s = c.Settings; if (s.ColorVision != ColorVision.Off) { lastVision = s.ColorVision; c.SetColorVision(ColorVision.Off, s.ColorVisionStrength); } else c.SetColorVision(lastVision, s.ColorVisionStrength); c.ShowOsd(s.ColorVision == ColorVision.Off ? "Color vision off" : SettingsPage.ColorVisionName(s.ColorVision), "", Theme.Accent); }, hint: "The color-blind filter from Settings."),
             A("PC", "power", "Full power on / off", Icons.Gauge, (c, b) => { c.SetBoostPower(!c.Settings.BoostPower); c.ShowOsd(c.Settings.BoostPower ? "Full power while you play" : "Full power off", "", c.Settings.BoostPower ? Theme.Green : Theme.TextMuted); }),
         };
+        static ColorVision lastVision = ColorVision.GreenWeak;
         public static KeyAction Find(string id) => All.FirstOrDefault(a => a.Id == id);
 
         static int last;
@@ -110,6 +120,7 @@ namespace Vivid
                 case BindTarget.App: return a.Id == "app.mute" ? "Mute " + WindowsSound.TitleOf(b.Target) : WindowsSound.TitleOf(b.Target) + " " + a.Name.ToLowerInvariant();
                 case BindTarget.Mix: return "Mix: " + (c.Settings.Sound.Mixes.FirstOrDefault(m => m.Id == b.Target)?.Name ?? "deleted");
                 case BindTarget.Size: return "Resolution " + b.Target.Replace("x", " × ");
+                case BindTarget.Timer: return "Timer: " + (c.Settings.Extras.Timers.FirstOrDefault(t => t.Id == b.Target)?.Name ?? "deleted");
                 case BindTarget.Filter: return "Filter: " + (c.Find(b.Target)?.Name ?? "deleted");
                 default: return a.Name;
             }
@@ -176,7 +187,7 @@ namespace Vivid
                 else foreach (var a in group)
                 {
                     if (a.Target == BindTarget.None) { top.DropDownItems.Add(Leaf(a.Name, a.Id, "")); continue; }
-                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : ResolutionPage.ModesOf(c).Take(20).Select(x => (x.Name + "   " + x.Shape, x.W + "x" + x.H));
+                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : a.Target == BindTarget.Timer ? c.Settings.Extras.Timers.Select(t => (t.Name, t.Id)) : ResolutionPage.ModesOf(c).Take(20).Select(x => (x.Name + "   " + x.Shape, x.W + "x" + x.H));
                     if (a.Target == BindTarget.Mix) { foreach (var (n, id) in list) top.DropDownItems.Add(Leaf(n, a.Id, id)); if (top.DropDownItems.Count == 0) top.DropDownItems.Add(new ToolStripMenuItem("Save a mix on the Sound page first") { Enabled = false }); continue; }
                     var sub = Sub(a.Name); sub.ForeColor = m.ForeColor; foreach (var (n, id) in list) sub.DropDownItems.Add(Leaf(n, a.Id, id)); if (sub.DropDownItems.Count > 0) top.DropDownItems.Add(sub);
                 }
@@ -323,6 +334,18 @@ namespace Vivid
             opt.AddRow(new ControlRow("Key", () => "Switches between normal and " + (T.Picked ? new ScreenMode(T.W, T.H, 0).Name : "the size you pick") + ".", new KeyBindButton { Get = () => Ctl.Settings.Binds.FirstOrDefault(b => b.Action == "size.toggle")?.Key ?? new Hotkey(), Set = k => { var b = Ctl.Settings.Binds.FirstOrDefault(x => x.Action == "size.toggle"); if (b == null) Ctl.Settings.Binds.Add(b = new KeyBind { Action = "size.toggle" }); Ctl.SetBindKey(b, k); } }, 164, 36));
             opt.FooterNote = () => "Nothing is saved in Windows: a restart always brings your normal resolution back, and so does closing " + AppInfo.Name + ".";
 
+            var mon = Card(1, "The monitor itself", "Brightness and HDR", Icons.Sun, Theme.Amber);
+            if (screens == null) mon.AddRow(new ControlRow("Asking your monitor…", null, new Label(), 1, 1));
+            else foreach (var x in screens)
+                {
+                    var m = x; if (screens.Count > 1 && m.Bright >= 0) mon.AddRow(new ControlRow(m.Name, null, new Label(), 1, 1));
+                    if (m.Bright >= 0) mon.AddRow(new SliderRow("Brightness", 0, 100, 50, 1, () => m.Bright, v => { m.Bright = (int)v; Ctl.Monitors.SetBright(m.Device, m.Bright); Ui.Invalidate(); }, v => Math.Round(v) + "%", SliderLook.Accent));
+                    if (m.Contrast >= 0) mon.AddRow(new SliderRow("Contrast", 0, 100, 50, 1, () => m.Contrast, v => { m.Contrast = (int)v; Ctl.Monitors.SetContrast(m.Device, m.Contrast); Ui.Invalidate(); }, v => Math.Round(v) + "%", SliderLook.Accent));
+                    if (m.Bright < 0) mon.AddRow(new ControlRow(m.Name, () => "Doesn't let programs change its brightness. Some monitors have a DDC/CI switch in their own menu for that.", new Label(), 1, 1));
+                    if (m.HasHdr) mon.AddRow(SwitchRow("HDR", () => "The same as Windows' own switch. Each game can have its own on the Games page.", () => m.Hdr, v => { if (Ctl.Monitors.SetHdr(m.Device, v)) m.Hdr = v; else Ui.Form.ShowToast("Windows didn't allow that change"); }));
+                }
+            mon.FooterNote = () => "These are the monitor's own settings, like its buttons. They stay until you change them, and add to your filter. Dimming the other screens while you play is on the Focus page.";
+
             var gm = Card(1, "Games", "Only while you play", Icons.Pad, Theme.Blue);
             foreach (var g in Ctl.Settings.Games.Take(6)) { var n = g; gm.AddRow(new ControlRow(GameWatch.Pretty(n), () => "Switches when it opens, back when it closes.", GamesPage.SizePicker(n, Rebuild), 170, 38)); }
             if (Ctl.Settings.Games.Count == 0) gm.AddRow(new ControlRow("No games yet", () => "Add one on the Games page.", new Button { Text = "Games", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
@@ -333,6 +356,10 @@ namespace Vivid
                 miss.AddRow(new ControlRow("Add it in the NVIDIA panel", () => "Change resolution, Customize, Create custom resolution, then type for example 1440 × 1080. It shows up here afterwards.", new Button { Text = "Look again", Style = BtnStyle.Secondary, OnClick = () => { Forget(); Rebuild(); } }, 110, 36));
             }
         }
+        static List<MonitorInfo> screens; bool asked;
+        void AskMonitors() { asked = true; if (!Native.IsWindows) { if (screens == null) { screens = Ctl.Monitors.List(); Rebuild(); } return; } var sys = Ctl.Monitors; BoostPage.Work(() => { var l = sys.List(); return () => { screens = l; if (Ui.Form.Current == PageId.Screen) Rebuild(); }; }); }
+        public override void Paint(Graphics g) { if (!asked) AskMonitors(); base.Paint(g); }
+        public static void DemoMonitors() => screens = null;
         void Rate(int hz) { T.Hz = hz; Ctl.SaveSoon(); if (Ctl.Screens.Yours != null && T.Picked) SwitchTo(new ScreenMode(T.W, T.H, hz), Device(Ctl)); Rebuild(); }
 
         void Menu(ScreenMode m, PointF at)

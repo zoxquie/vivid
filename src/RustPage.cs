@@ -44,6 +44,40 @@ namespace Vivid
         }
     }
 
+    /// <summary>How many of each explosive one wall or door takes.</summary>
+    public sealed class Raid
+    {
+        public string Name; public int[] Need;
+        public static readonly string[] Tools = { "C4", "Rockets", "Satchels", "Explosive ammo" }; public static readonly int[] Sulfur = { 2200, 1400, 480, 25 };
+        static Raid R(string n, params int[] x) => new Raid { Name = n, Need = x };
+        public static readonly Raid[] All =
+        {
+            R("Wooden door", 1, 1, 2, 19), R("Sheet metal door", 1, 2, 4, 63), R("Garage door", 2, 3, 9, 150), R("Armored door", 3, 5, 15, 250),
+            R("Wood wall", 1, 2, 3, 49), R("Stone wall", 2, 4, 10, 185), R("Sheet metal wall", 4, 8, 23, 400), R("Armored wall", 8, 15, 46, 799), R("High external stone wall", 2, 4, 10, 185),
+        };
+        public int Cost(int tool) => Need[tool] * Sulfur[tool];
+        public int Cheapest => Enumerable.Range(0, 4).OrderBy(Cost).First();
+    }
+
+    /// <summary>The four ways next to each other, with their sulfur, and how many walls you're going through.</summary>
+    public sealed class RaidRow : Row
+    {
+        readonly Func<Raid> what; readonly Func<int> count; readonly Button less, more;
+        public RaidRow(Func<Raid> what, Func<int> count, Action<int> set) { this.what = what; this.count = count; H = 134; less = Add(new Button { Text = "−", Style = BtnStyle.Ghost, Radius = 8, OnClick = () => set(Math.Max(1, count() - 1)) }); more = Add(new Button { Text = "+", Style = BtnStyle.Ghost, Radius = 8, OnClick = () => set(Math.Min(50, count() + 1)) }); }
+        public override void Layout(RectangleF r) { Bounds = r; float b = 30 * S; more.Bounds = new RectangleF(r.Right - b, r.Y + 10 * S, b, b); less.Bounds = new RectangleF(more.Bounds.X - b - 36 * S, r.Y + 10 * S, b, b); }
+        protected override void PaintSelf(Graphics g)
+        {
+            var r = Bounds; var x = what(); int n = count(); Theme.Txt(g, "How many", Theme.F(14), Theme.Text, new RectangleF(r.X, r.Y + 15 * S, 200 * S, 20 * S)); Theme.Txt(g, n.ToString(), Theme.F(14, semibold: true), Theme.Text, new RectangleF(less.Bounds.Right, less.Bounds.Y, more.Bounds.X - less.Bounds.Right, less.Bounds.Height), Theme.H.Center);
+            float gap = 8 * S, w = (r.Width - 3 * gap) / 4; var c = System.Globalization.CultureInfo.InvariantCulture;
+            for (int i = 0; i < 4; i++)
+            {
+                var b = new RectangleF(r.X + i * (w + gap), r.Y + 50 * S, w, 74 * S); bool best = i == x.Cheapest; Theme.FillRound(g, b, 11 * S, best ? Theme.WithAlpha(Theme.Green, 26) : Theme.Black(70)); Theme.StrokeRound(g, b, 11 * S, best ? Theme.WithAlpha(Theme.Green, 150) : Theme.White(16), Math.Max(1, S));
+                Theme.Txt(g, Raid.Tools[i] == "Explosive ammo" ? "Expl. ammo" : Raid.Tools[i], Theme.F(12), Theme.TextMuted, new RectangleF(b.X + 11 * S, b.Y + 8 * S, b.Width - 14 * S, 17 * S)); Theme.Txt(g, (x.Need[i] * n).ToString("N0", c), Theme.F(19, semibold: true), Theme.Text, new RectangleF(b.X + 11 * S, b.Y + 24 * S, b.Width - 14 * S, 26 * S));
+                Theme.Txt(g, (x.Cost(i) * n).ToString("N0", c) + " sulfur", Theme.F(11.5f), best ? Theme.Green : Theme.TextDim, new RectangleF(b.X + 11 * S, b.Y + 50 * S, b.Width - 13 * S, 17 * S));
+            }
+        }
+    }
+
     public sealed class SearchRow : Row
     {
         public readonly SearchBox Box;
@@ -119,6 +153,11 @@ namespace Vivid
                 }
             if (failed.Length > 0) find.AddRow(new ControlRow("Look it up on BattleMetrics", () => "Opens in your browser. Copy the server's address there and paste it here.", new Button { Text = "Open", Icon = Icons.Link, IconSize = 15, Style = BtnStyle.Secondary, OnClick = () => Program.OpenUrl("https://www.battlemetrics.com/servers/rust?q=" + Uri.EscapeDataString(failed)) }, 96, 36));
             find.FooterNote = () => note;
+
+            var raid = Card(1, "Raid costs", "What it takes", Icons.Bolt, Theme.Red);
+            raid.AddRow(new ControlRow("Break through", null, Picker(() => Raid.All[target].Name, () => Raid.All.Select((x, i) => (x.Name, i == target, (Action)(() => { target = i; Rebuild(); })))), 220, 38));
+            raid.AddRow(new RaidRow(() => Raid.All[target], () => count, v => { count = v; Ui.Invalidate(); }));
+            raid.FooterNote = () => "From the hard side, at full health. Modded servers and new updates can change these.";
         }
 
         void Keep(RustServer s, RustStatus now)
@@ -130,7 +169,7 @@ namespace Vivid
             Rebuild(); AskAll();
         }
 
-        string failed = "";
+        static int target = 3, count = 1; string failed = "";
         void Search()
         {
             string t = box.Text.Trim(); int id = ++job; bool bad = false;

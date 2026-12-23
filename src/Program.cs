@@ -316,9 +316,13 @@ namespace Vivid
             form.ClientSize = size;
             form.DoLayout();
 
+            // SHOTS=home,clips renders only those; TALL=1800 makes the window that tall for them
+            var only = Environment.GetEnvironmentVariable("SHOTS")?.Split(','); int.TryParse(Environment.GetEnvironmentVariable("TALL"), out int tall);
             void Shot(string name, Action setup = null)
             {
                 setup?.Invoke();
+                if (only != null && !only.Contains(name)) return;
+                var normally = size; if (tall > 0) { size = new Size(size.Width, (int)(tall * scale)); form.ClientSize = size; }
                 form.DoLayout();
                 using (var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb))
                 {
@@ -331,6 +335,7 @@ namespace Vivid
                     }
                     bmp.Save(Path.Combine(dir, name + ".png"), ImageFormat.Png);
                 }
+                if (tall > 0) { size = normally; form.ClientSize = size; form.DoLayout(); }
             }
 
             PreviewHub.Run(ctl, form, s, (n, a) => Shot(n, a), args.Length > 3 ? args[3] : "");
@@ -379,6 +384,13 @@ namespace Vivid
                     sys.Apps.Add(new OpenApp { Name = n, Title = n, Bytes = mb * 1048576L, Windows = { IntPtr.Zero } });
                 page.Meter.Cpu = 0.23; page.Meter.MemoryTotal = 32UL << 30; page.Meter.MemoryUsed = 14UL << 30;
                 page.Meter.DiskTotal = 1000L << 30; page.Meter.DiskFree = 312L << 30; page.TempBytes = 1840L << 20;
+                {
+                    var f = new PcFacts { Sticks = { new MemoryStick { Bytes = 16L << 30, Slot = "DIMM_A2", Now = 2133, Rated = 2133, Part = "CMK32GX4M2E3200C16" }, new MemoryStick { Bytes = 16L << 30, Slot = "DIMM_B2", Now = 2133, Rated = 2133, Part = "CMK32GX4M2E3200C16" } }, Memory = 32L << 30, UpHours = 24 * 11, Free = 312L << 30, Size = 1000L << 30,
+                        Game = "Rust", GameDrive = "D:", GameHdd = false, GameFree = 18L << 30, Card = "NVIDIA GeForce RTX 3070", Driver = new DateTime(2026, 11, 4), Scheduling = true };
+                    page.Findings = PcCheck.Look(f, new DateTime(2026, 12, 22));
+                    page.Startup = new[] { ("Discord", true, false), ("Steam", true, false), ("Spotify", true, false), ("EpicGamesLauncher", true, false), ("SecurityHealth", true, true), ("OneDrive", false, false), ("com.squirrel.Teams.Teams", false, false) }.Select(x => new StartupApp { Name = x.Item1, On = x.Item2, Shared = x.Item3 }).ToList();
+                    page.Build();
+                }
                 Shot("boost", () => { form.ShowPage(PageId.Boost); page.Refresh(); });
                 Shot("boost-keep", () => form.OpenDialog(new KeepDialog("Keep 165 Hz?", "If the picture looks right, keep it.", 12, k => { })));
                 form.CloseDialog();

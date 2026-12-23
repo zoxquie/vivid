@@ -16,8 +16,11 @@ namespace Vivid
             new Item { Id = PageId.Filters, Name = "Filters", Icon = Icons.Sliders },
             new Item { Id = PageId.Crosshair, Name = "Crosshair", Icon = Icons.Crosshair },
             new Item { Id = PageId.Games, Name = "Games", Icon = Icons.Pad },
+            new Item { Id = PageId.Focus, Name = "Focus", Icon = Icons.Shield },
             new Item { Id = PageId.Auto, Name = "Day & night", Icon = Icons.Moon },
             new Item { Id = PageId.Boost, Name = "Boost", Icon = Icons.Gauge },
+            new Item { Id = PageId.Clean, Name = "Clean up", Icon = Icons.Trash },
+            new Item { Id = PageId.Net, Name = "Connection", Icon = Icons.Link },
             new Item { Id = PageId.Screen, Name = "Resolution", Icon = Icons.Stretch },
             new Item { Id = PageId.Clips, Name = "Clips", Icon = Icons.Film },
             new Item { Id = PageId.Stats, Name = "Stats overlay", Icon = Icons.Pulse },
@@ -25,6 +28,7 @@ namespace Vivid
             new Item { Id = PageId.Keys, Name = "Keybinds", Icon = Icons.Keyboard },
             new Item { Id = PageId.Sound, Name = "Sound", Icon = Icons.Speaker },
             new Item { Id = PageId.Rust, Name = "Rust", Icon = Icons.Server },
+            new Item { Id = PageId.Extras, Name = "Notes & timers", Icon = Icons.Pencil },
             new Item { Id = PageId.History, Name = "History", Icon = Icons.Clock },
             new Item { Id = PageId.Settings, Name = "Settings", Icon = Icons.Gear },
         };
@@ -85,7 +89,7 @@ namespace Vivid
         {
             Bounds = r;
             bool names = r.Width > 100 * S;
-            float pad = 10 * S, y = r.Y + 12 * S, h = Math.Max(28 * S, Math.Min(41 * S, (r.Height - 26 * S) / Math.Max(1, Children.Count) - 2 * S)); // small windows get slimmer rows
+            float pad = 10 * S, y = r.Y + 12 * S, h = Math.Max(22 * S, Math.Min(41 * S, (r.Height - 26 * S) / Math.Max(1, Children.Count) - 2 * S)); // small windows get slimmer rows
             foreach (Entry e in Children)
             {
                 e.Names = names;

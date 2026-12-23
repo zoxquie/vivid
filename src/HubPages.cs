@@ -42,7 +42,7 @@ namespace Vivid
         public HomeTop(HomePage p)
         {
             page = p;
-            ready = Add(new Button { Text = "Game ready", Icon = Icons.Bolt, IconSize = 16, Style = BtnStyle.Primary, Hint = "Turns on your filter and crosshair and boosts the PC", OnClick = () => Ctl.GameReady() });
+            ready = Add(new Button { Text = "Game ready", Icon = Icons.Bolt, IconSize = 16, Style = BtnStyle.Primary, Hint = "Turns on your filter, crosshair and boost, and checks the PC", OnClick = () => { Ctl.GameReady(); var d = new ReadyDialog(page.MainGame); Ui.Form.OpenDialog(d); d.Look(); } });
             play = Add(new Button { TextFn = () => "Play " + GameWatch.Pretty(page.MainGame), Icon = Icons.Play, IconSize = 15, Style = BtnStyle.Secondary, OnClick = () => GamesPage.Play(page.MainGame) });
             foreach (var id in Ctl.Settings.Look.Tiles?.ToArray() ?? Usual) { var t = Make(id); if (t != null) tiles.Add(Add(t)); }
         }
@@ -204,6 +204,13 @@ namespace Vivid
             rust.AddRow(new ControlRow(ForcedWipe.Until(ForcedWipe.Next(Now) - Now) + " to go", () => RustPage.WipeText(Now),
                 new Button { Text = "Servers", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 96, 36));
 
+            var last = Ctl.History.All.LastOrDefault();
+            if (last != null)
+            {
+                var why = LagFinder.Explain(last).FirstOrDefault(); var rec = Card(1, "Last time", GameWatch.Pretty(last.Game) + ", " + History.Time(last.Seconds), Icons.Pulse, why == null || why.Good ? Theme.Green : Theme.Amber);
+                rec.AddRow(new ControlRow(why?.Title ?? HistoryPage.Day(last), () => (last.HasFps ? Math.Round(last.Fps) + " FPS on average, " + Math.Round(last.Low) + " at its slowest. " : "") + (why != null && !why.Good ? why.Fix : ""), new Button { Text = "See it", Style = BtnStyle.Secondary, OnClick = () => { Ui.Form.ShowPage(PageId.History); (Ui.Form.CurrentPage as HistoryPage)?.Newest(); } }, 96, 36));
+            }
+
             var share = Card(1, "Share", "Setup codes", Icons.Link, Theme.Blue);
             share.AddRow(new CodesRow());
         }
@@ -219,7 +226,7 @@ namespace Vivid
         string shape = "";
         public override void Refreshed()
         {
-            string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running;
+            string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running + Ctl.History.All.Count;
             if (s != shape) { shape = s; Rebuild(); }
         }
         public override void Left() => timer.Stop();
@@ -278,6 +285,7 @@ namespace Vivid
             if (g.Power == GameChoice.On) l.Add("full power");
             if (g.Stats == GameChoice.On) l.Add("stats");
             if (g.Quiet) l.Add("others quiet");
+            if (g.Speaker.Length > 0) l.Add("own headset"); if (g.Pointer > 0 || g.NoAccel) l.Add("own mouse settings"); if (g.Hdr != GameChoice.Keep) l.Add(g.Hdr == GameChoice.On ? "HDR" : "no HDR");
             if (g.Layout != null) l.Add("own layout");
             return l.Count == 0 ? "Uses your normal filter and crosshair." : string.Join(", ", l) + ".";
         }
@@ -319,13 +327,31 @@ namespace Vivid
             run.AddRow(new ControlRow("Stats overlay", () => "FPS, ping and temperatures.", Choice(() => G.Stats, v => Edit(g => g.Stats = v)), 210));
             run.AddRow(SwitchRow("Turn other apps down", () => "Music, browser and chat go quiet until you're done.", () => G.Quiet, v => Edit(g => g.Quiet = v)));
 
+            run.AddRow(new ControlRow("HDR", () => "Windows' HDR on this game's screen, if the screen has it.", Choice(() => G.Hdr, v => Edit(g => g.Hdr = v)), 210));
             run.AddRow(new ControlRow("Overlay layout", () => G.Layout != null ? "Its own: " + string.Join(", ", G.Layout.Keys.Select(OverlayEditor.NameOf)) + "." : "Where stats, messages and the quick menu go.", new Button { Text = G.Layout != null ? "Change" : "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, open, Rebuild) }, 124, 38));
+
+            var gear = Card(0, name, "Headset and mouse", Icons.Speaker, Theme.Amber);
+            gear.AddRow(new ControlRow("Sound comes from", () => G.Speaker.Length == 0 ? "Whatever Windows uses." : "Switches when the game opens, and back when it closes.", DevicePicker(false), 210, 38));
+            gear.AddRow(new ControlRow("Microphone", null, DevicePicker(true), 210, 38));
+            gear.AddRow(new SliderRow("Pointer speed", 0, 20, 0, 1, () => G.Pointer, v => Edit(g => g.Pointer = (int)v), v => v < 1 ? "As usual" : v == 10 ? "10, normal" : Math.Round(v).ToString(), SliderLook.Accent));
+            gear.AddRow(SwitchRow("No mouse acceleration", () => "The same hand movement always moves the same distance.", () => G.NoAccel, v => Edit(g => g.NoAccel = v)));
+            gear.FooterNote = () => "Many shooters, Rust too, read the mouse directly while you aim. There this only changes menus and the inventory.";
 
             var act = Card(1, name, "Play and share", Icons.Play, Theme.Green);
             act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (cmd.StartsWith("steam:", StringComparison.Ordinal) ? "Opens through Steam, at the right resolution from the start." : G.Path) : "Open it once yourself and it can be started from here.",
                 new Button { Text = "Play", Icon = Icons.Play, IconSize = 14, Style = BtnStyle.Primary, EnabledWhen = () => Ctl.Runs.Running.Length == 0 && GameLauncher.CommandFor(G) != null, OnClick = () => Play(open) }, 110, 38));
             act.AddRow(new ControlRow("Share this setup", () => "One code with the filter and crosshair in it.", new Button { Text = "Copy code", Style = BtnStyle.Secondary, EnabledWhen = () => !G.Empty, OnClick = () => Ui.Form.CopyPack(Pack.ForGame(Ctl, G)) }, 110, 38));
             act.AddRow(new ControlRow("Remove " + name, () => "Takes it off the list. The game itself isn't touched.", new Button { Text = "Remove", Style = BtnStyle.Ghost, OnClick = () => { string n = open; Ui.Form.Confirm("Remove " + name + "?", "Its setup goes with it.", "Remove", () => { Ctl.RemoveGame(n); open = ""; Rebuild(); }, true); } }, 110, 38));
+        }
+
+        Button DevicePicker(bool mic)
+        {
+            string Id() => mic ? G.Mic : G.Speaker; void Put(SoundDevice d) => Edit(g => { if (mic) { g.Mic = d?.Id ?? ""; g.MicName = d?.Name ?? ""; } else { g.Speaker = d?.Id ?? ""; g.SpeakerName = d?.Name ?? ""; } });
+            return Picker(() => Id().Length == 0 ? "As usual" : mic ? G.MicName : G.SpeakerName, () =>
+            {
+                var l = new List<(string, bool, Action)> { ("As usual", Id().Length == 0, () => Put(null)), ("-", false, null) }; var all = Ctl.Sound.Sys.Devices(mic);
+                foreach (var d in all) { var x = d; l.Add((x.Name, x.Id == Id(), () => Put(x))); } if (Id().Length > 0 && all.All(d => d.Id != Id())) l.Add(((mic ? G.MicName : G.SpeakerName) + " (not connected)", true, null)); return l;
+            });
         }
 
         string SizeNote()
@@ -566,7 +592,7 @@ namespace Vivid
     {
         readonly Timer timer = new Timer { Interval = 1500 };
         List<SoundApp> apps; readonly SoundApp all = new SoundApp { Title = "Everything", Active = true }, mic = new SoundApp { Title = "Microphone", Active = true }; bool hasMic; readonly List<SoundRow> rows = new List<SoundRow>();
-        SoundSettings T => Ctl.Settings.Sound;
+        SoundSettings T => Ctl.Settings.Sound; List<SoundDevice> outs = new List<SoundDevice>(), ins = new List<SoundDevice>(); string outId = "", inId = "";
 
         public SoundPage() { Title = "Sound"; Subtitle = "A volume for every app, and one key that turns everything but your game down."; Split = 0.58f; timer.Tick += (s, e) => Tick(); }
 
@@ -579,14 +605,15 @@ namespace Vivid
 
         void Read()
         {
-            string was = Shape(apps) + hasMic; Load();
-            if (Shape(apps) + hasMic != was) Rebuild();
+            string was = Shape(apps) + hasMic + Devs; Load();
+            if (Shape(apps) + hasMic + Devs != was) Rebuild();
         }
         void Load()
         {
             var s = Ctl.Sound.Sys; apps = s.Apps(); all.Volume = Math.Max(0, s.Master); all.Muted = s.MasterMute;
-            double m = s.Mic; hasMic = m >= 0; mic.Volume = Math.Max(0, m); mic.Muted = hasMic && s.MicMute;
+            outs = s.Devices(false); ins = s.Devices(true); outId = s.DefaultDevice(false); inId = s.DefaultDevice(true); double m = s.Mic; hasMic = m >= 0; mic.Volume = Math.Max(0, m); mic.Muted = hasMic && s.MicMute;
         }
+        string Devs => outId + inId + outs.Count + "," + ins.Count;
         static string Shape(List<SoundApp> l) => l == null ? "none" : string.Join(",", l.Select(a => a.Program));
 
         protected override void BuildCards()
@@ -605,6 +632,11 @@ namespace Vivid
                 })));
             }
             mix.FooterNote = () => apps == null ? "Windows' sound couldn't be read." : apps.Count == 0 ? "Apps show up here once they play something." : "These are Windows' own volumes, so they stay how you set them.";
+
+            var dev = Card(1, "Devices", "Headset and microphone", Icons.Mic, Theme.Amber);
+            Button Which(bool m) => Picker(() => { string id = m ? inId : outId; return (m ? ins : outs).FirstOrDefault(d => d.Id == id)?.Name ?? "None"; }, () => (m ? ins : outs).Select(d => (d.Name, d.Id == (m ? inId : outId), (Action)(() => { if (!sys.UseDevice(d.Id)) Ui.Form.ShowToast("Windows didn't switch"); apps = null; Load(); Rebuild(); }))));
+            dev.AddRow(new ControlRow("Sound comes from", null, Which(false), 220, 38)); dev.AddRow(new ControlRow("Microphone", null, Which(true), 220, 38));
+            dev.FooterNote = () => "For the whole PC. A game can have its own on the Games page.";
 
             var mixes = Card(1, "Mixes", "Saved volumes", Icons.Sliders, Theme.Green);
             foreach (var x in T.Mixes) mixes.AddRow(new MixRow(x, () => { Load(); Rebuild(); }));

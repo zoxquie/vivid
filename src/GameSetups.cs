@@ -31,18 +31,27 @@ namespace Vivid
         public GameChoice Stats { get; set; }
         /// <summary>Turn other apps down while it runs.</summary>
         public bool Quiet { get; set; }
+        /// <summary>The headset and microphone it plays with. Empty: whatever Windows uses.</summary>
+        public string Speaker { get; set; } = "";
+        public string SpeakerName { get; set; } = "";
+        public string Mic { get; set; } = "";
+        public string MicName { get; set; } = "";
+        /// <summary>Pointer speed 1–20 while it's in front; 0 leaves it alone.</summary>
+        public int Pointer { get; set; }
+        public bool NoAccel { get; set; }
+        public GameChoice Hdr { get; set; }
         /// <summary>Its own overlay layout. Null: the usual one.</summary>
         public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Where the game is, for the Play button. Learned the first time it's seen or picked.</summary>
         public string Path { get; set; } = "";
 
         [ScriptIgnore] public bool HasSize => Width > 0 && Height > 0;
-        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null;
+        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null && Speaker.Length == 0 && Mic.Length == 0 && Pointer == 0 && !NoAccel && Hdr == GameChoice.Keep;
         public GameSetup Clone() => (GameSetup)MemberwiseClone();
 
         public void Sanitize()
         {
-            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
+            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Speaker = Speaker ?? ""; SpeakerName = SpeakerName ?? ""; Mic = Mic ?? ""; MicName = MicName ?? ""; Pointer = Math.Max(0, Math.Min(20, Pointer)); if (!Enum.IsDefined(typeof(GameChoice), Hdr)) Hdr = GameChoice.Keep; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
             if (Width < 640 || Height < 480 || Width > 16384 || Height > 16384) Width = Height = 0;
             if (!Enum.IsDefined(typeof(GameChoice), Power)) Power = GameChoice.Keep;
             if (!Enum.IsDefined(typeof(GameChoice), Stats)) Stats = GameChoice.Keep;
@@ -361,6 +370,25 @@ namespace Vivid
             }
             catch { }
             return null;
+        }
+
+        /// <summary>Where Steam put a game, or "". Looks through its libraries' own notes.</summary>
+        public static string SteamFolder(string id)
+        {
+            if (!Native.IsWindows) return "";
+            try
+            {
+                string steam; using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) steam = (k?.GetValue("SteamPath") as string ?? "").Replace('/', '\\');
+                if (steam.Length == 0) return ""; var libs = new List<string> { steam }; string list = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+                if (File.Exists(list)) foreach (Match m in Regex.Matches(File.ReadAllText(list), "\"path\"\\s*\"([^\"]*)\"")) libs.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
+                foreach (var l in libs)
+                {
+                    string f = Path.Combine(l, "steamapps", "appmanifest_" + id + ".acf"); if (!File.Exists(f)) continue;
+                    var m = Regex.Match(File.ReadAllText(f), "\"installdir\"\\s*\"([^\"]*)\""); if (m.Success) return Path.Combine(l, "steamapps", "common", m.Groups[1].Value);
+                }
+            }
+            catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
+            return "";
         }
 
         public static bool Start(string command)

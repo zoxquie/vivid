@@ -52,6 +52,9 @@ namespace Vivid
         public List<string> Keys = new List<string>();
     }
 
+    /// <summary>A headset, speakers or a microphone.</summary>
+    public sealed class SoundDevice { public string Id = "", Name = ""; }
+
     public interface ISoundSystem
     {
         /// <summary>Null when Windows' sound can't be read.</summary>
@@ -64,6 +67,11 @@ namespace Vivid
         /// <summary>The microphone's volume, or -1 without one.</summary>
         double Mic { get; set; }
         bool MicMute { get; set; }
+        /// <summary>Everything sound can come out of (or go into) right now.</summary>
+        List<SoundDevice> Devices(bool mic);
+        /// <summary>The one Windows uses, or "".</summary>
+        string DefaultDevice(bool mic);
+        bool UseDevice(string id);
         /// <summary>Changes are made in the background; this waits until they're done.</summary>
         void Flush();
     }
@@ -73,9 +81,50 @@ namespace Vivid
     {
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator { }
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevices { [PreserveSig] int List(int flow, int mask, out IntPtr l); [PreserveSig] int Default(int flow, int role, out IDevice d); }
+        interface IDevices { [PreserveSig] int List(int flow, int mask, out IList l); [PreserveSig] int Default(int flow, int role, out IDevice d); }
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice { [PreserveSig] int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        interface IDevice { [PreserveSig] int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int Store(int access, out IStore s); [PreserveSig] int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IList { [PreserveSig] int Count(out int n); [PreserveSig] int Item(int i, out IDevice d); }
+        [StructLayout(LayoutKind.Sequential)] struct PropKey { public Guid Set; public int Id; }
+        [StructLayout(LayoutKind.Sequential)] struct PropValue { public ushort Kind, A, B, C; public IntPtr Value, More; }
+        [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IStore { [PreserveSig] int Count(out int n); [PreserveSig] int At(int i, out PropKey k); [PreserveSig] int Get(ref PropKey k, out PropValue v); }
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropValue v);
+        // Windows has no public way to change the default device; its own settings page and every device switcher use this one
+        [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyClient { }
+        [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPolicy { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int C(); [PreserveSig] int D(); [PreserveSig] int E(); [PreserveSig] int F(); [PreserveSig] int G(); [PreserveSig] int H(); [PreserveSig] int I(); [PreserveSig] int J(); [PreserveSig] int Use([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+
+        public List<SoundDevice> Devices(bool mic)
+        {
+            var r = new List<SoundDevice>(); object e = null; IList l = null;
+            try
+            {
+                e = new Enumerator(); if (((IDevices)e).List(mic ? 1 : 0, 1 /* plugged in */, out l) != 0 || l.Count(out int n) != 0) return r;
+                for (int i = 0; i < n; i++)
+                {
+                    IDevice d = null; IStore s = null;
+                    try
+                    {
+                        if (l.Item(i, out d) != 0 || d.Id(out string id) != 0) continue; string name = "";
+                        if (d.Store(0, out s) == 0) { var k = new PropKey { Set = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), Id = 14 }; if (s.Get(ref k, out var v) == 0) { if (v.Kind == 31) name = Marshal.PtrToStringUni(v.Value); PropVariantClear(ref v); } }
+                        r.Add(new SoundDevice { Id = id, Name = string.IsNullOrEmpty(name) ? "Device " + (i + 1) : name });
+                    }
+                    finally { Free(s); Free(d); }
+                }
+            }
+            catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
+            finally { Free(l); Free(e); }
+            return r;
+        }
+        public string DefaultDevice(bool mic) { string r = ""; try { WithDevice(d => { if (d.Id(out string id) == 0) r = id ?? ""; }, mic); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } return r; }
+        /// <summary>For everything: sound, games and calls.</summary>
+        public bool UseDevice(string id)
+        {
+            object p = null; try { p = new PolicyClient(); int hr = 0; for (int role = 0; role < 3; role++) hr |= ((IPolicy)p).Use(id, role); return hr == 0; }
+            catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); return false; } finally { Free(p); }
+        }
         [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IManager { [PreserveSig] int A(); [PreserveSig] int B(); [PreserveSig] int Sessions(out ISessions s); }
         [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -241,6 +290,11 @@ namespace Vivid
     {
         public double Mic { get; set; } = 0.8;
         public bool MicMute { get; set; }
+        public List<SoundDevice> Outs = new List<SoundDevice> { new SoundDevice { Id = "speakers", Name = "Speakers" }, new SoundDevice { Id = "headset", Name = "Headset" } }, Ins = new List<SoundDevice> { new SoundDevice { Id = "webcam", Name = "Webcam microphone" }, new SoundDevice { Id = "headsetmic", Name = "Headset microphone" } };
+        public string Out = "speakers", In = "webcam";
+        public List<SoundDevice> Devices(bool mic) => (mic ? Ins : Outs).ToList();
+        public string DefaultDevice(bool mic) => mic ? In : Out;
+        public bool UseDevice(string id) { if (Outs.Any(d => d.Id == id)) Out = id; else if (Ins.Any(d => d.Id == id)) In = id; else return false; return true; }
         public void Flush() { }
         public readonly List<SoundApp> List = new List<SoundApp>();
         public double Master { get; set; } = 0.62;

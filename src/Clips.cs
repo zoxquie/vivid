@@ -55,10 +55,10 @@ namespace Vivid
         public static string PicturePath(string clip) => System.IO.Path.Combine(Storage.Folder, "clips", System.IO.Path.GetFileNameWithoutExtension(clip) + ".jpg");
 
         /// <summary>The newest clips in a folder. Touches the disk: call it from a background thread.</summary>
-        public static List<ClipFile> In(string folder, int most, out int total)
+        public static List<ClipFile> In(string folder, int most, out int total, Func<DateTime, bool> when = null)
         {
             total = 0; var l = new List<ClipFile>(); if (!Directory.Exists(folder)) return l;
-            var files = new DirectoryInfo(folder).GetFiles("*.mp4").OrderByDescending(f => f.LastWriteTimeUtc).ToList(); total = files.Count;
+            var files = new DirectoryInfo(folder).GetFiles("*.mp4").Where(f => when == null || when(f.LastWriteTime)).OrderByDescending(f => f.LastWriteTimeUtc).ToList(); total = files.Count;
             foreach (var f in files.Take(most))
             {
                 var c = new ClipFile { Path = f.FullName, Name = System.IO.Path.GetFileNameWithoutExtension(f.Name), When = f.LastWriteTime, Bytes = f.Length };
@@ -171,6 +171,15 @@ namespace Vivid
         public void Dispose() { check.Dispose(); var e = engine; engine = null; e?.Dispose(); }
     }
 
+    /// <summary>A few clips next to each other inside a card.</summary>
+    public sealed class ClipStrip : Row
+    {
+        readonly List<ClipsPage.Tile> tiles; public ClipStrip(List<ClipFile> l) { tiles = l.Take(6).Select(f => Add(new ClipsPage.Tile(f, null))).ToList(); }
+        static int Cols(float w) => w > 560 * S ? 3 : 2;
+        public override float Measure(float w) { int c = Cols(w); float tw = (w - (c - 1) * 12 * S) / c; H = ((tiles.Count + c - 1) / c * (tw * 9 / 16 + 62 * S) + 6 * S) / S; return H * S; }
+        public override void Layout(RectangleF r) { Bounds = r; int c = Cols(r.Width); float tw = (r.Width - (c - 1) * 12 * S) / c, th = tw * 9 / 16 + 50 * S; for (int i = 0; i < tiles.Count; i++) tiles[i].Bounds = new RectangleF(r.X + i % c * (tw + 12 * S), r.Y + 8 * S + i / c * (th + 12 * S), tw, th); }
+    }
+
     // ================================================================== page
 
     public sealed class ClipsPage : FlowPage
@@ -218,10 +227,12 @@ namespace Vivid
             }
         }
 
-        sealed class Tile : Widget
+        internal sealed class Tile : Widget
         {
-            readonly ClipFile f; readonly Action<PointF> menu; public Tile(ClipFile f, Action<PointF> menu) { this.f = f; this.menu = menu; }
-            public override bool Interactive => true; public override void Click() => Open(f); public override void RightClick(PointF p) => menu(p); public override string Tooltip => "Click to play. Right-click for more";
+            readonly ClipFile f; readonly Action<PointF> menu; readonly Button more;
+            public Tile(ClipFile f, Action<PointF> menu) { this.f = f; this.menu = menu; if (menu != null) more = Add(new Button { Icon = Icons.More, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, Hint = "Trim, copy, rename…", OnClick = () => menu(new PointF(more.Bounds.X, more.Bounds.Bottom + 4 * S)) }); }
+            public override void Paint(Graphics g) { Place(); base.Paint(g); } public override Widget HitTest(PointF p) { Place(); return base.HitTest(p); } void Place() { if (more != null) more.Bounds = new RectangleF(Bounds.Right - 42 * S, Bounds.Bottom - 41 * S, 32 * S, 32 * S); }
+            public override bool Interactive => true; public override void Click() => Open(f); public override void RightClick(PointF p) => menu?.Invoke(p); public override string Tooltip => "Click to play";
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds; float h = HoverT; var pic = new RectangleF(r.X, r.Y, r.Width, r.Height - 50 * S); Theme.FillRound(g, r, 14 * S, Theme.Surface);
@@ -232,7 +243,7 @@ namespace Vivid
                 g.Restore(st); Theme.StrokeRound(g, r, 14 * S, Theme.Mix(Theme.Border, Theme.Accent, h * .6f), Math.Max(1, S));
                 // "Rust 2026-12-22 20.41.07": the date is under it in words
                 string n = System.Text.RegularExpressions.Regex.Replace(f.Name, @"\s\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$", "");
-                Theme.Txt(g, n, Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(r.X + 13 * S, pic.Bottom + 6 * S, r.Width - 26 * S, 20 * S));
+                Theme.Txt(g, n, Theme.F(13.5f, semibold: true), Theme.Text, new RectangleF(r.X + 13 * S, pic.Bottom + 6 * S, r.Width - (more != null ? 60 : 26) * S, 20 * S));
                 Theme.Txt(g, HistoryPage.Day(f.When) + "  ·  " + Size(f.Bytes), Theme.F(12), Theme.TextMuted, new RectangleF(r.X + 13 * S, pic.Bottom + 25 * S, r.Width - 26 * S, 18 * S));
             }
         }
@@ -257,6 +268,7 @@ namespace Vivid
         void Menu(ClipFile f, PointF at)
         {
             var m = Ui.Form.NewMenu(); m.Items.Add("Play", null, (s, e) => Open(f));
+            m.Items.Add("Trim or make smaller…", null, (s, e) => Ui.Form.OpenDialog(new TrimDialog(f, Read)));
             m.Items.Add("Copy, to paste in Discord", null, (s, e) => { try { Clipboard.SetFileDropList(new System.Collections.Specialized.StringCollection { f.Path }); Ui.Form.ShowToast("Copied. Paste it in a chat"); } catch { } });
             m.Items.Add("Show in its folder", null, (s, e) => { try { Process.Start("explorer.exe", "/select,\"" + f.Path + "\""); } catch { } });
             m.Items.Add("Rename…", null, (s, e) => Ui.Form.OpenDialog(new PromptDialog("Rename clip", "The date stays in the file's properties.", f.Name, "Rename", n => Rename(f, n))));
@@ -274,7 +286,8 @@ namespace Vivid
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct FileOp { public IntPtr Window; public uint What; public string From, To; public ushort Flags; public int Stopped; public IntPtr Names; public string Title; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref FileOp op);
-        static bool Recycle(string path) { var o = new FileOp { What = 3, From = path + "\0", Flags = 0x40 | 0x10 | 0x400 | 0x4 }; return SHFileOperationW(ref o) == 0 && !File.Exists(path); }
+        /// <summary>Windows still asks when something is too big for the bin and would be gone for good.</summary>
+        internal static bool Recycle(string path) { var o = new FileOp { What = 3, From = path + "\0", Flags = 0x40 | 0x10 | 0x400 | 0x4 | 0x4000 }; return SHFileOperationW(ref o) == 0 && !File.Exists(path); }
 
         static void Edited() { Ctl.Clips.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }
 

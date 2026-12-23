@@ -28,6 +28,31 @@ namespace Vivid
                 using (var k = Registry.CurrentUser.OpenSubKey(key, true)) k?.DeleteValue(name, false);
         }
 
+        public string ReadText(string key, string name) { using (var k = Registry.CurrentUser.OpenSubKey(key)) return k?.GetValue(name) as string; }
+        public void WriteText(string key, string name, string value)
+        {
+            if (!string.IsNullOrEmpty(value)) using (var k = Registry.CurrentUser.CreateSubKey(key)) k.SetValue(name, value, RegistryValueKind.String);
+            else using (var k = Registry.CurrentUser.OpenSubKey(key, true)) k?.DeleteValue(name, false);
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct AnimationInfo { public int Size, On; }
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, ref AnimationInfo value, uint flags);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
+        const string Taskbar = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+        /// <summary>Two settings: what happens inside windows, and windows themselves opening and closing.</summary>
+        public bool Animations
+        {
+            get { if (!SystemParametersInfo(0x1042, 0, out int inside, 0)) throw new System.ComponentModel.Win32Exception(); return inside != 0; }
+            set
+            {
+                if (!SystemParametersInfo(0x1043, 0, new IntPtr(value ? 1 : 0), 3)) throw new System.ComponentModel.Win32Exception();
+                var a = new AnimationInfo { Size = 8, On = value ? 1 : 0 }; SystemParametersInfo(0x49, 8, ref a, 3);
+                Write(Taskbar, "TaskbarAnimations", value ? 1 : 0);
+            }
+        }
+        public int Build { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) return int.TryParse(k?.GetValue("CurrentBuildNumber") as string, out int n) ? n : 0; } }
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wp, string lp, uint flags, uint timeout, out IntPtr result);
 

@@ -323,6 +323,10 @@ namespace Vivid
         /// <summary>How each Windows setting was before the Boost page changed it.</summary>
         public Dictionary<string, string> BoostSaved { get; set; } = new Dictionary<string, string>();
 
+        public FocusSettings Focus { get; set; } = new FocusSettings();
+        public ExtraSettings Extras { get; set; } = new ExtraSettings();
+        public CleanSettings Clean { get; set; } = new CleanSettings();
+
         public RecoveryState Recovery { get; set; } = new RecoveryState();
 
         /// <summary>Settings from before 4.0: anything never touched moves to the new look, everything chosen stays.</summary>
@@ -377,6 +381,9 @@ namespace Vivid
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Layout = Spot.Clean(Layout);
             Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
+            Clean = Clean ?? new CleanSettings(); Clean.Sanitize();
+            Extras = Extras ?? new ExtraSettings(); Extras.Sanitize();
+            Focus = Focus ?? new FocusSettings(); Focus.Sanitize();
             if (!Clips.Used && (UsesKey(Clips.Key) || new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(Clips.Key)))) Clips.Key = new Hotkey(); // same for clips
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));

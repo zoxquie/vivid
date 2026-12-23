@@ -453,6 +453,18 @@ namespace Vivid
             if (own) Pump(); else Drain();
             return true;
         }
+        /// <summary>The same from ordinary memory, waiting its turn.</summary>
+        public void Write(byte[] picture, long time, long dur, bool wait)
+        {
+            if (pretend) { Write(IntPtr.Zero, time, dur); return; }
+            IntPtr b = Memory(picture.Length, out byte* p); try { Marshal.Copy(picture, 0, (IntPtr)p, picture.Length); Filled(b, picture.Length); for (int i = 0; !Write(b, time, dur) && wait && i < 400; i++) Thread.Sleep(5); } finally { Marshal.Release(b); }
+        }
+        /// <summary>No more is coming: gets out what's still inside.</summary>
+        public void Finish()
+        {
+            if (pretend) return; Tell(0x10000001, IntPtr.Zero); Tell(1, IntPtr.Zero);
+            if (own) for (int i = 0; i < 100; i++) { Pump(); Thread.Sleep(5); } else Drain();
+        }
         int Put(IntPtr s) => ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr, uint, int>)Fn(t, 24))(t, 0, s, 0);
 
         /// <summary>What a graphics card's compressor has to say: "give me another" or "here's one".</summary>

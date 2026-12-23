@@ -35,6 +35,8 @@ namespace Vivid
         /// <summary>Boost settings that were on, by id.</summary>
         public List<string> Boost { get; set; } = new List<string>();
         public string Note { get; set; } = "";
+        /// <summary>What went on when it slowed down. Null for sessions from before 5.0.</summary>
+        public LagReport Lag { get; set; }
 
         [ScriptIgnore] public DateTime When => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(Start).ToLocalTime();
         [ScriptIgnore] public bool HasFps => Fps > 0;
@@ -42,7 +44,7 @@ namespace Vivid
         public void Sanitize()
         {
             Game = GameWatch.CleanName(Game); Seconds = Math.Max(0, Math.Min(7 * 86400, Seconds)); Line = Line ?? new List<int>(); Boost = Boost ?? new List<string>(); Filter = Filter ?? ""; LineStep = Math.Max(1, LineStep);
-            Note = RustQuery.CleanName(Note);
+            Note = RustQuery.CleanName(Note); Lag?.Sanitize();
         }
 
         /// <summary>What was set differently between two sessions, in words.</summary>
@@ -119,6 +121,7 @@ namespace Vivid
             catch (Exception ex) { Program.Log(ex, quiet: true); }
         }
 
+        public static string Seconds(int s) => s < 90 ? s + (s == 1 ? " second" : " seconds") : Math.Round(s / 60.0) + " minutes";
         public static string Time(int seconds) => seconds < 3600 ? Math.Max(1, seconds / 60) + " min" : seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
     }
 
@@ -128,11 +131,12 @@ namespace Vivid
         public Session Now { get; private set; }
         readonly List<double> bucket = new List<double>(); int ticks; double cpu, gpu, ping; int nCpu, nGpu, nPing;
         public FrameCounter Frames { get; private set; } = new FrameCounter();
+        public LagLog Lag { get; private set; } = new LagLog();
 
-        public void Begin(Session s) { Now = s; Frames = new FrameCounter(); bucket.Clear(); ticks = 0; cpu = gpu = ping = 0; nCpu = nGpu = nPing = 0; }
+        public void Begin(Session s) { Now = s; Frames = new FrameCounter(); Lag = new LagLog(); bucket.Clear(); ticks = 0; cpu = gpu = ping = 0; nCpu = nGpu = nPing = 0; }
 
         /// <summary>Once a second while the session lasts. "v" is null while the game isn't in front.</summary>
-        public void Tick(StatValues v)
+        public void Tick(StatValues v, string busy = "", double share = 0)
         {
             if (Now == null) return;
             if (v != null)
@@ -142,6 +146,7 @@ namespace Vivid
                 if (v.Gpu >= 0) { gpu += v.Gpu; nGpu++; }
                 if (v.Ping >= 0) { ping += v.Ping; nPing++; }
                 if (v.GpuTemp > Now.Temp) Now.Temp = v.GpuTemp;
+                Lag.Add(v, busy, share);
             }
             else Frames.Break();
             if (++ticks % Now.LineStep != 0) return;
@@ -157,7 +162,7 @@ namespace Vivid
             var s = Now; Now = null; if (s == null) return null;
             s.Seconds = seconds; double R(double x, int d = 1) => Math.Round(x, d);
             s.Fps = R(Frames.Average); s.Low = R(Frames.Low1); s.Worst = R(Frames.WorstMs); s.Cpu = nCpu > 0 ? R(cpu / nCpu, 3) : 0; s.Gpu = nGpu > 0 ? R(gpu / nGpu, 3) : 0; s.Ping = nPing > 0 ? R(ping / nPing) : 0;
-            return seconds >= History.MinSeconds ? s : null;
+            s.Lag = Lag.End(); Lag = new LagLog(); return seconds >= History.MinSeconds ? s : null;
         }
     }
 }

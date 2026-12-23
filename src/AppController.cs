@@ -28,7 +28,11 @@ namespace Vivid
         public History History { get; } = new History();
 
         public ClipKeeper Clips { get; }
+        public Cleaner Cleaner { get; } = new Cleaner(Native.IsWindows ? new WindowsClean() : (ICleanSystem)new PretendClean());
         public ServerWatch Servers { get; }
+        public FocusMode Focus { get; }
+        public Extras Extras { get; }
+        public IMonitors Monitors { get; } = Native.IsWindows ? new WindowsMonitors() : (IMonitors)new PretendMonitors();
 
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
@@ -72,6 +76,8 @@ namespace Vivid
             Clips = new ClipKeeper(this);
             Servers = new ServerWatch(this);
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
+            Extras = new Extras(this);
+            Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
             powerTimer.Tick += (o, e) => { powerTimer.Stop(); if (!GameInFront) { Boost.RestorePower(); Changed?.Invoke(); } };
@@ -180,6 +186,7 @@ namespace Vivid
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
             Clips.Sync();
+            Focus.Sync(); Extras.Sync();
             SyncNight();
             SyncPower();
             if (Settings.Crosshair.OnlyInGame || wasGame || nowGame) Cross.Sync(); else Cross.KeepOnTop();
@@ -192,12 +199,12 @@ namespace Vivid
         {
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             SyncRecorder();
-            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync();
+            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Focus.Sync(); Extras.Sync();
             ApplyNow(FadeMs);
         }
 
         /// <summary>A game's setup was edited on the Games page.</summary>
-        public void SetupEdited(GameSetup g) { Runs.SetupEdited(g); gameLook = true; AutoChanged(); Stats.Sync(); }
+        public void SetupEdited(GameSetup g) { Runs.SetupEdited(g); gameLook = true; AutoChanged(); Stats.Sync(); Focus.Sync(); }
 
         public void UseSetup(GameSetup g)
         {
@@ -217,17 +224,27 @@ namespace Vivid
             if (Recorder.Now != null && !string.Equals(Recorder.Now.Game, g, StringComparison.OrdinalIgnoreCase))
             {
                 var done = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds);
-                if (done != null) { History.Add(done); HistoryChanged?.Invoke(); }
+                if (done != null) { History.Add(done); HistoryChanged?.Invoke(); Recap(done); }
             }
             if (g.Length == 0 || Recorder.Now != null) return;
             recordedFrom = DateTime.Now; noted = false;
             Recorder.Begin(new Session { Game = g, Start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds });
         }
         public event Action HistoryChanged;
-
-        public void RecordTick(StatValues v)
+        /// <summary>A few seconds after a game closes: how it went, in one line.</summary>
+        void Recap(Session s)
         {
-            Recorder.Tick(v);
+            if (!Settings.Focus.Recap) return; var v = LagFinder.Explain(s).FirstOrDefault();
+            if (Form.ActiveForm is MainForm) { Toast?.Invoke(GameWatch.Pretty(s.Game) + ", " + History.Time(s.Seconds) + (v == null ? "" : ": " + v.Title)); return; }
+            ShowOsd(GameWatch.Pretty(s.Game) + ", " + History.Time(s.Seconds) + (s.HasFps ? ", " + Math.Round(s.Fps) + " FPS" : ""), v?.Title ?? "", v == null || v.Good ? Theme.Green : Theme.Amber, -1, 7000);
+        }
+
+        /// <summary>Back on the window's thread, if the app is still there.</summary>
+        internal void Later(Action a) => ui?.Post(_ => { try { a(); } catch (Exception ex) { Program.Log(ex, quiet: true); } }, null);
+
+        public void RecordTick(StatValues v, string busy = "", double share = 0)
+        {
+            Recorder.Tick(v, busy, share);
             if (v == null || noted || (DateTime.Now - recordedFrom).TotalSeconds < 15) return;
             noted = true; // a little into it, when the setup has settled
             try
@@ -290,7 +307,6 @@ namespace Vivid
             if (!Settings.Crosshair.On && Settings.Crosshair.Picked) Cross.SetOn(true);
             Boost.BoostAll();
             SyncPower();
-            Toast?.Invoke("Ready to play");
             SaveSoon();
             Changed?.Invoke();
         }
@@ -354,6 +370,7 @@ namespace Vivid
             LayeredWindow.HideAll(Settings.Clips.HideOverlays);
             Stats.Sync();
             Clips.Sync();
+            Focus.Sync(); // also puts back what a crash left behind
             Servers.Sync();
             SyncNight();
             SyncPower();
@@ -905,7 +922,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Quick.Dispose(); Clips.Dispose(); Servers.Dispose();
+            Quick.Dispose(); Clips.Dispose(); Servers.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

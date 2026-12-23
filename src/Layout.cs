@@ -40,6 +40,8 @@ namespace Vivid
     {
         public float H = 52;
         public abstract void Layout(RectangleF r);
+        /// <summary>How tall it is at this width. Rows with text that wraps say so here.</summary>
+        public virtual float Measure(float width) => H * S;
     }
 
     /// <summary>Label | slider | reset | value.</summary>
@@ -138,7 +140,7 @@ namespace Vivid
             controlW = w; controlH = h;
         }
 
-        public float Measure(float width)
+        public override float Measure(float width)
         {
             float textW = width - controlW * S - 24 * S;
             float h = 22 * S;
@@ -251,7 +253,7 @@ namespace Vivid
             {
                 if (!r.Visible) continue;
                 (r as SliderRow)?.UpdateHeight();
-                h += r is ControlRow cr ? cr.Measure(width - 2 * Pad * S) : r.H * S;
+                h += r.Measure(width - 2 * Pad * S);
             }
             h += (Compact ? 2 : 10) * S;
             if (FooterNote != null && !string.IsNullOrEmpty(FooterNote()))
@@ -271,7 +273,7 @@ namespace Vivid
             foreach (var row in Rows)
             {
                 if (!row.Visible) continue;
-                float h = row is ControlRow cr ? cr.Measure(r.Width - 2 * Pad * S) : row.H * S;
+                float h = row.Measure(r.Width - 2 * Pad * S);
                 row.Layout(new RectangleF(r.X + Pad * S, y, r.Width - 2 * Pad * S, h));
                 y += h;
             }

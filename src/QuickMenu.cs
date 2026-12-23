@@ -22,8 +22,8 @@ namespace Vivid
         public int Wait { get; set; } = 8;
         public List<string> Hide { get; set; } = new List<string>();
 
-        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Screen", "Quiet", "Master", "Apps" };
-        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Resolution", "Quiet others", "Main volume", "App volumes" };
+        public static readonly string[] Parts = { "Filter", "Crosshair", "Stats", "Screen", "Quiet", "Master", "Apps", "Music", "Timers" };
+        public static readonly string[] PartNames = { "Filter", "Crosshair", "Stats overlay", "Resolution", "Quiet others", "Main volume", "App volumes", "Music", "Timers" };
 
         public void Sanitize()
         {
@@ -82,6 +82,10 @@ namespace Vivid
             if (q.Shows("Stats")) l.Add(new Item { Name = "Stats overlay", Icon = Icons.Pulse, Value = () => StatsOn(c) ? "On" : "Off", On = () => StatsOn(c), Change = d => c.SetStats(!StatsOn(c)) });
             if (q.Shows("Screen") && (c.Settings.Screen.Picked || c.Screens.Yours != null)) l.Add(new Item { Name = "Resolution", Icon = Icons.Stretch, Value = () => c.Screens.Busy ? "Switching" : c.Screens.Wanted != null ? c.Screens.Wanted.Name : "Normal", On = () => c.Screens.Wanted != null, Change = d => c.ToggleStretch() });
             if (q.Shows("Quiet")) l.Add(new Item { Name = "Quiet others", Icon = Icons.Mute, Value = () => c.QuietNow ? "On" : "Off", On = () => c.QuietNow, Change = d => c.SetQuiet(!c.QuietNow) });
+            var song = c.Extras?.Music.Now;
+            if (q.Shows("Music") && song != null) l.Add(new Item { Name = "Music", Icon = Icons.Play, Value = () => c.Extras.Music.Now?.Title ?? "–", On = () => c.Extras.Music.Now?.Playing == true, Change = d => c.Extras.Music.Press(d) });
+            if (q.Shows("Music") && song != null) l.Add(new Item { Name = "Play / pause", Icon = Icons.Speaker, Value = () => c.Extras.Music.Now?.Playing == true ? "Playing" : "Paused", On = () => c.Extras.Music.Now?.Playing == true, Change = d => c.Extras.Music.Press(0) });
+            if (q.Shows("Timers") && c.Settings.Extras.TimersUsed) foreach (var t in c.Settings.Extras.Timers.Take(3)) { var x = t; l.Add(new Item { Name = x.Name, Icon = Icons.Clock, Value = () => { var r = c.Extras.Clocks.FirstOrDefault(k => k.Timer.Id == x.Id); return r == null ? "Start" : Extras.Clock((r.End - DateTime.UtcNow).TotalSeconds); }, On = () => c.Extras.IsRunning(x), Change = d => c.Extras.Toggle(x) }); }
             if (q.Shows("Master") && main != null) l.Add(new Item { Name = "Main volume", Icon = Icons.Speaker, Value = () => Pct(main.Volume), Level = () => main.Volume, Change = d => c.Sound.Sys.Master = main.Volume = Snap(main.Volume, d) });
             if (q.Shows("Apps") && apps != null)
                 foreach (var a in apps.Where(a => !a.System).OrderByDescending(a => GameWatch.Matches(c.Settings.Games, a.Program)).ThenByDescending(a => a.Active).Take(5))
@@ -137,12 +141,13 @@ namespace Vivid
         /// <summary>Asking Windows about sound can take a moment, so the menu is already open when the volumes arrive.</summary>
         void ReadSound()
         {
-            if (!S.Shows("Apps") && !S.Shows("Master")) return;
+            if (!S.Shows("Apps") && !S.Shows("Master") && !S.Shows("Music")) return;
             var ui = System.Threading.SynchronizationContext.Current; bool wantApps = S.Shows("Apps");
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<SoundApp> a = null; double m = -1;
                 try { m = ctl.Sound.Sys.Master; if (wantApps) a = ctl.Sound.Sys.Apps(); } catch { }
+                if (ctl.Settings.Quick.Shows("Music")) ctl.Extras.Music.Ask();
                 ui?.Post(o => { if (!open) return; Fill(a, m >= 0 ? new SoundApp { Volume = m } : null); timer.Interval = 10; second = -1; Tick(); }, null);
             });
         }

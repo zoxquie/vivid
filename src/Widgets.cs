@@ -172,6 +172,10 @@ namespace Vivid
                     Theme.FillRound(g, r, rad, Theme.Mix(Theme.Surface, Theme.Surface3, h));
                     using (var lg = Theme.Gradient(r, Theme.White((int)(40 + 30 * h)), Theme.White(12), 90f)) Theme.StrokeRound(g, r, rad, lg, bw);
                     fg = Theme.Mix(Theme.TextMuted, Theme.Text, h);
+                    if (SelectedWhen != null)
+                    {
+                        float on = Anim.To(this, "sel", sel ? 1 : 0, 14f); if (on > .01f) { Theme.FillRound(g, r, rad, Theme.WithAlpha(Theme.Accent, (int)(58 * on))); Theme.StrokeRound(g, r, rad, Theme.WithAlpha(Theme.Accent, (int)(210 * on)), bw); fg = Theme.Mix(fg, Theme.AccentLight, on); }
+                    }
                     break;
                 case BtnStyle.Danger:
                     Theme.Glow(g, r, rad, Theme.Red, 6 * S * h, (int)(60 * h));

@@ -210,6 +210,15 @@ namespace Vivid
             main.AddRow(new NumbersRow(() => { var c = cmp != null; var o = cmp ?? sel; return new List<NumbersRow.N> { Num("Processor", sel.Cpu * 100, o.Cpu * 100, "%", false, c, false), Num("Graphics card", sel.Gpu * 100, o.Gpu * 100, "%", true, c, false), Num("Hottest", sel.Temp, o.Temp, "°C", false, c) }; }, cmp != null));
             main.FooterNote = () => cmp == null ? "1% low is the average of your slowest frames: the higher, the smoother it feels. Pick another session's ⋯ menu to compare." : "";
 
+            var found = LagFinder.Explain(sel);
+            if (found.Count > 0)
+            {
+                var lag = Card(0, "Lag finder", found[0].Good ? "How it went" : "Why it lagged", Icons.Search, found[0].Good ? Theme.Green : Theme.Amber);
+                foreach (var x in found) { var v = x; lag.AddRow(new ControlRow(v.Title, () => v.Why + (v.Fix.Length > 0 ? " " + v.Fix : ""), v.Page != null ? new Button { Text = v.Button, Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(v.Page.Value) } : (Widget)new Label(), v.Page != null ? 116 : 1, v.Page != null ? 36 : 1)); }
+                if (sel.Lag.Counted && sel.Lag.Drops > 0) lag.FooterNote = () => "A drop is a second with less than two thirds of your usual FPS.";
+            }
+            if (clips.Count > 0 && clipsOf == sel) { var c = Card(0, "Clips", clips.Count == 1 ? "One from this session" : clips.Count + " from this session", Icons.Film, Theme.Blue); c.AddRow(new ClipStrip(clips)); } else if (clipsOf != sel) FindClips(sel);
+
             if (cmp != null)
             {
                 var diff = Card(0, "Compared with " + Day(cmp), "What was different", Icons.Sliders, Theme.Blue); var d = Session.Differences(cmp, sel, AppController.BoostName);
@@ -230,8 +239,21 @@ namespace Vivid
             Options(Card(1, "Options", "Recording", Icons.Gear, Theme.Blue));
         }
 
+        List<ClipFile> clips = new List<ClipFile>(); Session clipsOf; int job;
+        /// <summary>The videos saved while it ran.</summary>
+        void FindClips(Session s)
+        {
+            clipsOf = s; int my = ++job; Drop(); if (!Native.IsWindows) return; string dir = Ctl.Settings.Clips.Place; var from = s.When; var to = from.AddSeconds(s.Seconds + 150);
+            BoostPage.Work(() => { var l = new List<ClipFile>(); try { l = ClipFile.In(dir, 12, out _, f => f >= from && f <= to); } catch { } return () => { if (my != job) { foreach (var f in l) f.Picture?.Dispose(); return; } clips = l; if (l.Count > 0) Rebuild(); }; });
+        }
+        void Drop() { foreach (var f in clips) f.Picture?.Dispose(); clips = new List<ClipFile>(); }
+        public void DemoClips(List<ClipFile> l) { clips = l; clipsOf = sel; Rebuild(); }
+        /// <summary>Opens the page on the newest session.</summary>
+        public void Newest() { sel = cmp = null; game = ""; Rebuild(); }
+
         void Options(Section s)
         {
+            s.AddRow(SwitchRow("Tell me how it went", () => "A short message when a game closes: time, FPS and what held it back.", () => Ctl.Settings.Focus.Recap, v => { Ctl.Settings.Focus.Recap = v; Ctl.SaveSoon(); }));
             s.AddRow(SwitchRow("Note my sessions", () => "Only on this PC, never sent anywhere.", () => Ctl.Settings.Record, v => Ctl.SetRecord(v)));
             if (Native.IsWindows && !FpsMeter.Allowed) s.AddRow(new ControlRow("FPS isn't counted yet", () => "Windows needs your permission once.", new Button { Text = "Allow", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Stats) }, 90, 36));
             if (Ctl.History.All.Count > 0) s.AddRow(new ControlRow("Delete everything", () => Ctl.History.All.Count == 1 ? "1 session." : Ctl.History.All.Count + " sessions.", new Button { Text = "Delete", Style = BtnStyle.Ghost, OnClick = () => Ui.Form.Confirm("Delete all sessions?", "This can't be undone.", "Delete", () => { Ctl.History.Clear(); sel = cmp = null; Rebuild(); }, true) }, 90, 36));
@@ -248,6 +270,6 @@ namespace Vivid
         }
 
         public void Demo(Session a, Session b) { sel = a; cmp = b; Rebuild(); }
-        public override void Release() { Ctl.HistoryChanged -= New; Ctl.History.Unload(); }
+        public override void Release() { job++; Drop(); Ctl.HistoryChanged -= New; Ctl.History.Unload(); }
     }
 }

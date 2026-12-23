@@ -60,7 +60,7 @@ namespace Vivid
 
             float x = r.X + 172 * S, w = TilesX - 20 * S - x;
             Theme.Txt(g, AllDone ? "Your PC is set up for games" : total - done == 1 ? "One thing left to set" : (total - done) + " things left to set", Theme.F(19, semibold: true), Theme.Text, new RectangleF(x, r.Y + 24 * S, w, 28 * S));
-            Theme.Txt(g, "Normal Windows settings, each with its own switch below. Mostly it means steadier frames, not a much higher FPS number.",
+            Theme.Txt(g, "Normal Windows settings, each with its own switch. Expect steadier frames, not a much higher FPS.",
                 Theme.F(13), Theme.TextMuted, new RectangleF(x, r.Y + 54 * S, w, 40 * S), Theme.H.Left, false, true);
 
             PaintTiles(g);
@@ -136,12 +136,26 @@ namespace Vivid
         }
     }
 
+    /// <summary>One thing the PC check found, with a dot that says how bad it is.</summary>
+    public sealed class FindingRow : Row
+    {
+        readonly ControlRow inner; readonly Finding f; readonly Widget none = new Label();
+        public FindingRow(Finding f, Action fix) { this.f = f; inner = Add(new ControlRow(f.Title, () => f.Text, f.Button.Length > 0 && fix != null ? new Button { Text = f.Button, Style = BtnStyle.Secondary, OnClick = fix } : none, f.Button.Length > 0 ? Math.Max(76, 34 + f.Button.Length * 8) : 1, f.Button.Length > 0 ? 36 : 1)); }
+        public override float Measure(float w) { float h = inner.Measure(w - 24 * S); H = h / S; return h; }
+        public override void Layout(RectangleF r) { Bounds = r; inner.Layout(new RectangleF(r.X + 24 * S, r.Y, r.Width - 24 * S, r.Height)); }
+        protected override void PaintSelf(Graphics g)
+        {
+            var c = f.Level == 2 ? Theme.Red : f.Level == 1 ? Theme.Amber : Theme.Green; float d = 8 * S; var at = new PointF(Bounds.X + 7 * S, Bounds.Y + 24 * S);
+            Theme.RadialGlow(g, at, 11 * S, 11 * S, c, 70); using (var b = new SolidBrush(c)) g.FillEllipse(b, at.X - d / 2, at.Y - d / 2, d, d);
+        }
+    }
+
     /// <summary>Windows settings that help games, the screen's refresh rate, open programs and old files.</summary>
     public sealed class BoostPage : Page
     {
         ScrollPanel scroll;
         BoostHero hero;
-        Section secTune, secScreen, secApps, secClean;
+        Section secCheck, secTune, secBack, secLook, secStart, secScreen, secApps, secClean;
         readonly List<Row> appRows = new List<Row>();
 
         public readonly SystemMeter Meter = new SystemMeter();
@@ -149,6 +163,7 @@ namespace Vivid
         public List<OpenApp> Apps = new List<OpenApp>();
         public long TempBytes = -1;
         public int Done, Total;
+        public List<Finding> Findings; public List<StartupApp> Startup = new List<StartupApp>(); static bool showFine, showStartup; string card = "";
         // the switches read Windows' settings, so look them up when something changes instead of on every frame
         readonly Dictionary<string, bool> on = new Dictionary<string, bool>();
 
@@ -186,11 +201,39 @@ namespace Vivid
             Meter.ReadDisk();
             ReadApps();
             ScanTemp();
+            CheckPc();
+        }
+
+        /// <summary>The slower questions: memory sticks, drives, driver and what starts with Windows.</summary>
+        public void CheckPc()
+        {
+            if (!Native.IsWindows) return; var sys = Ctl.Boost.Sys; string game = Ctl.Settings.Games.FirstOrDefault(GameLauncher.IsRust) ?? Ctl.Settings.Games.FirstOrDefault() ?? "", path = game.Length == 0 ? "" : Ctl.Runs.SetupFor(game).Path;
+            Work(() =>
+            {
+                if (path.Length == 0 && GameLauncher.IsRust(game)) path = GameLauncher.SteamFolder(GameLauncher.RustId);
+                var f = PcCheck.Read(sys, path, GameWatch.Pretty(game)); var l = PcCheck.Look(f, DateTime.Now); var st = StartupApps.Read();
+                return () => { string was = Look(Findings, Startup); Findings = l; Startup = st; card = f.Card; if (Look(l, st) != was) Rebuild(); };
+            });
+        }
+        static string Look(List<Finding> f, List<StartupApp> s) => string.Join("|", (f ?? new List<Finding>()).Select(x => x.Id + x.Level + x.Text)) + string.Join("|", s.Select(x => x.Name + x.On));
+
+        void Fix(Finding f)
+        {
+            switch (f.Fix)
+            {
+                case FixKind.Graphics: OpenSettings("ms-settings:display-advancedgraphics"); break;
+                case FixKind.Update: OpenSettings("ms-settings:windowsupdate"); break;
+                case FixKind.Clean: Ui.Form.ShowPage(PageId.Clean); break;
+                case FixKind.Driver: OpenSettings(PcCheck.DriverPage(card)); break;
+                case FixKind.Rate: { var d = Displays.FirstOrDefault(x => x.CanGoFaster); if (d != null) Faster(d); break; }
+                case FixKind.Power: try { Ctl.Boost.Sys.PowerPlan = Booster.Balanced; Ui.Form.ShowToast("Back on the Balanced plan"); } catch { Ui.Form.ShowToast("Windows didn't allow that change"); } CheckPc(); break;
+                case FixKind.Guide: Ui.Form.Confirm("Turning on XMP or EXPO", "Restart and press Del or F2 as the PC starts. Look for XMP, EXPO or DOCP on the first screen, pick profile 1, then save and exit (F10). If the PC won't start after, it goes back by itself after a few tries.", "Got it", () => { }); break;
+            }
         }
 
         public void ReadSettings()
         {
-            foreach (var t in Booster.Tweaks) on[t.Id] = Ctl.Boost.IsOn(t);
+            foreach (var t in Ctl.Boost.Usable) on[t.Id] = Ctl.Boost.IsOn(t);
             Done = Ctl.Boost.Done;
             Total = Ctl.Boost.Total;
         }
@@ -249,18 +292,6 @@ namespace Vivid
             });
         }
 
-        void Clean()
-        {
-            if (Interlocked.Exchange(ref scanning, 1) != 0) return;
-            Ui.Form.ShowToast("Cleaning…");
-            Work(() =>
-            {
-                long n;
-                try { n = TempFiles.Run(TempFiles.Folder, true, DateTime.UtcNow); } finally { scanning = 0; }
-                return () => { Ui.Form.ShowToast("Freed " + TempFiles.Size(n)); Meter.ReadDisk(); ScanTemp(); };
-            });
-        }
-
         /// <summary>Runs work off the UI thread, then the returned action on it.</summary>
         internal static void Work(Func<Action> work)
         {
@@ -306,16 +337,42 @@ namespace Vivid
             scroll = Add(new ScrollPanel { Relayout = LayoutScroll });
             hero = scroll.Add(new BoostHero(this));
 
-            secTune = scroll.Add(new Section("Tuning", "Set up for games", Icons.Gauge, Theme.Accent));
-            foreach (var tweak in Booster.Tweaks)
+            secCheck = scroll.Add(new Section("Check", "What holds this PC back", Icons.Search, Theme.Amber));
+            var bad = Findings?.Where(f => f.Level > 0).ToList(); var fine = Findings?.Where(f => f.Level == 0).ToList();
+            if (Findings == null) secCheck.AddRow(new ControlRow("Looking…", () => "Memory, drives, driver and screen.", new Label(), 1, 1));
+            else
             {
-                var t = tweak;
-                secTune.AddRow(new ControlRow(t.Title, () => t.Desc, new Toggle { Get = () => IsOn(t), Set = v => SetTweak(t, v) }, 44, 24));
-                if (t.Id != "gamemode") continue;
-                secTune.AddRow(new ControlRow("Full power while you play",
-                    () => Ctl.Boost.PowerBlocked ?? "Uses the High performance plan while " + Ctl.GameNames + " is in front, so the processor doesn't slow down between frames. Your normal plan comes back when you stop.",
-                    new Toggle { Get = () => Ctl.Settings.BoostPower && Ctl.Boost.PowerBlocked == null, Set = v => Ctl.SetBoostPower(v), EnabledWhen = () => Ctl.Boost.PowerBlocked == null }, 44, 24));
+                foreach (var x in bad) { var f = x; secCheck.AddRow(new FindingRow(f, () => Fix(f))); }
+                if (fine.Count > 0) secCheck.AddRow(new ControlRow(bad.Count == 0 ? "Everything looks good" : fine.Count + (fine.Count == 1 ? " thing is fine" : " things are fine"), () => showFine ? "" : string.Join(", ", fine.Select(f => f.Title)) + ".",
+                    new Button { Text = showFine ? "Hide" : "Show", Style = BtnStyle.Ghost, OnClick = () => { showFine = !showFine; Rebuild(); } }, 76, 34));
+                if (showFine) foreach (var f in fine) secCheck.AddRow(new FindingRow(f, null));
             }
+
+            void Tweaks(Section sec, int group)
+            {
+                foreach (var tweak in Ctl.Boost.Usable.Where(x => x.Group == group))
+                {
+                    var t = tweak;
+                    sec.AddRow(new ControlRow(t.Title, () => t.Desc, new Toggle { Get = () => IsOn(t), Set = v => SetTweak(t, v) }, 44, 24));
+                    if (t.Id != "gamemode") continue;
+                    sec.AddRow(new ControlRow("Full power while you play",
+                        () => Ctl.Boost.PowerBlocked ?? "Uses the High performance plan while " + Ctl.GameNames + " is in front, so the processor doesn't slow down between frames. Your normal plan comes back when you stop.",
+                        new Toggle { Get = () => Ctl.Settings.BoostPower && Ctl.Boost.PowerBlocked == null, Set = v => Ctl.SetBoostPower(v), EnabledWhen = () => Ctl.Boost.PowerBlocked == null }, 44, 24));
+                }
+            }
+            Tweaks(secTune = scroll.Add(new Section("Tuning", "Set up for games", Icons.Gauge, Theme.Accent)), 0);
+            Tweaks(secBack = scroll.Add(new Section("Background", "Less going on", Icons.Mute, Theme.Green)), 1);
+            Tweaks(secLook = scroll.Add(new Section("Feel", "Windows itself", Icons.Brush, Theme.Blue)), 2);
+
+            secStart = scroll.Add(new Section("Startup", Startup.Count == 0 ? "Starts with Windows" : Startup.Count(x => x.On) + " start with Windows", Icons.Power, Theme.Amber));
+            foreach (var x in Startup.Take(showStartup ? 99 : 6))
+            {
+                var a = x;
+                secStart.AddRow(new ControlRow(StartupApps.TitleOf(a), () => a.Shared ? "Set for everyone on this PC. Task Manager can switch it." : a.On ? "Starts when you sign in." : "Stays closed until you open it.",
+                    new Toggle { Get = () => a.On, EnabledWhen = () => !a.Shared, Set = v => { if (!StartupApps.Set(a, v)) Ui.Form.ShowToast("Windows didn't allow that change"); Rebuild(); } }, 44, 24));
+            }
+            if (Startup.Count > 6) secStart.AddRow(new ControlRow(showStartup ? "That's all of them" : Startup.Count - 6 + " more", null, new Button { Text = showStartup ? "Show less" : "Show all", Style = BtnStyle.Ghost, OnClick = () => { showStartup = !showStartup; Rebuild(); } }, 100, 34));
+            secStart.FooterNote = () => Startup.Count == 0 ? "Nothing that can be switched here starts with Windows." : "Each one uses memory from the moment you sign in. Switching it off doesn't remove it. Leave on what your mouse, keyboard or headset came with.";
 
             secScreen = scroll.Add(new Section("Screen", "Refresh rate", Icons.Monitor, Theme.Blue));
             for (int i = 0; i < Displays.Count; i++)
@@ -336,11 +393,10 @@ namespace Vivid
             }
             secApps.FooterNote = () => Apps.Count == 0 ? "Nothing big is open." : "";
 
-            secClean = scroll.Add(new Section("Cleanup", "Space and startup", Icons.Trash, Theme.Amber));
-            secClean.AddRow(new ControlRow("Old temporary files",
-                () => (TempBytes < 0 ? "Looking…" : TempBytes < 1 << 20 ? "Nothing worth cleaning." : TempFiles.Size(TempBytes) + " that no program has touched for a week.") + " This frees space. It doesn't raise FPS.",
-                new Button { Text = "Clean", Style = BtnStyle.Secondary, EnabledWhen = () => TempBytes >= 1 << 20, OnClick = () => Ui.Form.Confirm("Delete old temporary files", "Deletes " + TempFiles.Size(TempBytes) + " from your temp folder that nothing has touched for a week. This can't be undone.", "Delete", Clean) }, 100, 38));
-            secClean.AddRow(new ControlRow("Startup programs", () => "Fewer programs starting with Windows means more memory left for your game. Turn off the ones you don't need.",
+            secClean = scroll.Add(new Section("More", "Space and settings", Icons.Trash, Theme.Amber));
+            secClean.AddRow(new ControlRow("Clean up", () => (TempBytes < 0 ? "Looking…" : TempBytes >= 1 << 20 ? TempFiles.Size(TempBytes) + " of old temporary files alone." : "No old temporary files right now.") + " Caches, big files and apps you don't want are there too.",
+                new Button { Text = "Open", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Clean) }, 100, 38));
+            secClean.AddRow(new ControlRow("Startup apps from the Store", () => "Those have their switch in Windows' own settings.",
                 new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => OpenSettings("ms-settings:startupapps") }, 100, 38));
             secClean.AddRow(new ControlRow("Windows graphics settings", () => "GPU scheduling, variable refresh rate and which graphics card each game uses.",
                 new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => OpenSettings("ms-settings:display-advancedgraphics") }, 100, 38));
@@ -417,10 +473,14 @@ namespace Vivid
                 s.Layout(new RectangleF(r.X + col * (cw + gap), y[col], cw, h));
                 y[col] += h + gap;
             }
+            Put(secCheck, 0);
             Put(secTune, 0);
-            Put(secClean, 0);
+            Put(secLook, 0);
             Put(secScreen, 1);
             Put(secApps, 1);
+            Put(secStart, 1);
+            Put(secBack, 1);
+            Put(secClean, 1);
             scroll.ContentHeight = y.Max() - gap + scroll.Offset - r.Y;
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
@@ -432,7 +492,7 @@ namespace Vivid
                 timer.Start();
                 Ui.Form.BeginInvoke(new Action(Refresh)); // not in the middle of painting: it can rebuild the page
             }
-            PaintHeader(g, "Boost", "Get Windows out of your game's way. No admin needed, and every setting can be put back.");
+            PaintHeader(g, "Boost", "See what holds the PC back, and get Windows out of your game's way. Every switch can be put back.");
             base.Paint(g);
         }
     }

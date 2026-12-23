@@ -456,7 +456,12 @@ namespace Vivid
             if ((rec || S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
             if (panel && S.Shows(StatKind.Net)) net.Read();
-            if (panel && S.Shows(StatKind.Ping) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping();
+            if ((rec || panel && S.Shows(StatKind.Ping)) && (ticks % 5 == 0 || pingOf != S.PingTo)) Ping(rec);
+            if (rec && ticks % 2 == 0 && Interlocked.CompareExchange(ref looking, 1, 0) == 0)
+            {
+                var games = ctl.Settings.Games.ToList(); // which other program is busy, for the lag finder
+                ThreadPool.QueueUserWorkItem(_ => { try { var t = BusyPrograms.Top(programs.Read(), games); busyName = t.Key ?? ""; busyShare = t.Value; } catch (Exception ex) { Program.Log(ex, quiet: true); } finally { looking = 0; } });
+            }
             ticks++;
             var v = Last = new StatValues
             {
@@ -465,12 +470,14 @@ namespace Vivid
             };
             if (v.Fps > 0) { line.Enqueue((float)v.Fps); while (line.Count > 60) line.Dequeue(); } else if (!game) line.Clear();
             v.Line = line.ToArray();
-            if (Recording) ctl.RecordTick(game ? v : null);
+            if (Recording) ctl.RecordTick(game ? v : null, busyName, busyShare);
             if (panel) Draw(v);
         }
 
-        void Ping()
+        readonly BusyPrograms programs = new BusyPrograms(); int looking; volatile string busyName = ""; double busyShare; string router; bool routerAnswers, wifi; Session pingFor;
+        void Ping(bool note)
         {
+            var log = note ? ctl.Recorder.Lag : null; if (note && pingFor != ctl.Recorder.Now) { pingFor = ctl.Recorder.Now; router = null; routerAnswers = false; }
             if (pingOf != S.PingTo) { ping = -1; pingOf = S.PingTo; }
             if (Interlocked.CompareExchange(ref pinging, 1, 0) != 0) return;
             string to = S.PingTo;
@@ -481,9 +488,17 @@ namespace Vivid
                 try
                 {
                     if (sv != null) ms = RustQuery.Ask(sv.Query, 1500)?.Ms ?? -1;
-                    else using (var p = new System.Net.NetworkInformation.Ping()) { var r = p.Send("1.1.1.1", 1500); if (r.Status == System.Net.NetworkInformation.IPStatus.Success) ms = r.RoundtripTime; }
+                    else ms = NetCheck.Internet(1500);
                 }
                 catch { }
+                if (log != null)
+                    try
+                    {
+                        if (router == null) { NetCheck.Home(out string at, out bool w, out string c); router = at; wifi = w; }
+                        double home = router.Length > 0 ? NetCheck.Ping(router, 700) : -1; routerAnswers |= home >= 0;
+                        ctl.Later(() => { log.Wifi = wifi; log.Ping(ms, routerAnswers ? home : double.NaN); });
+                    }
+                    catch { }
                 ping = ms; pinging = 0;
             });
         }

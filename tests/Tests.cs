@@ -469,7 +469,7 @@ public static class VividTests
         var before = new Dictionary<string, int>(sys.Values);
         int saves = 0;
         var b = new Booster(s, sys, () => saves++);
-        Check(b.Total == 4 && b.Done == 1, "Game Mode counts as on by default");
+        Check(b.Total == 8 && b.Done == 1, "Game Mode counts as on by default");
         Check(!b.CanUndo, "nothing to undo at first");
         Check(b.BoostAll() && b.Done == b.Total, "boost sets everything recommended");
         Check(sys.Values[DVR] == 0 && sys.Values[CAP] == 0 && sys.Values[TR] == 0, "boost writes the Windows settings");
@@ -518,7 +518,7 @@ public static class VividTests
         Check(Booster.TwoSpeedX3D("AMD Ryzen 9 7950X3D 16-Core Processor") && Booster.TwoSpeedX3D("AMD Ryzen 9 9900X3D 12-Core Processor"), "two-speed X3D chips are found");
         Check(!Booster.TwoSpeedX3D("AMD Ryzen 7 7800X3D 8-Core Processor") && !Booster.TwoSpeedX3D("AMD Ryzen 9 7950X 16-Core Processor") && !Booster.TwoSpeedX3D("Intel(R) Core(TM) i9-14900K"), "other chips aren't");
         b = new Booster(new AppSettings(), sys = new PretendSystem { Processor = "AMD Ryzen 9 7950X3D 16-Core Processor" }, null);
-        Check(b.PowerBlocked != null && b.BoostAll() && b.Done == b.Total && b.Total == 3, "boost skips full power on those");
+        Check(b.PowerBlocked != null && b.BoostAll() && b.Done == b.Total && b.Total == 7, "boost skips full power on those");
         sys = new PretendSystem(); sys.Plans.Remove(Booster.HighPerformance);
         Check(new Booster(new AppSettings(), sys, null).PowerBlocked != null, "no High performance plan is explained");
 

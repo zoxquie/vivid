@@ -30,7 +30,14 @@ namespace Vivid
         int? Read(string key, string name);
         /// <summary>Writes the number; null removes it.</summary>
         void Write(string key, string name, int? value);
+        /// <summary>The same for a text.</summary>
+        string ReadText(string key, string name);
+        void WriteText(string key, string name, string value);
         void AppearanceChanged();
+        /// <summary>Windows' own sliding and fading.</summary>
+        bool Animations { get; set; }
+        /// <summary>Windows' build number, 22000 and up for Windows 11.</summary>
+        int Build { get; }
         /// <summary>Threshold 1, threshold 2 and acceleration. All zero is no acceleration.</summary>
         int[] Mouse { get; set; }
         Guid PowerPlan { get; set; }
@@ -51,6 +58,10 @@ namespace Vivid
     public sealed class Tweak
     {
         public string Id, Title, Desc;
+        /// <summary>0 for games, 1 for what runs in the background, 2 for how Windows looks and feels.</summary>
+        public int Group;
+        /// <summary>The first Windows build that knows this setting.</summary>
+        public int From;
         /// <summary>Part of the one-click Boost. The others are a matter of taste.</summary>
         public bool Recommended;
         public Func<IBoostSystem, bool> Get;
@@ -79,6 +90,7 @@ namespace Vivid
         public Booster(AppSettings s, IBoostSystem sys, Action saveNow)
         {
             settings = s; Sys = sys; this.saveNow = saveNow ?? (() => { });
+            try { build = sys.Build; } catch { }
         }
 
         // ---------------- settings that stay on ----------------
@@ -101,6 +113,23 @@ namespace Vivid
             Off = sys => { foreach (var v in values) sys.Write(v.Key, v.Name, v.Default == v.On ? 1 - v.On : v.Default); after?.Invoke(sys); },
         };
 
+        static Tweak Grouped(int group, Tweak t) { t.Group = group; return t; }
+        /// <summary>The ones this Windows knows.</summary>
+        public IEnumerable<Tweak> Usable => Tweaks.Where(t => t.From <= build);
+        readonly int build;
+
+        const string Offers = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", Cards = @"Software\Microsoft\DirectX\UserGpuPreferences", AllGames = "DirectXUserGlobalSettings";
+        static Reg Offer(string name) => new Reg { Key = Offers, Name = name, On = 0, Default = 1 };
+
+        /// <summary>"A=1;B=0;" with one of them set; the others stay as they are.</summary>
+        public static string WithOption(string list, string name, string value)
+        {
+            var l = (list ?? "").Split(';').Where(x => x.Trim().Length > 0 && !x.TrimStart().StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (value != null) l.Add(name + "=" + value); return l.Count == 0 ? "" : string.Join(";", l) + ";";
+        }
+        public static string Option(string list, string name) => (list ?? "").Split(';').Select(x => x.Trim()).Where(x => x.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(name.Length + 1)).FirstOrDefault();
+
+        /// <summary>Everything in the order it's shown.</summary>
         public static readonly Tweak[] Tweaks =
         {
             FromRegistry("gamemode", "Windows Game Mode", "Windows favors the game, and holds back driver updates and restart pop-ups while you play.", true, null,
@@ -108,8 +137,37 @@ namespace Vivid
             FromRegistry("recording", "Stop Game Bar recording", "Xbox Game Bar can record in the background, which can cost FPS. Its clips stop working; OBS, Discord and NVIDIA clips don't change.", true, null,
                 new Reg { Key = @"System\GameConfigStore", Name = "GameDVR_Enabled", On = 0, Default = 1 },
                 new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\GameDVR", Name = "AppCaptureEnabled", On = 0, Default = 1 }),
-            FromRegistry("transparency", "No see-through windows", "Turns off the blur behind the taskbar and Start menu, so the graphics card has a little less to draw.", true, sys => sys.AppearanceChanged(),
-                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "EnableTransparency", On = 0, Default = 1 }),
+            Grouped(2, FromRegistry("transparency", "No see-through windows", "Turns off the blur behind the taskbar and Start menu, so the graphics card has a little less to draw.", true, sys => sys.AppearanceChanged(),
+                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "EnableTransparency", On = 0, Default = 1 })),
+            new Tweak
+            {
+                Id = "windowed", Title = "Faster borderless games", Recommended = true, From = 22000,
+                Desc = "Games in a window or borderless get the short way to the screen that fullscreen has: less delay, and G-Sync or FreeSync works. Windows 11 only.",
+                Get = sys => Option(sys.ReadText(Cards, AllGames), "SwapEffectUpgradeEnable") == "1",
+                Save = sys => Option(sys.ReadText(Cards, AllGames), "SwapEffectUpgradeEnable") ?? "-",
+                Restore = (sys, text) => sys.WriteText(Cards, AllGames, WithOption(sys.ReadText(Cards, AllGames), "SwapEffectUpgradeEnable", text == "-" ? null : text)),
+                On = sys => sys.WriteText(Cards, AllGames, WithOption(sys.ReadText(Cards, AllGames), "SwapEffectUpgradeEnable", "1")),
+                Off = sys => sys.WriteText(Cards, AllGames, WithOption(sys.ReadText(Cards, AllGames), "SwapEffectUpgradeEnable", "0")),
+            },
+            FromRegistry("gamebar", "No Game Bar pop-ups", "The controller's middle button stops opening Game Bar over your game, and its tips stay away.", true, null,
+                new Reg { Key = @"Software\Microsoft\GameBar", Name = "UseNexusForGameBarEnabled", On = 0, Default = 1 },
+                new Reg { Key = @"Software\Microsoft\GameBar", Name = "ShowStartupPanel", On = 0, Default = 1 }),
+            Grouped(1, FromRegistry("offers", "No suggested apps and ads", "Windows stops installing apps it thinks you'd like, and stops showing offers in Start, Settings and on the lock screen.", true, null,
+                Offer("SilentInstalledAppsEnabled"), Offer("PreInstalledAppsEnabled"), Offer("OemPreInstalledAppsEnabled"), Offer("SystemPaneSuggestionsEnabled"), Offer("SoftLandingEnabled"),
+                Offer("SubscribedContent-310093Enabled"), Offer("SubscribedContent-338388Enabled"), Offer("SubscribedContent-338389Enabled"), Offer("SubscribedContent-338393Enabled"), Offer("SubscribedContent-353694Enabled"), Offer("SubscribedContent-353696Enabled"))),
+            Grouped(1, FromRegistry("adid", "No advertising ID", "Apps can't use one number to follow you around for ads.", true, null,
+                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", Name = "Enabled", On = 0, Default = 1 })),
+            Grouped(1, FromRegistry("websearch", "No web results in Start", "Typing in Start only looks on your PC, so it answers faster and does less. Newer Windows 11 versions may ignore this one.", false, null,
+                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\Search", Name = "BingSearchEnabled", On = 0, Default = 1 })),
+            Grouped(1, FromRegistry("background", "Store apps sleep when closed", "Mail, Weather and other Store apps stop updating while they're closed. Their notifications stop too, so Boost leaves this one to you.", false, null,
+                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", Name = "GlobalUserDisabled", On = 1, Default = 0 },
+                new Reg { Key = @"Software\Microsoft\Windows\CurrentVersion\Search", Name = "BackgroundAppGlobalToggle", On = 0, Default = 1 })),
+            new Tweak
+            {
+                Id = "animations", Title = "No window animations", Group = 2,
+                Desc = "Windows and menus snap open instead of sliding and fading. Feels quicker, looks plainer.",
+                Get = sys => !sys.Animations, Save = sys => sys.Animations ? "1" : "0", Restore = (sys, text) => sys.Animations = text != "0", On = sys => sys.Animations = false, Off = sys => sys.Animations = true,
+            },
             new Tweak
             {
                 Id = "mouse", Title = "No mouse acceleration",
@@ -156,14 +214,14 @@ namespace Vivid
         public bool BoostAll()
         {
             bool ok = true;
-            foreach (var t in Tweaks) if (t.Recommended) ok &= Set(t, true);
+            foreach (var t in Usable) if (t.Recommended) ok &= Set(t, true);
             if (PowerBlocked == null) settings.BoostPower = true;
             saveNow();
             return ok;
         }
 
-        public int Total => Tweaks.Count(t => t.Recommended) + (PowerBlocked == null ? 1 : 0);
-        public int Done => Tweaks.Count(t => t.Recommended && IsOn(t)) + (PowerBlocked == null && settings.BoostPower ? 1 : 0);
+        public int Total => Usable.Count(t => t.Recommended) + (PowerBlocked == null ? 1 : 0);
+        public int Done => Usable.Count(t => t.Recommended && IsOn(t)) + (PowerBlocked == null && settings.BoostPower ? 1 : 0);
 
         public bool CanUndo => settings.BoostSaved.Count > 0 || settings.BoostPower;
 
@@ -308,11 +366,11 @@ namespace Vivid
         static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
         /// <summary>Adds up the old files, or deletes them. Returns the bytes found or freed.</summary>
-        public static long Run(string folder, bool delete, DateTime nowUtc)
+        public static long Run(string folder, bool delete, DateTime nowUtc, int days = Days)
         {
             if (folder == null) return 0;
             long bytes = 0;
-            var limit = nowUtc.AddDays(-Days);
+            var limit = nowUtc.AddDays(-days);
             void Visit(string dir, bool top)
             {
                 string[] files, dirs;
@@ -321,6 +379,7 @@ namespace Vivid
                     try
                     {
                         var fi = new FileInfo(f);
+                        if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                         // an unzipped file keeps an old "written" date, so when it was put here counts too
                         if (fi.LastWriteTimeUtc > limit || fi.CreationTimeUtc > limit) continue;
                         long n = fi.Length;
@@ -363,6 +422,11 @@ namespace Vivid
             if (ReadOnly) throw new UnauthorizedAccessException();
             if (value.HasValue) Values[key + "\\" + name] = value.Value; else Values.Remove(key + "\\" + name);
         }
+        public readonly Dictionary<string, string> Texts = new Dictionary<string, string>();
+        public string ReadText(string key, string name) => Texts.TryGetValue(key + "\\" + name, out var v) ? v : null;
+        public void WriteText(string key, string name, string value) { if (ReadOnly) throw new UnauthorizedAccessException(); if (string.IsNullOrEmpty(value)) Texts.Remove(key + "\\" + name); else Texts[key + "\\" + name] = value; }
+        public bool Animations { get; set; } = true;
+        public int Build { get; set; } = 22631;
         public void AppearanceChanged() { }
         public int[] Mouse { get; set; } = { 6, 10, 1 };
         public Guid PowerPlan { get; set; } = Booster.Balanced;
