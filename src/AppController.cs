@@ -877,7 +877,7 @@ namespace Vivid
         {
             Screens.SetYours(m, device, ok =>
             {
-                ShowOsd(ok ? m == null ? "Normal resolution" : m.Name : "Your monitor didn't accept " + m.Name, ok && m != null ? m.Shape : "", ok ? Theme.Green : Theme.Red);
+                ShowOsd(ok ? m == null ? "Normal resolution" : m.Name : ResolutionPage.Refused(this, m), ok && m != null ? m.Shape : "", ok ? Theme.Green : Theme.Red);
                 Changed?.Invoke(); done?.Invoke(ok);
             });
         }

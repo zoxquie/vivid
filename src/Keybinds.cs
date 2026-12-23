@@ -200,7 +200,7 @@ namespace Vivid
                 else foreach (var a in group)
                 {
                     if (a.Target == BindTarget.None) { top.DropDownItems.Add(Leaf(a.Name, a.Id, "")); continue; }
-                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : a.Target == BindTarget.Timer ? c.Settings.Extras.Timers.Select(t => (t.Name, t.Id)) : ResolutionPage.ModesOf(c).Take(20).Select(x => (x.Name + "   " + x.Shape, x.W + "x" + x.H));
+                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : a.Target == BindTarget.Timer ? c.Settings.Extras.Timers.Select(t => (t.Name, t.Id)) : ResolutionPage.ModesOf(c).Take(70).Select(x => (x.Name + "   " + x.Shape + (x.Custom ? "   custom" : ""), x.W + "x" + x.H));
                     if (a.Target == BindTarget.Mix) { foreach (var (n, id) in list) top.DropDownItems.Add(Leaf(n, a.Id, id)); if (top.DropDownItems.Count == 0) top.DropDownItems.Add(new ToolStripMenuItem("Save a mix on the Sound page first") { Enabled = false }); continue; }
                     var sub = Sub(a.Name); sub.ForeColor = m.ForeColor; foreach (var (n, id) in list) sub.DropDownItems.Add(Leaf(n, a.Id, id)); if (sub.DropDownItems.Count > 0) top.DropDownItems.Add(sub);
                 }
@@ -240,7 +240,7 @@ namespace Vivid
 
     public sealed class ResolutionPage : FlowPage
     {
-        public ResolutionPage() { Title = "Resolution"; Subtitle = "Stretched or lower for playing, back to normal with one click or key."; Ctl.Screens.Switched += Done; }
+        public ResolutionPage() { Title = "Resolution"; Subtitle = "Stretched or lower for playing, back to normal with one click or key."; Ctl.Screens.Switched += Done; Ui.Form.Activated += Back; }
         void Done() { if (Ui.Form.Current == PageId.Screen) { Ui.Form.Blend(); Rebuild(); } }
         static ScreenSettings T => Ctl.Settings.Screen;
         static string device = "", shape = ""; static List<ScreenMode> modes; static string modesOf;
@@ -253,6 +253,14 @@ namespace Vivid
             modesOf = d; return modes;
         }
         public static void Forget() => modes = null;
+        /// <summary>Why a size didn't work, with what to do about it when it's one of your own.</summary>
+        public static string Refused(AppController c, ScreenMode m) => ModesOf(c).Any(x => x.Hidden && x.W == m.W && x.H == m.H) ? "Windows doesn't offer " + m.Name + " yet. Tick it in the NVIDIA panel, under Customize" : "Your monitor didn't accept " + m.Name;
+
+        /// <summary>You may just have added one in the NVIDIA panel and come back.</summary>
+        void Back(object o, EventArgs e) { if (Ui.Form.Current == PageId.Screen) { Forget(); Check(); } }
+        void Check() { if (Ui.Form.Current == PageId.Screen && !Ctl.Screens.Busy && Of(ModesOf(Ctl)) != built) Rebuild(); }
+        static string Of(List<ScreenMode> l) => string.Join(",", l.Select(m => m.W + "x" + m.H + "@" + m.Hz + m.Custom + m.Hidden)); string built = ""; bool away;
+        bool every;
 
         /// <summary>Switches, and the first time asks whether it looks right, going back by itself when nobody answers.</summary>
         public static void SwitchTo(ScreenMode m, string dev, Action<bool> kept = null)
@@ -262,7 +270,7 @@ namespace Vivid
             string key = dev + "|" + m.W + "x" + m.H + "@" + m.Hz + "/" + c.Settings.Screen.Fill;
             c.UseSize(m, dev, ok =>
             {
-                if (!ok) { Ui.Form.ShowToast("Your monitor didn't accept " + m.Name); kept?.Invoke(false); return; }
+                if (!ok) { Ui.Form.ShowToast(Refused(c, m)); kept?.Invoke(false); return; }
                 if (c.Settings.Screen.Good.Contains(key)) { kept?.Invoke(true); return; }
                 Ui.Form.OpenDialog(new KeepDialog("Does " + m.Name + " look right?", "If you can't see this well, just wait.", 12, k => { if (k) { c.Settings.Screen.Good.Add(key); c.SaveSoon(); } else c.UseSize(null, dev); kept?.Invoke(k); }) { OkText = "Looks good" });
             });
@@ -302,15 +310,16 @@ namespace Vivid
         {
             public ScreenMode M; public bool Now, Picked, Normal; public Action Go; public Action<PointF> More;
             public override bool Interactive => true; public override void Click() => Go(); public override void RightClick(PointF p) => More(p);
-            public override string Tooltip => Normal ? "Your normal resolution" : "Click to switch. Right-click for more";
+            public override string Tooltip => M.Hidden ? "Tick it in the NVIDIA panel: Change resolution, Customize" : Normal ? "Your normal resolution" : "Click to switch. Right-click for more";
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds; float h = HoverT, t = Anim.To(this, "on", Now ? 1 : 0, 12f);
                 Theme.FillRound(g, r, 13 * S, Theme.Surface); if (t > 0) Theme.FillRound(g, r, 13 * S, Theme.WithAlpha(Theme.Accent, (int)(52 * t))); if (h > 0) Theme.FillRound(g, r, 13 * S, Theme.White((int)(10 * h)));
                 Theme.StrokeRound(g, r, 13 * S, Theme.Mix(Picked ? Theme.WithAlpha(Theme.Accent, 130) : Theme.Border, Theme.Accent, Math.Max(t, h * .3f)), Math.Max(1, S));
                 float bh = 25 * S, bw = bh * M.W / M.H, bx = r.X + 16 * S; var box = new RectangleF(bx, r.Y + (r.Height - bh) / 2, bw, bh); Theme.StrokeRound(g, box, 3 * S, Theme.Mix(Theme.TextMuted, Theme.Accent, Math.Max(t, Picked ? .8f : 0)), Math.Max(1, 1.5f * S));
-                float tx = r.X + 16 * S + 50 * S + 14 * S; Theme.Txt(g, M.Name, Theme.F(14, semibold: true), Theme.Text, new RectangleF(tx, r.Y + 12 * S, r.Right - tx - 8 * S, 20 * S));
-                Theme.Txt(g, (M.Shape.Length > 0 ? M.Shape + "  ·  " : "") + (Normal ? "your normal" : M.Hz > 1 ? "up to " + M.Hz + " Hz" : ""), Theme.F(12), Theme.TextMuted, new RectangleF(tx, r.Y + 32 * S, r.Right - tx - 8 * S, 18 * S));
+                float tx = r.X + 16 * S + 50 * S + 14 * S; Theme.Txt(g, M.Name, Theme.F(14, semibold: true), M.Hidden ? Theme.TextMuted : Theme.Text, new RectangleF(tx, r.Y + 12 * S, r.Right - tx - 8 * S, 20 * S));
+                if (M.Custom) { float d = 7 * S; using (var b = new SolidBrush(Theme.WithAlpha(Theme.Green, M.Hidden ? 90 : 255))) g.FillEllipse(b, r.Right - 14 * S - d / 2, r.Y + 14 * S - d / 2, d, d); }
+                Theme.Txt(g, (M.Shape.Length > 0 ? M.Shape + "  ·  " : "") + (Normal ? "your normal" : M.Hidden ? "off in NVIDIA" : M.Hz > 1 ? "up to " + M.Hz + " Hz" : ""), Theme.F(12), Theme.TextMuted, new RectangleF(tx, r.Y + 32 * S, r.Right - tx - 8 * S, 18 * S));
             }
         }
 
@@ -331,12 +340,13 @@ namespace Vivid
 
         protected override void BuildCards()
         {
-            var c = Ctl; string dev = Device(c); var all = ModesOf(c); ScreenMode now = null, normal = null; try { now = c.Screens.Sys.Current(dev); normal = c.Screens.Sys.Normal(dev); } catch { }
-            var shapes = all.Select(m => m.Shape).Where(s => s.Length > 0).GroupBy(s => s).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(6).ToList(); if (shape.Length > 0 && !shapes.Contains(shape)) shape = "";
+            var c = Ctl; string dev = Device(c); var all = ModesOf(c); built = Of(all); ScreenMode now = null, normal = null; try { now = c.Screens.Sys.Current(dev); normal = c.Screens.Sys.Normal(dev); } catch { }
+            var shapes = all.Select(m => m.Shape).Where(s => s.Length > 0).GroupBy(s => s).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(6).ToList(); if (shape.Length > 0 && !(shape == "yours" ? all.Any(m => m.Custom) : shapes.Contains(shape))) shape = "";
             var chips = new List<(string, Button)>(); void Chip(string t, bool on, Action a) => chips.Add((t, new Button { Text = t, Style = BtnStyle.Subtle, Radius = 17, SelectedWhen = () => on, OnClick = a }));
             var mons = c.Screens.Sys.Monitors(); if (mons.Count > 1) foreach (var (d, n) in mons) Chip(n, d == dev, () => { device = d; Rebuild(); });
-            Chip("All sizes", shape == "", () => { shape = ""; Rebuild(); }); foreach (var s in shapes) { var x = s; Chip(x, shape == x, () => { shape = x; Rebuild(); }); }
-            var tiles = all.Where(m => shape.Length == 0 || m.Shape == shape).Take(30).Select(m => new SizeTile { M = m, Now = now != null && now.W == m.W && now.H == m.H, Normal = normal != null && normal.W == m.W && normal.H == m.H, Picked = T.W == m.W && T.H == m.H, Go = () => Pick(m), More = at => Menu(m, at) }).ToList();
+            Chip("All sizes", shape == "", () => { shape = ""; Rebuild(); }); if (all.Any(m => m.Custom)) Chip("Your custom ones", shape == "yours", () => { shape = "yours"; Rebuild(); }); foreach (var s in shapes) { var x = s; Chip(x, shape == x, () => { shape = x; Rebuild(); }); }
+            var seen = all.Where(m => shape.Length == 0 || (shape == "yours" ? m.Custom : m.Shape == shape)).ToList(); if (seen.Count > 30) Chip(every ? "Show fewer" : "Show all " + seen.Count, every, () => { every = !every; Rebuild(); });
+            var tiles = seen.Take(every ? 400 : 30).Select(m => new SizeTile { M = m, Now = now != null && now.W == m.W && now.H == m.H, Normal = normal != null && normal.W == m.W && normal.H == m.H, Picked = T.W == m.W && T.H == m.H, Go = () => Pick(m), More = at => Menu(m, at) }).ToList();
             var top = new TopPart(new Hero(), chips, tiles); SetTop(top, top.Measure, top.Layout);
 
             var opt = Card(0, "How", "Picture", Icons.Monitor, Theme.Accent);
@@ -363,7 +373,8 @@ namespace Vivid
             foreach (var g in Ctl.Settings.Games.Take(6)) { var n = g; gm.AddRow(new ControlRow(GameWatch.Pretty(n), () => "Switches when it opens, back when it closes.", GamesPage.SizePicker(n, Rebuild), 170, 38)); }
             if (Ctl.Settings.Games.Count == 0) gm.AddRow(new ControlRow("No games yet", () => "Add one on the Games page.", new Button { Text = "Games", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
             gm.FooterNote = () => "A game in exclusive fullscreen picks its own resolution, so choose the same one in its settings. Borderless and windowed follow this one.";
-            if (!all.Any(m => m.W == 1440 && m.H == 1080) || !all.Any(m => m.W == 1280 && m.H == 960))
+            if (all.Any(m => m.Custom)) { var own = Card(1, "NVIDIA", "Your custom resolutions", Icons.Info, Theme.Green); int off = all.Count(m => m.Hidden), on = all.Count(m => m.Custom) - off; own.AddRow(new ControlRow(on + off == 1 ? "1 found" : on + off + " found", () => "They have a green dot and come first here, on the Games page and in Keybinds." + (off > 0 ? " " + (off == 1 ? "One is" : off + " are") + " switched off: tick " + (off == 1 ? "it" : "them") + " in the NVIDIA panel under Change resolution, Customize." : ""), new Button { Text = "Look again", Style = BtnStyle.Secondary, OnClick = () => { Forget(); Rebuild(); } }, 118, 38)); }
+            else if (!all.Any(m => m.W == 1440 && m.H == 1080) || !all.Any(m => m.W == 1280 && m.H == 960))
             {
                 var miss = Card(1, "Missing one?", "Sizes your monitor doesn't list", Icons.Info, Theme.Amber);
                 miss.AddRow(new ControlRow("Add it in the NVIDIA panel", () => "Change resolution, Customize, Create custom resolution, then type for example 1440 × 1080. It shows up here afterwards.", new Button { Text = "Look again", Style = BtnStyle.Secondary, OnClick = () => { Forget(); Rebuild(); } }, 110, 36));
@@ -371,7 +382,7 @@ namespace Vivid
         }
         static List<MonitorInfo> screens; bool asked;
         void AskMonitors() { asked = true; if (!Native.IsWindows) { if (screens == null) { screens = Ctl.Monitors.List(); Rebuild(); } return; } var sys = Ctl.Monitors; BoostPage.Work(() => { var l = sys.List(); return () => { screens = l; if (Ui.Form.Current == PageId.Screen) Rebuild(); }; }); }
-        public override void Paint(Graphics g) { if (!asked) AskMonitors(); base.Paint(g); }
+        public override void Paint(Graphics g) { if (!asked) AskMonitors(); if (away) { away = false; if (Native.IsWindows) Ui.Form.BeginInvoke(new Action(Check)); } base.Paint(g); }
         public static void DemoMonitors() => screens = null;
         void Rate(int hz) { T.Hz = hz; Ctl.SaveSoon(); if (Ctl.Screens.Yours != null && T.Picked) SwitchTo(new ScreenMode(T.W, T.H, hz), Device(Ctl)); Rebuild(); }
 
@@ -383,6 +394,7 @@ namespace Vivid
             foreach (var g in Ctl.Settings.Games.Take(5)) { var n = g; menu.Items.Add("Use it for " + GameWatch.Pretty(n), null, (a, b) => { var s = Ctl.Runs.SetupFor(n); s.Width = m.W; s.Height = m.H; s.Hz = 0; Ctl.SetupEdited(s); Ui.Form.ShowToast(GameWatch.Pretty(n) + " now uses " + m.Name); Rebuild(); }); }
             Ui.Form.ShowMenu(menu, at);
         }
-        public override void Release() { Ctl.Screens.Switched -= Done; Forget(); }
+        public override void Release() { Ctl.Screens.Switched -= Done; Ui.Form.Activated -= Back; Forget(); }
+        public override void Left() { away = true; Forget(); }
     }
 }

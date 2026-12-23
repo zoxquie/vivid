@@ -9,7 +9,7 @@ using Vivid;
 static class PlayTests
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Filters(); Notes(); Shelf(); Pads(); PadMenu(); Convert(); Rounds(); }
+    public static void Run(Action<bool, string> check) { Check = check; Filters(); Notes(); Shelf(); Pads(); PadMenu(); Convert(); Rounds(); Custom(); }
 
     static void Filters()
     {
@@ -64,6 +64,15 @@ static class PlayTests
         var s = new AppSettings(); s.Sanitize(); s.ShowOsd = false; var c = new AppController(s); c.Engine.Init(s, () => { }); var src = new Pretend(); c.Pads.Source = src; double t = 0; var open = new List<bool>(); void Go(PadKeys k, double sec) { src.S.Keys = k; for (double e = t + sec; t < e; t += .05) c.Pads.Tick(t); }
         Go(0, .3); Check(c.Pads.Pad == null, "without a game in front it sleeps"); typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(c.Games, new object[] { "RustClient" }); System.Threading.SynchronizationContext was = System.Threading.SynchronizationContext.Current; System.Threading.SynchronizationContext.SetSynchronizationContext(null); Go(0, .3); Check(c.Pads.Pad != null && c.Pads.Power == PadPower.Full, "with one it finds the controller");
         Go(PadKeys.View, 1); Check(!c.Quick.Open, "one button alone opens nothing"); src.Pad = null; Go(0, .2); Check(c.Pads.Pad == null, "unplugged"); System.Threading.SynchronizationContext.SetSynchronizationContext(was); var p = new PadSettings { Combo = 7 }; p.Sanitize(); Check(p.Combo == 2, "strange controller settings are cleaned"); c.Pads.Dispose();
+    }
+
+    static void Custom()
+    {
+        byte[] E(int w, int h, int rr, int milli = 0, int vw = 0, int vh = 0, int inter = 0) { var b = new byte[NvCustom.Size]; void P(int at, byte[] v) => v.CopyTo(b, at); P(4, BitConverter.GetBytes(w)); P(8, BitConverter.GetBytes(h)); P(44, BitConverter.GetBytes((ushort)vw)); P(56, BitConverter.GetBytes((ushort)vh)); P(68, BitConverter.GetBytes((ushort)inter)); P(80, BitConverter.GetBytes((ushort)rr)); P(84, BitConverter.GetBytes(milli)); return b; }
+        var m = NvCustom.Read(E(1440, 1080, 240)); Check(m.W == 1440 && m.H == 1080 && m.Hz == 240 && m.Custom, "a custom resolution out of the NVIDIA driver's list"); m = NvCustom.Read(E(0, 0, 0, 164958, 1568, 1080)); Check(m.W == 1568 && m.H == 1080 && m.Hz == 165, "one that only has its timing"); Check(NvCustom.Read(E(1920, 1080, 60, inter: 1)) == null && NvCustom.Read(E(0, 0, 0)) == null && NvCustom.Read(E(99999, 5, 60)) == null && NvCustom.Read(null) == null && NvCustom.Read(new byte[10]) == null, "nonsense is skipped");
+        ScreenMode S(int w, int h, int hz) => new ScreenMode(w, h, hz); var l = NvCustom.Merge(new List<ScreenMode> { S(2560, 1440, 165), S(1440, 1080, 240), S(1920, 1080, 165) }, new List<ScreenMode> { S(1440, 1080, 165), S(1440, 1080, 240), S(1280, 880, 144), S(1280, 880, 240) });
+        Check(string.Join(" ", l.Select(x => x.W + "x" + x.H + "@" + x.Hz + (x.Custom ? "c" : "") + (x.Hidden ? "h" : ""))) == "1440x1080@240c 1280x880@240ch 2560x1440@165 1920x1080@165", "yours first, each once, and marked when Windows doesn't offer it"); Check(NvCustom.List("x").Count == 0, "no NVIDIA card, no list");
+        var s = new AppSettings(); s.Sanitize(); var c = new AppController(s); ((PretendScreens)c.Screens.Sys).All = l; ResolutionPage.Forget(); Check(ResolutionPage.Refused(c, S(1280, 880, 0)).Contains("NVIDIA panel") && ResolutionPage.Refused(c, S(1920, 1080, 0)).StartsWith("Your monitor"), "and it says what to do about that"); ResolutionPage.Forget();
     }
 
     static void Convert()

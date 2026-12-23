@@ -55,6 +55,7 @@ namespace Vivid
             s.Binds.Add(new KeyBind { Action = "size.toggle", Key = new Hotkey(System.Windows.Forms.Keys.F7) }); s.Binds.Add(new KeyBind { Action = "mic.mute" });
             Shot("keys", () => ((KeysPage)form.CurrentPage).Rebuild());
             ((PretendMonitors)ctl.Monitors).All.AddRange(new[] { new MonitorInfo { Device = "1", Name = "LG 27GP850", Bright = 72, Contrast = 65, HasHdr = true }, new MonitorInfo { Device = "2", Name = "Dell P2419H" } });
+            { var ps = (PretendScreens)ctl.Screens.Sys; var was = ps.All; ps.All = NvCustom.Merge(was, new System.Collections.Generic.List<ScreenMode> { new ScreenMode(1440, 1080, 165), new ScreenMode(1280, 960, 165), new ScreenMode(1568, 1080, 165) }); Shot("resolution-custom", () => { ResolutionPage.Forget(); form.ShowPage(PageId.Screen); }); ps.All = was; ResolutionPage.Forget(); ((ResolutionPage)form.PageOf(PageId.Screen)).Rebuild(); }
             Shot("resolution", () => form.ShowPage(PageId.Screen));
             Shot("resolution-on", () => ResolutionPage.SwitchTo(new ScreenMode(1440, 1080, 0), ""));
             form.CloseDialog(); ctl.UseSize(null);

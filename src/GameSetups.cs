@@ -66,6 +66,10 @@ namespace Vivid
     {
         public int W, H, Hz;
         public ScreenMode(int w, int h, int hz) { W = w; H = h; Hz = hz; }
+        /// <summary>Made by you in the NVIDIA panel.</summary>
+        public bool Custom;
+        /// <summary>The driver has it, but Windows doesn't offer it: its box in the NVIDIA panel isn't ticked.</summary>
+        public bool Hidden;
         public string Name => W + " × " + H;
 
         /// <summary>"4:3", "16:9"…</summary>
@@ -93,7 +97,7 @@ namespace Vivid
         ScreenMode Current(string device);
         /// <summary>The size and rate Windows goes back to.</summary>
         ScreenMode Normal(string device);
-        /// <summary>Every size this monitor offers, each at its fastest rate.</summary>
+        /// <summary>Every size this monitor offers, each at its fastest rate, your custom ones first.</summary>
         List<ScreenMode> Modes(string device);
         /// <summary>The rates one size can do, fastest first.</summary>
         List<int> Rates(string device, int w, int h);
@@ -150,14 +154,14 @@ namespace Vivid
             var now = New(); EnumDisplaySettings(device, -1, ref now);
             var m = New();
             for (int i = 0; EnumDisplaySettings(device, i, ref m); i++)
-                if ((m.DisplayFlags & INTERLACED) == 0 && m.BitsPerPel == now.BitsPerPel && m.W >= 800 && m.H >= 600) yield return m;
+                if ((m.DisplayFlags & INTERLACED) == 0 && m.BitsPerPel == now.BitsPerPel && m.W >= 640 && m.H >= 480) yield return m;
         }
 
         public List<ScreenMode> Modes(string device)
         {
-            var best = new Dictionary<(int, int), int>();
-            foreach (var m in All(device)) { var k = ((int)m.W, (int)m.H); if (!best.TryGetValue(k, out int hz) || hz < m.Hz) best[k] = (int)m.Hz; }
-            return best.Select(b => new ScreenMode(b.Key.Item1, b.Key.Item2, b.Value)).OrderByDescending(x => x.W * (long)x.H).ThenByDescending(x => x.W).ToList();
+            var best = new Dictionary<(int, int), int>(); var mine = NvCustom.List(device);
+            foreach (var m in All(device).Where(m => m.W >= 800 && m.H >= 600 || mine.Any(c => c.W == m.W && c.H == m.H))) { var k = ((int)m.W, (int)m.H); if (!best.TryGetValue(k, out int hz) || hz < m.Hz) best[k] = (int)m.Hz; }
+            return NvCustom.Merge(best.Select(b => new ScreenMode(b.Key.Item1, b.Key.Item2, b.Value)).ToList(), mine);
         }
         public List<int> Rates(string device, int w, int h) => All(device).Where(m => m.W == w && m.H == h).Select(m => (int)m.Hz).Distinct().OrderByDescending(x => x).ToList();
 
@@ -430,7 +434,7 @@ namespace Vivid
             var g = Setup; deskTimer.Stop();
             if (ctl.Screens.Overruled) return;
             if (g == null || !g.HasSize) { ctl.Screens.SetGame(null, hwnd); return; }
-            ctl.Screens.SetGame(new ScreenMode(g.Width, g.Height, g.Hz), hwnd, ok => { if (!ok) ctl.RaiseToast("Your monitor didn't accept " + g.Width + " × " + g.Height); });
+            ctl.Screens.SetGame(new ScreenMode(g.Width, g.Height, g.Hz), hwnd, ok => { if (!ok) ctl.RaiseToast(ResolutionPage.Refused(ctl, new ScreenMode(g.Width, g.Height, 0))); });
         }
 
         public string Running { get; private set; } = "";

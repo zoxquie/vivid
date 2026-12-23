@@ -402,7 +402,11 @@ namespace Vivid
             IEnumerable<(string, bool, Action)> Choices()
             {
                 var g = At(); yield return ("As usual", !g.HasSize, () => Put(0, 0)); yield return ("-", false, null);
-                foreach (var m in ResolutionPage.ModesOf(Ctl).Take(28)) yield return (m.Name + (m.Shape.Length > 0 ? "   " + m.Shape : ""), g.Width == m.W && g.Height == m.H, () => Put(m.W, m.H));
+                bool mine = false; foreach (var m in ResolutionPage.ModesOf(Ctl).Take(70))
+                {
+                    if (mine && !m.Custom) yield return ("-", false, null); mine = m.Custom;
+                    yield return (m.Name + (m.Shape.Length > 0 ? "   " + m.Shape : "") + (m.Custom ? "   custom" : ""), g.Width == m.W && g.Height == m.H, () => Put(m.W, m.H));
+                }
             }
             return Picker(() => At().HasSize ? At().Width + " × " + At().Height : "As usual", Choices);
         }
@@ -426,7 +430,7 @@ namespace Vivid
             var g = G; var m = new ScreenMode(g.Width, g.Height, g.Hz);
             Ctl.UseSize(m, null, ok =>
             {
-                if (!ok) { Ui.Form.ShowToast("Your monitor didn't accept " + m.Name); return; }
+                if (!ok) { Ui.Form.ShowToast(ResolutionPage.Refused(Ctl, m)); return; }
                 Ui.Form.OpenDialog(new KeepDialog(m.Name, "This is how it looks. It's only used while you play.", 10, k => Ctl.UseSize(null)) { OkText = "Looks good" });
             });
         }
