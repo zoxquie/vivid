@@ -10,19 +10,21 @@ namespace Vivid
     /// <summary>One server: how full it is, when it wiped, and a way in.</summary>
     public sealed class ServerRow : Row
     {
-        readonly RustServer sv; readonly Func<RustStatus> now; readonly Button main, more; readonly bool saved;
+        readonly RustServer sv; readonly Func<RustStatus> now; readonly Button main, more, bell; readonly bool saved;
 
-        public ServerRow(RustServer s, Func<RustStatus> status, bool saved, string text, Action act, Action<PointF> menu)
+        public ServerRow(RustServer s, Func<RustStatus> status, bool saved, string text, Action act, Action<PointF> menu, Action alerts = null)
         {
             sv = s; now = status; this.saved = saved; H = 68;
             main = Add(new Button { Text = text, Style = saved ? BtnStyle.Primary : BtnStyle.Secondary, Radius = 10, OnClick = act });
             if (menu != null) more = Add(new Button { Icon = Icons.More, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, OnClick = () => menu(new PointF(more.Bounds.X, more.Bounds.Bottom + 4 * S)) });
+            if (alerts != null) bell = Add(new Button { Icon = Icons.Bell, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, Hint = s.Alerts == null ? "Tell me when it wipes, fills up or has a short queue" : "Alerts are on", IconColorFn = () => s.Alerts != null ? Theme.Accent : Theme.TextDim, OnClick = alerts });
         }
 
         public override void Layout(RectangleF r)
         {
             Bounds = r; float x = r.Right, b = 34 * S, y = r.Y + (r.Height - b) / 2;
             if (more != null) { more.Bounds = new RectangleF(x - b, y, b, b); x -= b + 4 * S; }
+            if (bell != null) { bell.Bounds = new RectangleF(x - b, y, b, b); x -= b + 6 * S; }
             main.Bounds = new RectangleF(x - 70 * S, y, 70 * S, b);
         }
 
@@ -102,10 +104,10 @@ namespace Vivid
             foreach (var s in Mine)
             {
                 var sv = s;
-                mine.AddRow(new ServerRow(sv, () => sv.Now, true, "Join", () => Join(sv), at => Menu(sv, at)));
+                mine.AddRow(new ServerRow(sv, () => sv.Now, true, "Join", () => Join(sv), at => Menu(sv, at), () => Ui.Form.OpenDialog(new AlertsDialog(sv, Rebuild))));
             }
             if (Mine.Count == 0) mine.AddRow(new ControlRow("Nothing here yet", () => "Find a server on the right and add it.", new Label(), 1, 1));
-            mine.FooterNote = () => Mine.Count == 0 ? "" : "Asked directly, once a minute, only while this page is open. A number after the plus is the queue.";
+            mine.FooterNote = () => Mine.Count == 0 ? "" : "Asked directly, once a minute, only while this page is open. A number after the plus is the queue. Press the bell for alerts: those also work while " + AppInfo.Name + " is in the tray.";
 
             var find = Card(1, "Find", "Add a server", Icons.Search, Theme.Blue);
             find.AddRow(new SearchRow(box));
@@ -172,7 +174,7 @@ namespace Vivid
             m.Items.Add("Show its ping in the stats overlay", null, (a, b) => { Ctl.Settings.Stats.PingTo = s.Address; Ctl.StatsEdited(); Ui.Form.ShowToast("Ping now goes to " + s.Name); });
             m.Items.Add("Move to the top", null, (a, b) => { Mine.Remove(s); Mine.Insert(0, s); Ctl.SaveSoon(); Rebuild(); });
             m.Items.Add(new ToolStripSeparator());
-            var del = m.Items.Add("Remove", null, (a, b) => { Mine.Remove(s); if (Ctl.Settings.Stats.PingTo == s.Address) Ctl.Settings.Stats.PingTo = ""; Ctl.SaveSoon(); Rebuild(); });
+            var del = m.Items.Add("Remove", null, (a, b) => { Mine.Remove(s); if (Ctl.Settings.Stats.PingTo == s.Address) Ctl.Settings.Stats.PingTo = ""; Ctl.Servers.Sync(); Ctl.SaveSoon(); Rebuild(); });
             del.ForeColor = Theme.Red;
             Ui.Form.ShowMenu(m, at);
         }

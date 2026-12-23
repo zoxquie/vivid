@@ -84,6 +84,9 @@ namespace Vivid
             A("Overlays", "stats.style", "Next stats style", Icons.Pulse, (c, b) => { var s = c.Settings.Stats; s.Style = (s.Style + 1) % StatsSettings.Styles.Length; c.StatsEdited(); c.ShowOsd(StatsSettings.Styles[s.Style], "stats style", Theme.Accent); }),
             A("Overlays", "cross.bigger", "Crosshair bigger", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Min(4, x.Size * (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
             A("Overlays", "cross.smaller", "Crosshair smaller", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Max(.5, x.Size / (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
+            A("Overlays", "layout.edit", "Arrange the overlays", Icons.Layout, (c, b) => OverlayEditor.Open(c), hint: "Drag them where you want them."),
+            A("Clips", "clip.save", "Save a clip", Icons.Film, (c, b) => c.Clips.Save(), hint: "The last seconds of your game."),
+            A("Clips", "clip.short", "Save the last 15 seconds", Icons.Film, (c, b) => c.Clips.Save(15)),
             A("PC", "ready", "Game ready", Icons.Bolt, (c, b) => { c.GameReady(); c.ShowOsd("Ready to play", "", Theme.Green); }, hint: "Filter, crosshair and boost."),
             A("PC", "power", "Full power on / off", Icons.Gauge, (c, b) => { c.SetBoostPower(!c.Settings.BoostPower); c.ShowOsd(c.Settings.BoostPower ? "Full power while you play" : "Full power off", "", c.Settings.BoostPower ? Theme.Green : Theme.TextMuted); }),
         };
@@ -199,6 +202,7 @@ namespace Vivid
             basic.AddRow(K("Filters on / off", null, () => s.ToggleFiltersKey, "filters"));
             basic.AddRow(K("Next filter", null, () => s.NextProfileKey, "next"));
             basic.AddRow(K("Stats overlay", s.Stats.Used ? null : "Works once you've switched it on.", () => s.Stats.ToggleKey, "stats"));
+            basic.AddRow(K("Save a clip", s.Clips.Used ? null : "Works once you've switched clips on.", () => s.Clips.Key, "clip"));
             basic.AddRow(K("Only the game loud", s.Sound.Used ? null : "Works once you've used it on the Sound page.", () => s.Sound.QuietKey, "quiet"));
             basic.AddRow(K("Show / hide " + AppInfo.Name, null, () => s.ShowWindowKey, "window"));
             var cr = Card(1, "Built in", "Crosshair", Icons.Crosshair, Theme.Green);

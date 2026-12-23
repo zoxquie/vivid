@@ -27,6 +27,9 @@ namespace Vivid
         public Recorder Recorder { get; } = new Recorder();
         public History History { get; } = new History();
 
+        public ClipKeeper Clips { get; }
+        public ServerWatch Servers { get; }
+
         public event Action Changed;          // values / status changed -> repaint
         public event Action StructureChanged; // profile list changed -> rebuild widgets
         public event Action<string> Toast;    // short in-app message
@@ -66,6 +69,8 @@ namespace Vivid
             Runs = new GameRuns(this);
             Stats = new StatsOverlay(this);
             Quick = new QuickMenu(this);
+            Clips = new ClipKeeper(this);
+            Servers = new ServerWatch(this);
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
@@ -174,6 +179,7 @@ namespace Vivid
             bool nowGame = gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
+            Clips.Sync();
             SyncNight();
             SyncPower();
             if (Settings.Crosshair.OnlyInGame || wasGame || nowGame) Cross.Sync(); else Cross.KeepOnTop();
@@ -186,7 +192,7 @@ namespace Vivid
         {
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             SyncRecorder();
-            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync();
+            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync();
             ApplyNow(FadeMs);
         }
 
@@ -197,7 +203,7 @@ namespace Vivid
         {
             if (!GameWatch.Matches(Settings.Games, g.Program)) Settings.Games.Add(g.Program);
             var mine = Runs.SetupFor(g.Program);
-            mine.Filter = g.Filter; mine.Crosshair = g.Crosshair; mine.Width = g.Width; mine.Height = g.Height; mine.Hz = g.Hz; mine.Power = g.Power; mine.Stats = g.Stats; mine.Quiet = g.Quiet;
+            mine.Filter = g.Filter; mine.Crosshair = g.Crosshair; mine.Width = g.Width; mine.Height = g.Height; mine.Hz = g.Hz; mine.Layout = g.Layout; mine.Power = g.Power; mine.Stats = g.Stats; mine.Quiet = g.Quiet;
             SetupEdited(mine);
         }
 
@@ -237,6 +243,15 @@ namespace Vivid
         public static string BoostName(string id) => id == "power" ? "Full power" : Booster.Tweaks.FirstOrDefault(t => t.Id == id)?.Title ?? id;
 
         // ---------------- stats and sound ----------------
+
+        /// <summary>Where you put an overlay, for the game in front if it has its own layout. Null: nowhere special.</summary>
+        public Spot SpotOf(string id)
+        {
+            Spot s = null; var g = GameInFront ? Runs.Setup?.Layout : null;
+            return g != null && g.TryGetValue(id, out s) || Settings.Layout != null && Settings.Layout.TryGetValue(id, out s) ? s : null;
+        }
+        /// <summary>A corner or side was picked on a page: that counts again.</summary>
+        public void Unplace(string id) { if (Settings.Layout == null || !Settings.Layout.Remove(id)) return; if (Settings.Layout.Count == 0) Settings.Layout = null; SaveSoon(); }
 
         public void SetStats(bool on)
         {
@@ -326,7 +341,7 @@ namespace Vivid
             ImportFjordSight();
             Engine.Init(Settings, SaveNow); // recovery flags must hit the disk before the display changes
             Hotkeys = new HotkeyManager();
-            Osd = new OsdToast { Look = Settings.Look };
+            Osd = new OsdToast { Look = Settings.Look, Ctl = this };
             RegisterHotkeys();
             Boost.RestorePower(); // left over if the last run ended without cleaning up
             Screens.Restore();
@@ -336,7 +351,10 @@ namespace Vivid
             Games.Changed += OnFrontChanged;
             Runs.Changed += OnRunChanged;
             Runs.FrontChanged();
+            LayeredWindow.HideAll(Settings.Clips.HideOverlays);
             Stats.Sync();
+            Clips.Sync();
+            Servers.Sync();
             SyncNight();
             SyncPower();
             ui?.Post(_ => Cross.Sync(), null); // once the app is up and running
@@ -691,6 +709,7 @@ namespace Vivid
                 case "window": Settings.ShowWindowKey = key; break;
                 case "menu": Settings.Quick.Key = key; break;
                 case "stats": Settings.Stats.ToggleKey = key; Settings.Stats.Used = true; break;
+                case "clip": Settings.Clips.Key = key; Settings.Clips.Used = true; break;
                 case "quiet": Settings.Sound.QuietKey = key; Settings.Sound.Used = true; break;
                 case "crosshair": Settings.Crosshair.ToggleKey = key; break;
                 case "crosshair-next": Settings.Crosshair.NextKey = key; break;
@@ -708,6 +727,7 @@ namespace Vivid
             if (Settings.ToggleFiltersKey.SameAs(key)) Settings.ToggleFiltersKey = new Hotkey();
             if (Settings.NextProfileKey.SameAs(key)) Settings.NextProfileKey = new Hotkey();
             if (Settings.ShowWindowKey.SameAs(key)) Settings.ShowWindowKey = new Hotkey();
+            if (Settings.Clips.Key.SameAs(key)) Settings.Clips.Key = new Hotkey();
             foreach (var b in Settings.Binds) if (b.Key.SameAs(key)) b.Key = new Hotkey();
             if (Settings.Quick.Key.SameAs(key)) Settings.Quick.Key = new Hotkey();
             if (Settings.Stats.ToggleKey.SameAs(key)) Settings.Stats.ToggleKey = new Hotkey();
@@ -735,6 +755,7 @@ namespace Vivid
             }
             if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", Quick.Toggle);
             if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!(Runs.Stats != GameChoice.Keep ? Stats.Visible : Settings.Stats.On)));
+            if (Settings.Clips.Used) Hotkeys.Add(Settings.Clips.Key, "Save a clip", () => Clips.Save());
             if (Settings.Sound.Used) Hotkeys.Add(Settings.Sound.QuietKey, "Quiet other apps", () => { SetQuiet(!QuietNow); ShowOsd(QuietNow ? "Other apps are quiet" : "Other apps are back", "", QuietNow ? Theme.Green : Theme.TextMuted); });
             if (Settings.Crosshair.Picked)
             {
@@ -799,11 +820,11 @@ namespace Vivid
             Changed?.Invoke();
         }
 
-        internal void ShowOsd(string title, string detail, Color dot, double level = -1)
+        internal void ShowOsd(string title, string detail, Color dot, double level = -1, int hold = 0)
         {
             if (Osd == null) return;
             if (Form.ActiveForm is MainForm) { if (level >= 0) Toast?.Invoke(title + ": " + detail); return; } // the app itself is in front, the UI already shows it
-            if (Settings.ShowOsd) Osd.Show(title, detail, dot, level);
+            if (Settings.ShowOsd || hold > 0) Osd.Show(title, detail, dot, level, hold);
         }
 
         // ---------------- resolution ----------------
@@ -884,7 +905,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Quick.Dispose();
+            Quick.Dispose(); Clips.Dispose(); Servers.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

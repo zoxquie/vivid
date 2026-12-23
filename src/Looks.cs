@@ -67,6 +67,9 @@ namespace Vivid
 
         public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Order = new List<string>(Order); c.Tiles = Tiles == null ? null : new List<string>(Tiles); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
 
+        /// <summary>The same with on-screen messages in another size.</summary>
+        public LookSettings With(int osdSize) { var l = (LookSettings)MemberwiseClone(); l.OsdSize = osdSize; return l; }
+
         public void Sanitize()
         {
             if (Accent != "custom" && !Looks.Accents.Any(a => a.Id == Accent)) Accent = "white";

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Screen, Stats, Quick, Keys, Sound, Rust, History, Settings }
+    public enum PageId { Home, Filters, Crosshair, Games, Auto, Boost, Screen, Clips, Stats, Quick, Keys, Sound, Rust, History, Settings }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -108,6 +108,16 @@ namespace Vivid
             tray = new NotifyIcon { Text = AppInfo.Name, Icon = Program.TrayIcon ?? Icon ?? SystemIcons.Application, Visible = Native.IsWindows };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
             tray.ContextMenuStrip = BuildTrayMenu();
+            RustServer about = null;
+            Ctl.Servers.Alert += (sv, title, text) =>
+            {
+                string Cut(string t, int n) => t.Length > n ? t.Substring(0, n - 1) + "…" : t;
+                about = sv; if (Current == PageId.Rust) Invalidate();
+                if (ContainsFocus) ShowToast(Cut(title, 60) + ". " + text);
+                else if (Ctl.GameInFront) Ctl.ShowOsd(Cut(title, 44), text, Theme.Hex("#FF8A4C"), -1, 5000);
+                else try { tray.ShowBalloonTip(8000, Cut(title, 60), text + " Click to see your servers.", ToolTipIcon.None); } catch { }
+            };
+            tray.BalloonTipClicked += (s, e) => { if (about == null) return; about = null; ShowFromTray(); ShowPage(PageId.Rust); };
 
             try { showMsg = Native.IsWindows ? Native.RegisterWindowMessage("Vivid.ShowWindow") : 0; } catch { }
             try { quitMsg = Native.IsWindows ? Native.RegisterWindowMessage("Vivid.Quit") : 0; } catch { }
@@ -430,6 +440,7 @@ namespace Vivid
                 case PageId.Quick: return new QuickPage();
                 case PageId.Screen: return new ResolutionPage();
                 case PageId.Keys: return new KeysPage();
+                case PageId.Clips: return new ClipsPage();
                 case PageId.History: return new HistoryPage();
                 case PageId.Settings: return new SettingsPage();
                 default: return new HomePage();

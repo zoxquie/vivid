@@ -47,13 +47,73 @@ namespace Vivid
                 NoAltEnter(window);
                 Polite();
                 MakeBack();
+                Basics();
+            }
+            catch { Dispose(); throw; }
+        }
+
+        void Basics()
+        {
+            {
                 fixed (byte* b = Code["VS_Full"])
                 fixed (IntPtr* o = &vs) Check(((delegate* unmanaged[Stdcall]<IntPtr, byte*, IntPtr, IntPtr, IntPtr*, int>)Fn(dev, 12))(dev, b, (IntPtr)Code["VS_Full"].Length, IntPtr.Zero, o), "vertex shader");
                 var s = new SampDesc { Filter = 0x15, U = 3, V = 3, W = 3, Aniso = 1, Cmp = 1, Max = float.MaxValue }; // smooth, clamped
                 fixed (IntPtr* o = &sampler) Check(((delegate* unmanaged[Stdcall]<IntPtr, SampDesc*, IntPtr*, int>)Fn(dev, 23))(dev, &s, o), "sampler");
             }
+        }
+
+        // ---------------- without a window: used for clips ----------------
+
+        [DllImport("d3d11.dll")]
+        static extern int D3D11CreateDevice(IntPtr adapter, int driver, IntPtr software, uint flags, int[] levels, uint n, uint sdk, out IntPtr device, out int level, out IntPtr context);
+        [StructLayout(LayoutKind.Sequential)] struct TargetDesc { public uint Format, Kind, Mip, A, B; }
+
+        /// <summary>On the graphics card a monitor is connected to. Several threads may use this one.</summary>
+        public Gpu(IntPtr adapter)
+        {
+            int hr = D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x820, new[] { 0xb000, 0xa100, 0xa000 }, 3, 7, out dev, out _, out ctx); // 0x800: can work with video
+            if (hr < 0) Check(D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x20, new[] { 0xb000, 0xa100, 0xa000 }, 3, 7, out dev, out _, out ctx), "device");
+            try
+            {
+                var id = new Guid("9B7E4E00-342C-4106-A19F-4F2704F689F0"); IntPtr m = IntPtr.Zero;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Fn(ctx, 0))(ctx, &id, &m) >= 0 && m != IntPtr.Zero) { ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Fn(m, 5))(m, 1); Marshal.Release(m); }
+                id = new Guid("77db970f-6276-48ba-ba28-070143b4392c"); IntPtr d = IntPtr.Zero;
+                // a tiny job that must not wait behind a game that keeps the card fully busy
+                if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Fn(dev, 0))(dev, &id, &d) >= 0 && d != IntPtr.Zero) { ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Fn(d, 10))(d, 7); Marshal.Release(d); }
+                Basics();
+            }
             catch { Dispose(); throw; }
         }
+        public IntPtr Device => dev;
+        public const uint R8 = 61, RG8 = 49, NV12 = 103;
+
+        /// <summary>A texture in another format that can be drawn into.</summary>
+        public Tex Surface(int w, int h, uint format)
+        {
+            var d = new TexDesc { W = (uint)w, H = (uint)h, Mips = 1, Array = 1, Format = format, Samples = 1, Bind = RT | (format == NV12 ? 0 : SRV) }; IntPtr p = IntPtr.Zero;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, TexDesc*, IntPtr, IntPtr*, int>)Fn(dev, 5))(dev, &d, IntPtr.Zero, &p), "surface");
+            var t = new Tex { W = w, H = h, Format = format, T = p }; if (format != NV12) t.Target = TargetOf(p); return t;
+        }
+        /// <summary>One layer of a video texture: brightness, or color at half the size.</summary>
+        public Tex Plane(Tex nv12, bool color)
+        {
+            var d = new TargetDesc { Format = color ? RG8 : R8, Kind = 4 }; IntPtr v = IntPtr.Zero;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, TargetDesc*, IntPtr*, int>)Fn(dev, 9))(dev, nv12.T, &d, &v), "plane");
+            return new Tex { W = color ? nv12.W / 2 : nv12.W, H = color ? nv12.H / 2 : nv12.H, Target = v, Format = d.Format };
+        }
+        public IntPtr Staging(Tex like)
+        {
+            var d = new TexDesc { W = (uint)like.W, H = (uint)like.H, Mips = 1, Array = 1, Format = like.Format, Samples = 1, Usage = 3, Cpu = 0x20000 }; IntPtr p = IntPtr.Zero;
+            Check(((delegate* unmanaged[Stdcall]<IntPtr, TexDesc*, IntPtr, IntPtr*, int>)Fn(dev, 5))(dev, &d, IntPtr.Zero, &p), "staging"); return p;
+        }
+        public void CopyRaw(IntPtr to, IntPtr from) => ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Fn(ctx, 47))(ctx, to, from);
+        public void ReadRows(IntPtr staging, byte* to, int rowBytes, int rows)
+        {
+            Mapped m; Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, Mapped*, int>)Fn(ctx, 14))(ctx, staging, 0, 1, 0, &m), "read");
+            for (int y = 0; y < rows; y++) Buffer.MemoryCopy((byte*)m.Data + y * m.Row, to + y * rowBytes, rowBytes, rowBytes);
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Fn(ctx, 15))(ctx, staging, 0);
+        }
+        public void Flush() => ((delegate* unmanaged[Stdcall]<IntPtr, void>)Fn(ctx, 111))(ctx);
 
         /// <summary>Windows would otherwise turn Alt+Enter into full screen.</summary>
         void NoAltEnter(IntPtr window)

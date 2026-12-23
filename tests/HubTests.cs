@@ -19,7 +19,7 @@ public static class HubTests
     {
         Check = check;
         Setups(); ScreenRecovery(); Launching(); Sound(); Stats(); Servers(); Wipes(); Sharing(); LooksTests(); Saving();
-        Batware4.Run(Check);
+        Batware4.Run(Check); Batware41.Run(Check);
     }
 
     static void Front(AppController c, string n) { typeof(GameWatch).GetProperty("Front").GetSetMethod(true).Invoke(c.Games, new object[] { n }); typeof(AppController).GetMethod("OnFrontChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(c, null); }

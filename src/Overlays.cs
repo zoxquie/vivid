@@ -33,6 +33,11 @@ namespace Vivid
 
         protected override bool ShowWithoutActivation => true;
 
+        /// <summary>Kept out of recordings, screenshots and streams (Windows 10 version 2004 and later).</summary>
+        static bool hidden; static readonly System.Collections.Generic.List<WeakReference> all = new System.Collections.Generic.List<WeakReference>();
+        public static void HideAll(bool on) { hidden = on; all.RemoveAll(w => !w.IsAlive); foreach (var w in all) if (w.Target is LayeredWindow l && l.IsHandleCreated && !l.IsDisposed) Native.SetWindowDisplayAffinity(l.Handle, on ? 0x11u : 0); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!Native.IsWindows) return; all.RemoveAll(w => !w.IsAlive || w.Target == this); all.Add(new WeakReference(this)); if (hidden) Native.SetWindowDisplayAffinity(Handle, 0x11); }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Native.WM_NCHITTEST && ClickThrough) { m.Result = new IntPtr(-1); return; } // HTTRANSPARENT
@@ -96,15 +101,17 @@ namespace Vivid
     {
         LayeredWindow win; readonly Timer timer; DateTime shownAt; Bitmap current; int x, y; bool fresh; double level = -1, levelTo = -1; string title = "", detail = ""; Color dot;
         const int FadeMs = 260;
-        public LookSettings Look = new LookSettings();
+        public LookSettings Look = new LookSettings(); public AppController Ctl;
 
         public OsdToast() { timer = new Timer { Interval = 15 }; timer.Tick += Tick; }
 
         public void Show(string title, string detail, Color dot) => Show(title, detail, dot, -1);
 
         /// <summary>"level" is 0–1. Showing the same thing again moves the bar instead of starting over.</summary>
-        public void Show(string title, string detail, Color dot, double level)
+        int hold;
+        public void Show(string title, string detail, Color dot, double level, int hold = 0)
         {
+            this.hold = hold;
             if (!Native.IsWindows) return;
             bool same = win != null && !win.IsDisposed && win.Visible && level >= 0 && this.level >= 0 && title == this.title;
             this.title = title; this.detail = detail; this.dot = dot; levelTo = level; if (!same) this.level = level;
@@ -115,9 +122,9 @@ namespace Vivid
 
         void Draw(double shown)
         {
-            current?.Dispose(); current = Render(Look, title, detail, dot, level);
-            var b = Screen.PrimaryScreen.Bounds; int m = (int)(b.Height * 0.055), col = Look.OsdPlace % 3; bool low = Look.OsdPlace > 2; int slide = (int)((1 - shown) * 16 * Theme.Dpi);
-            x = col == 0 ? b.X + m : col == 1 ? b.X + (b.Width - current.Width) / 2 : b.Right - m - current.Width; y = low ? b.Bottom - m - (int)(b.Height * 0.05) - current.Height + slide : b.Y + m - slide;
+            var spot = Ctl?.SpotOf("message"); current?.Dispose(); current = Render(spot != null && spot.Size > 0 ? Look.With(spot.Size) : Look, title, detail, dot, level);
+            var b = (Ctl != null && Ctl.GameInFront ? Screen.FromHandle(Ctl.Games.FrontWindow) : Screen.PrimaryScreen).Bounds; int slide = (int)((1 - shown) * 16 * Theme.Dpi);
+            var r = spot != null ? spot.In(b, current.Size) : OverlayEditor.Usual(Ctl, "message", b, current.Size); x = r.X; y = r.Y + (r.Y - b.Y > b.Height / 2 ? slide : -slide);
             if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " message" };
             if (!win.Visible) { win.Bounds = new Rectangle(x, y, current.Width, current.Height); win.Show(); }
             if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);
@@ -126,7 +133,7 @@ namespace Vivid
 
         void Tick(object s, EventArgs e)
         {
-            double ms = (DateTime.UtcNow - shownAt).TotalMilliseconds, hold = FadeMs + Look.OsdTime; bool move = Look.Motion;
+            double ms = (DateTime.UtcNow - shownAt).TotalMilliseconds, hold = FadeMs + Math.Max(this.hold, Look.OsdTime); bool move = Look.Motion;
             if (ms > hold + FadeMs) { timer.Stop(); win?.Hide(); current?.Dispose(); current = null; level = -1; return; }
             bool bar = level >= 0 && Math.Abs(level - levelTo) > .002; if (bar) level += (levelTo - level) * .35;
             double inn = move ? Math.Min(1, ms / FadeMs) : 1, outt = ms > hold ? 1 - (ms - hold) / FadeMs : 1, k = Math.Min(1 - Math.Pow(1 - inn, 3), outt);

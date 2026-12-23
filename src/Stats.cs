@@ -45,6 +45,7 @@ namespace Vivid
         /// <summary>A Rust server's address to measure ping to, or empty for the internet in general.</summary>
         public string PingTo { get; set; } = "";
 
+        public StatsSettings With(int size) { var s = (StatsSettings)MemberwiseClone(); s.Size = size; return s; }
         public void Sanitize()
         {
             Show = (Show ?? new List<string>()).Where(s => Enum.TryParse(s, out StatKind _)).Distinct().ToList();
@@ -415,10 +416,13 @@ namespace Vivid
         public bool Visible => win != null && !win.IsDisposed && win.Visible;
         public StatValues Last { get; private set; } = new StatValues();
 
+        /// <summary>The overlay editor shows its own copy.</summary>
+        public bool Hidden;
         bool Wanted
         {
             get
             {
+                if (Hidden) return false;
                 if (demo) return true;
                 var g = ctl.Runs.Stats;
                 if (g == GameChoice.Off) return false;
@@ -492,12 +496,12 @@ namespace Vivid
             shown = key;
             try
             {
-                using (var b = Render(S, v))
+                var spot = ctl.SpotOf("stats");
+                using (var b = Render(spot != null && spot.Size > 0 ? S.With(spot.Size) : S, v))
                 {
                     IntPtr w = ctl.GameInFront ? ctl.Games.FrontWindow : IntPtr.Zero;
                     var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds;
-                    int mx = (int)(S.GapX * Theme.Dpi), my = (int)(S.GapY * Theme.Dpi);
-                    int x = S.Corner % 2 == 0 ? scr.X + mx : scr.Right - mx - b.Width, y = S.Corner < 2 ? scr.Y + my : scr.Bottom - my - b.Height;
+                    var at = OverlayEditor.Place(ctl, "stats", scr, b.Size); int x = at.X, y = at.Y;
                     if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " stats" };
                     if (!win.Visible) { win.Bounds = new Rectangle(x, y, b.Width, b.Height); win.Show(); }
                     if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);

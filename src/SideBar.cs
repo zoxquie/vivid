@@ -19,6 +19,7 @@ namespace Vivid
             new Item { Id = PageId.Auto, Name = "Day & night", Icon = Icons.Moon },
             new Item { Id = PageId.Boost, Name = "Boost", Icon = Icons.Gauge },
             new Item { Id = PageId.Screen, Name = "Resolution", Icon = Icons.Stretch },
+            new Item { Id = PageId.Clips, Name = "Clips", Icon = Icons.Film },
             new Item { Id = PageId.Stats, Name = "Stats overlay", Icon = Icons.Pulse },
             new Item { Id = PageId.Quick, Name = "Quick menu", Icon = Icons.List },
             new Item { Id = PageId.Keys, Name = "Keybinds", Icon = Icons.Keyboard },

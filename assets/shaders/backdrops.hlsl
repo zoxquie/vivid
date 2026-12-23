@@ -1,4 +1,4 @@
-// Fjord Vision's animated backgrounds. Compiled ahead of time by tools/shaders/build.sh into assets/shaders.bin.
+// Batware's animated backgrounds. Compiled ahead of time by tools/shaders/build.sh into assets/shaders.bin.
 // Each PS_ function draws one background; PS_Compose puts the window's own drawing on top.
 
 cbuffer Params : register(b0)
@@ -365,3 +365,9 @@ float4 PS_Compose(V i) : SV_Target
     c += (h1(px + frac(Now) * 91) + h1(px + 37) - 1) / 255;   // hides the steps in dark gradients
     return float4(c, 1);
 }
+
+
+// ---- clips: the screen as brightness and color the way video stores it (BT.709), and as it is
+float4 PS_Luma(V i) : SV_Target { return dot(Media.Sample(Lin, i.uv).rgb, float3(.18259, .61423, .06201)) + 16 / 255.; }
+float4 PS_Chroma(V i) : SV_Target { float3 c = Media.Sample(Lin, i.uv).rgb; return float4(dot(c, float3(-.10064, -.33857, .43922)), dot(c, float3(.43922, -.39894, -.04027)), 0, 0) + 128 / 255.; }
+float4 PS_Plain(V i) : SV_Target { return float4(Media.Sample(Lin, i.uv).rgb, 1); }

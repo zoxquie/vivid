@@ -51,7 +51,8 @@ namespace Vivid
             use.AddRow(new SliderRow("Closes after", 0, 30, 8, 1, () => T.Wait, v => { T.Wait = (int)v; Edited(); }, v => v < 1 ? "Never" : Math.Round(v) + " s", SliderLook.Accent));
             use.FooterNote = () => "Up and down choose, left and right change. Those four keys belong to the menu only while it's open. The mouse works too when the game shows its cursor. In exclusive fullscreen it can't be seen, so use borderless.";
             var look = Card(1, "Look", "Where and how big", Icons.Brush, Theme.Blue);
-            look.AddRow(new ChoiceRow("Side", 3, 34, 3, i => new[] { "Left", "Middle", "Right" }[i], i => T.Place == i, i => { T.Place = i; Edited(); }));
+            look.AddRow(new ChoiceRow("Side", 3, 34, 3, i => new[] { "Left", "Middle", "Right" }[i], i => T.Place == i && Ctl.Settings.Layout?.ContainsKey("menu") != true, i => { T.Place = i; Ctl.Unplace("menu"); Edited(); }));
+            look.AddRow(new ControlRow("Anywhere else", () => "Drag it on your real screen.", new Button { Text = "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, "", Rebuild) }, 124, 38));
             look.AddRow(new SliderRow("Size", 80, 160, 100, 5, () => T.Size, v => { T.Size = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
             look.AddRow(new SliderRow("How solid", 40, 100, 88, 2, () => T.Back, v => { T.Back = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
             look.AddRow(new ChoiceRow("What's in it", 3, 34, QuickSettings.Parts.Length, i => QuickSettings.PartNames[i], i => T.Shows(QuickSettings.Parts[i]), i => { string p = QuickSettings.Parts[i]; if (!T.Hide.Remove(p)) T.Hide.Add(p); Edited(); }));
@@ -173,9 +174,10 @@ namespace Vivid
         public HistoryPage() { Title = "History"; Subtitle = "How your games ran, and whether a change really helped."; Split = 0.62f; Ctl.HistoryChanged += New; }
         void New() { if (Ui.Form.Current == PageId.History) { sel = null; Rebuild(); } }
 
-        public static string Day(Session s)
+        public static string Day(Session s) => Day(s.When);
+        public static string Day(DateTime d)
         {
-            var d = s.When; int ago = (int)(DateTime.Now.Date - d.Date).TotalDays;
+            int ago = (int)(DateTime.Now.Date - d.Date).TotalDays;
             return (ago == 0 ? "Today" : ago == 1 ? "Yesterday" : ago > 1 && ago < 7 ? d.ToString("dddd", CultureInfo.InvariantCulture) : d.ToString("MMM d", CultureInfo.InvariantCulture)) + ", " + d.ToShortTimeString();
         }
 

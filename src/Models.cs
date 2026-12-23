@@ -307,6 +307,9 @@ namespace Vivid
         public List<KeyBind> Binds { get; set; } = new List<KeyBind>();
         public StatsSettings Stats { get; set; } = new StatsSettings();
         public QuickSettings Quick { get; set; } = new QuickSettings();
+        public ClipSettings Clips { get; set; } = new ClipSettings();
+        /// <summary>Where you put the overlays, by name. Null: where their own pages say.</summary>
+        public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Note how games ran, for the History page.</summary>
         public bool Record { get; set; } = true;
         public SoundSettings Sound { get; set; } = new SoundSettings();
@@ -332,7 +335,7 @@ namespace Vivid
         }
 
         /// <summary>Something in the app already uses this key.</summary>
-        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k) || Quick.Key.SameAs(k) || Binds.Any(b => b.Key.SameAs(k));
+        public bool UsesKey(Hotkey k) => ToggleFiltersKey.SameAs(k) || NextProfileKey.SameAs(k) || ShowWindowKey.SameAs(k) || ProfileKeys.Any(p => p.Key.SameAs(k)) || Stats.ToggleKey.SameAs(k) || Sound.QuietKey.SameAs(k) || Quick.Key.SameAs(k) || (Clips.Used && Clips.Key.SameAs(k)) || Binds.Any(b => b.Key.SameAs(k));
 
         public void Sanitize()
         {
@@ -372,6 +375,9 @@ namespace Vivid
             Quick.Sanitize();
             var qk = Quick.Key; Quick.Key = new Hotkey(); // new in 3.1: never takes over a key you already use
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
+            Layout = Spot.Clean(Layout);
+            Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
+            if (!Clips.Used && (UsesKey(Clips.Key) || new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(Clips.Key)))) Clips.Key = new Hotkey(); // same for clips
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
             ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));

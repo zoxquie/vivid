@@ -30,6 +30,7 @@ namespace Vivid
             Key = Key ?? new Hotkey(); Place = Math.Max(0, Math.Min(2, Place)); Size = Math.Max(80, Math.Min(160, Size)); Back = Math.Max(40, Math.Min(100, Back)); Wait = Math.Max(0, Math.Min(60, Wait));
             Hide = (Hide ?? new List<string>()).Where(Parts.Contains).Distinct().ToList();
         }
+        public QuickSettings With(int size) { var q = (QuickSettings)MemberwiseClone(); q.Size = size; return q; }
         public bool Shows(string p) => !Hide.Contains(p);
     }
 
@@ -69,7 +70,7 @@ namespace Vivid
         public bool Open => open;
 
         public QuickMenu(AppController c) { ctl = c; timer.Tick += (s, e) => Tick(); }
-        QuickSettings S => ctl.Settings.Quick;
+        QuickSettings S { get { var p = ctl.SpotOf("menu"); return p != null && p.Size > 0 ? ctl.Settings.Quick.With(p.Size) : ctl.Settings.Quick; } }
 
         // ---------------- what's in it ----------------
 
@@ -184,8 +185,8 @@ namespace Vivid
             {
                 using (var b = Render(ctl, S, items, barY, pulse, ctl.Stats.Last))
                 {
-                    IntPtr w = ctl.Games.FrontWindow; var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds; float u = U; int m = (int)(28 * u), slide = (int)((1 - shown) * 34 * u);
-                    int x = S.Place == 0 ? scr.X + m - slide : S.Place == 1 ? scr.X + (scr.Width - b.Width) / 2 : scr.Right - m - b.Width + slide, y = scr.Y + (scr.Height - b.Height) / 2 + (S.Place == 1 ? slide : 0);
+                    IntPtr w = ctl.Games.FrontWindow; var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds; float u = U; int slide = (int)((1 - shown) * 34 * u);
+var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Width / 2 < scr.X + scr.Width * .4 ? -1 : to.X + to.Width / 2 > scr.X + scr.Width * .6 ? 1 : 0, x = to.X + side * slide, y = to.Y + (side == 0 ? slide : 0);
                     if (win == null || win.IsDisposed) { win = new Panel(); win.Down = Down; win.Over = Over; win.Turn = d => { used = DateTime.UtcNow; Change(at, d); }; }
                     if (!win.Visible) { win.Bounds = new Rectangle(x, y, b.Width, b.Height); win.Show(); }
                     if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);

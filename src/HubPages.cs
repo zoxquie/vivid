@@ -47,8 +47,8 @@ namespace Vivid
             foreach (var id in Ctl.Settings.Look.Tiles?.ToArray() ?? Usual) { var t = Make(id); if (t != null) tiles.Add(Add(t)); }
         }
 
-        public static readonly string[] Usual = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power" };
-        public static readonly string[] TileIds = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power", "Mute", "Mic", "Quick", "Record" };
+        public static readonly string[] Usual = { "Filters", "Crosshair", "Clips", "Screen", "Stats", "Quiet", "Power" };
+        public static readonly string[] TileIds = { "Filters", "Crosshair", "Screen", "Stats", "Quiet", "Power", "Mute", "Mic", "Quick", "Record", "Clips" };
         public static string TileName(string id) { switch (id) { case "Screen": return "Resolution"; case "Stats": return "Stats overlay"; case "Quiet": return "Quiet others"; case "Power": return "Full power"; case "Mute": return "All sound"; case "Mic": return "Microphone"; case "Quick": return "Quick menu"; case "Record": return "Recording"; default: return id; } }
 
         static HubTile Make(string id)
@@ -66,6 +66,7 @@ namespace Vivid
                 case "Mute": { bool m = snd.MasterMute; return T(Icons.Speaker, () => m ? "Muted" : "On", () => !m, () => { m = !m; snd.MasterMute = m; Ui.Invalidate(); }, "Mutes the whole PC"); }
                 case "Mic": { bool m = snd.MicMute, has = snd.Mic >= 0; return T(Icons.Mic, () => !has ? "None found" : m ? "Muted" : "On", () => has && !m, () => { if (!has) return; m = !m; snd.MicMute = m; Ui.Invalidate(); }, "Mutes the microphone in every app"); }
                 case "Quick": return T(Icons.List, () => s.Quick.On ? s.Quick.Key.IsEmpty ? "No key yet" : s.Quick.Key.ToString() : "Off", () => s.Quick.On, () => { s.Quick.On = !s.Quick.On; Ctl.RegisterHotkeys(); Ctl.SaveSoon(); Ui.Invalidate(); }, "The panel over your game");
+                case "Clips": return T(Icons.Film, () => !s.Clips.On ? "Off" : Ctl.Clips.Trouble.Length > 0 ? "Can't record" : Ctl.Clips.Recording ? "Recording" : "On while you play", () => s.Clips.On, () => { s.Clips.On = !s.Clips.On; if (s.Clips.On && !s.Clips.Used) { s.Clips.Used = true; Ctl.RegisterHotkeys(); } Ctl.Clips.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps the last seconds of your game ready to save");
                 case "Record": return T(Icons.Clock, () => s.Record ? "Notes how games run" : "Off", () => s.Record, () => { s.Record = !s.Record; Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps notes for the History page");
                 default: return null;
             }
@@ -277,6 +278,7 @@ namespace Vivid
             if (g.Power == GameChoice.On) l.Add("full power");
             if (g.Stats == GameChoice.On) l.Add("stats");
             if (g.Quiet) l.Add("others quiet");
+            if (g.Layout != null) l.Add("own layout");
             return l.Count == 0 ? "Uses your normal filter and crosshair." : string.Join(", ", l) + ".";
         }
 
@@ -316,6 +318,8 @@ namespace Vivid
             run.AddRow(new ControlRow("Full power", () => "The High performance power plan.", Choice(() => G.Power, v => Edit(g => g.Power = v)), 210));
             run.AddRow(new ControlRow("Stats overlay", () => "FPS, ping and temperatures.", Choice(() => G.Stats, v => Edit(g => g.Stats = v)), 210));
             run.AddRow(SwitchRow("Turn other apps down", () => "Music, browser and chat go quiet until you're done.", () => G.Quiet, v => Edit(g => g.Quiet = v)));
+
+            run.AddRow(new ControlRow("Overlay layout", () => G.Layout != null ? "Its own: " + string.Join(", ", G.Layout.Keys.Select(OverlayEditor.NameOf)) + "." : "Where stats, messages and the quick menu go.", new Button { Text = G.Layout != null ? "Change" : "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, open, Rebuild) }, 124, 38));
 
             var act = Card(1, name, "Play and share", Icons.Play, Theme.Green);
             act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (cmd.StartsWith("steam:", StringComparison.Ordinal) ? "Opens through Steam, at the right resolution from the start." : G.Path) : "Open it once yourself and it can be started from here.",
@@ -384,7 +388,7 @@ namespace Vivid
     {
         public StatsPage() { Title = "Stats overlay"; Subtitle = "FPS, ping and temperatures in a corner of the screen, over any game in borderless or windowed mode."; Split = 0.44f; }
         static StatsSettings T => Ctl.Settings.Stats;
-        static readonly StatValues Sample = new StatValues { Fps = 143, Low = 112, Down = 1.4e6, Line = Enumerable.Range(0, 60).Select(i => (float)(141 + 9 * Math.Sin(i * .33) + 6 * Math.Sin(i * .9 + 1) - (i > 33 && i < 37 ? 32 : 0))).ToArray(), Cpu = 0.41, Gpu = 0.96, GpuTemp = 68, Memory = 0.62, Ping = 34, Session = new TimeSpan(1, 12, 0), Clock = new DateTime(2026, 12, 22, 20, 41, 0) };
+        internal static readonly StatValues Sample = new StatValues { Fps = 143, Low = 112, Down = 1.4e6, Line = Enumerable.Range(0, 60).Select(i => (float)(141 + 9 * Math.Sin(i * .33) + 6 * Math.Sin(i * .9 + 1) - (i > 33 && i < 37 ? 32 : 0))).ToArray(), Cpu = 0.41, Gpu = 0.96, GpuTemp = 68, Memory = 0.62, Ping = 34, Session = new TimeSpan(1, 12, 0), Clock = new DateTime(2026, 12, 22, 20, 41, 0) };
 
         sealed class Stage : Widget
         {
@@ -404,8 +408,10 @@ namespace Vivid
                 g.DrawImage(back, (int)r.X, (int)r.Y, bw, bh);
                 var s = T;
                 string k = string.Join(",", s.Show) + StatsOverlay.LookKey(s) + Theme.Scale;
-                if (k != key || pic == null) { pic?.Dispose(); pic = StatsOverlay.Render(s, Sample); key = k; }
+                Spot sp = null; Ctl.Settings.Layout?.TryGetValue("stats", out sp); k += sp?.Size;
+                if (k != key || pic == null) { pic?.Dispose(); pic = StatsOverlay.Render(sp != null && sp.Size > 0 ? s.With(sp.Size) : s, Sample); key = k; }
                 float mx = Math.Min(s.GapX * S, r.Width * .4f), my = Math.Min(s.GapY * S, Math.Max(0, r.Height - pic.Height - 6 * S)), x = s.Corner % 2 == 0 ? r.X + mx : r.Right - mx - pic.Width, y = s.Corner < 2 ? r.Y + my : r.Bottom - my - pic.Height;
+                if (sp != null) { x = r.X + (r.Width - pic.Width) * (float)sp.X; y = r.Y + Math.Max(0, r.Height - pic.Height) * (float)sp.Y; }
                 if (s.Show.Count > 0) g.DrawImage(pic, (int)x, (int)y, pic.Width, pic.Height);
                 g.Restore(st);
                 Theme.StrokeRound(g, r, 18 * S, Theme.White(30), Math.Max(1, S));
@@ -426,12 +432,13 @@ namespace Vivid
             on.AddRow(new ControlRow("Show / hide key", () => T.Used ? "Works while you play." : "Starts working once you've switched the overlay on.", new KeyBindButton { Get = () => T.ToggleKey, Set = k => Ctl.SetGlobalKey("stats", k) }, 170, 38));
 
             var look = Card(0, "Look", "How it looks", Icons.Brush, Theme.Blue);
-            look.AddRow(new ChoiceRow("Corner", 4, 34, 4, i => new[] { "Top left", "Top right", "Bottom left", "Bottom right" }[i], i => T.Corner == i, i => { T.Corner = i; Edited(); }));
+            look.AddRow(new ChoiceRow("Corner", 4, 34, 4, i => new[] { "Top left", "Top right", "Bottom left", "Bottom right" }[i], i => T.Corner == i && Ctl.Settings.Layout?.ContainsKey("stats") != true, i => { T.Corner = i; Ctl.Unplace("stats"); Edited(); }));
+            look.AddRow(new ControlRow("Anywhere else", () => Ctl.Settings.Layout?.ContainsKey("stats") == true ? "It's where you dragged it. Pick a corner to undo that." : "Drag it on your real screen, with another spot for each game if you like.", new Button { Text = "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, "", Rebuild) }, 124, 38));
             look.AddRow(new ChoiceRow("Style", 4, 96, 4, i => StatsSettings.Styles[i], i => T.Style == i, i => { T.Style = i; Edited(); Relayout(); }, DrawStyle));
             look.AddRow(new SliderRow("Size", 70, 200, 100, 5, () => T.Size, v => { T.Size = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
             look.AddRow(new SliderRow("Background", 0, 100, 65, 5, () => T.Back, v => { T.Back = (int)v; Edited(); }, v => Math.Round(v) + "%", SliderLook.Accent));
-            look.AddRow(new SliderRow("From the side", 0, 300, 14, 2, () => Math.Min(300, T.GapX), v => { T.GapX = (int)v; Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
-            look.AddRow(new SliderRow("From the top or bottom", 0, 300, 14, 2, () => Math.Min(300, T.GapY), v => { T.GapY = (int)v; Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
+            look.AddRow(new SliderRow("From the side", 0, 300, 14, 2, () => Math.Min(300, T.GapX), v => { T.GapX = (int)v; Ctl.Unplace("stats"); Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
+            look.AddRow(new SliderRow("From the top or bottom", 0, 300, 14, 2, () => Math.Min(300, T.GapY), v => { T.GapY = (int)v; Ctl.Unplace("stats"); Edited(); }, v => Math.Round(v) + " px", SliderLook.Accent));
             look.AddRow(new PaletteRow("Color", new[] { ("Like the app", -1) }.Concat(Looks.Accents.Select(a => (a.Name, a.Color.ToArgb() & 0xFFFFFF))).ToArray(), () => T.Tint, v => { T.Tint = v; Edited(); }));
             look.AddRow(SwitchRow("FPS graph", () => "The last minute as a line.", () => T.Graph, v => { T.Graph = v; Edited(); Relayout(); }));
             look.AddRow(SwitchRow("Names", () => "FPS, CPU and so on next to the numbers.", () => T.Names, v => { T.Names = v; Edited(); Relayout(); }));

@@ -84,6 +84,19 @@ namespace Vivid
             }
         }
 
+        public static void Film(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) using (var path = Theme.Round(new RectangleF(P(r, 2.8f, 6).X, P(r, 2.8f, 6).Y, 12.4f * U(r), 12 * U(r)), 2.6f * U(r))) { g.DrawPath(p, path); Poly(g, p, r, 15.2f, 10.6f, 21, 7.4f, 21, 16.6f, 15.2f, 13.4f); }
+        }
+        public static void Bell(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { Poly(g, p, r, 4.5f, 17, 6.5f, 14.2f, 6.5f, 10); g.DrawArc(p, Circle(r, 12, 9.5f, 5.5f), 180, 180); Poly(g, p, r, 17.5f, 10, 17.5f, 14.2f, 19.5f, 17, 4.5f, 17); g.DrawArc(p, Circle(r, 12, 18, 2.4f), 20, 140); }
+        }
+        public static void Layout(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { foreach (var (x, y, w, h) in new[] { (3.5f, 3.5f, 7f, 7f), (13.5f, 3.5f, 7f, 4f), (13.5f, 10.5f, 7f, 10f), (3.5f, 13.5f, 7f, 7f) }) using (var q = Theme.Round(new RectangleF(P(r, x, y).X, P(r, x, y).Y, w * U(r), h * U(r)), 1.8f * U(r))) g.DrawPath(p, q); }
+        }
+
         public static void Mic(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c))

@@ -31,16 +31,18 @@ namespace Vivid
         public GameChoice Stats { get; set; }
         /// <summary>Turn other apps down while it runs.</summary>
         public bool Quiet { get; set; }
+        /// <summary>Its own overlay layout. Null: the usual one.</summary>
+        public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Where the game is, for the Play button. Learned the first time it's seen or picked.</summary>
         public string Path { get; set; } = "";
 
         [ScriptIgnore] public bool HasSize => Width > 0 && Height > 0;
-        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet;
+        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null;
         public GameSetup Clone() => (GameSetup)MemberwiseClone();
 
         public void Sanitize()
         {
-            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Hz = Math.Max(0, Math.Min(1000, Hz));
+            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
             if (Width < 640 || Height < 480 || Width > 16384 || Height > 16384) Width = Height = 0;
             if (!Enum.IsDefined(typeof(GameChoice), Power)) Power = GameChoice.Keep;
             if (!Enum.IsDefined(typeof(GameChoice), Stats)) Stats = GameChoice.Keep;

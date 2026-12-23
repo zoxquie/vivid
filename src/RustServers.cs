@@ -20,6 +20,9 @@ namespace Vivid
         /// <summary>Where it answers questions. Often another port.</summary>
         public string Query { get; set; } = "";
 
+        /// <summary>Null: none.</summary>
+        public ServerAlerts Alerts { get; set; }
+
         [ScriptIgnore] public RustStatus Now;
         [ScriptIgnore] public bool Asked;
     }
@@ -30,7 +33,7 @@ namespace Vivid
         public void Sanitize()
         {
             Servers = (Servers ?? new List<RustServer>()).Where(s => s != null && RustQuery.TryAddress(s.Address, out _, out _)).GroupBy(s => s.Address).Select(g => g.First()).Take(30).ToList();
-            foreach (var s in Servers) { s.Name = RustQuery.CleanName(s.Name); if (s.Name.Length == 0) s.Name = s.Address; if (!RustQuery.TryAddress(s.Query, out _, out _)) s.Query = s.Address; }
+            foreach (var s in Servers) { s.Name = RustQuery.CleanName(s.Name); if (s.Name.Length == 0) s.Name = s.Address; if (!RustQuery.TryAddress(s.Query, out _, out _)) s.Query = s.Address; s.Alerts?.Sanitize(); if (s.Alerts != null && !s.Alerts.Any) s.Alerts = null; }
         }
     }
 

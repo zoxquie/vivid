@@ -45,6 +45,10 @@ namespace Vivid
             form.CloseDialog(); ctl.UseSize(null);
             Shot("resolution-43", () => { s.Screen.W = 1440; s.Screen.H = 1080; ctl.UseSize(new ScreenMode(1440, 1080, 0)); ((ResolutionPage)form.CurrentPage).Rebuild(); });
             ctl.UseSize(null);
+            s.Clips.On = s.Clips.Used = true;
+            ClipsPage.Demo(new[] { ("Rust", 30.6, 58, "summer"), ("Oil rig 1v3", 30.2, 61, "desert"), ("Rust", 15.1, 29, "night"), ("cs2", 30.9, 57, "winter") }.Select((x, i) => new ClipFile { Path = x.Item1 + ".mp4", Name = x.Item1 + (i == 1 ? "" : " 2026-12-22 20.41.07"), Seconds = x.Item2, Bytes = x.Item3 * 1000000L, When = DateTime.Now.AddHours(-3 - i * 17), Picture = new System.Drawing.Bitmap(Scene.PreviewPicture(Presets.All.First(p => p.Art == x.Item4), Presets.All[0]), 480, 270) }).ToList());
+            Shot("clips", () => form.ShowPage(PageId.Clips)); Shot("clips-tall", () => { form.CurrentPage.Wheel(-2400); });
+            using (var b = OverlayEditor.Picture(ctl, new System.Drawing.Rectangle(0, 0, 1920, 1080), "RustClient", Scene.PreviewPicture(ctl.OnScreen, Presets.All[0]))) b.Save(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "layout.png"));
             Shot("sound", () => form.ShowPage(PageId.Sound));
             Shot("sound-quiet", () => { ctl.SetQuiet(true); form.CurrentPage.Refreshed(); });
             ctl.SetQuiet(false);
@@ -52,7 +56,9 @@ namespace Vivid
             s.Rust.Servers.Add(Sv("Northern Lights | US Main | Weekly", 312, 325, 41, 5, 38));
             s.Rust.Servers.Add(Sv("Quiet Bay Solo/Duo/Trio 2x", 148, 200, 0, 1.4, 52));
             s.Rust.Servers.Add(Sv("Harbor Vanilla Monthly", 0, 0, 0, 0, 0));
+            s.Rust.Servers[0].Alerts = new ServerAlerts { Wipe = true, Queue = 10 };
             Shot("rust", () => form.ShowPage(PageId.Rust));
+            Shot("alerts", () => form.OpenDialog(new AlertsDialog(s.Rust.Servers[0], null))); form.CloseDialog();
             Shot("rust-search", () => ((RustPage)form.CurrentPage).Demo(new[] { Sv("Harbor 3x | No BPs | Mondays", 201, 250, 0, 0.6, -1), Sv("Harbor Vanilla EU", 88, 150, 0, 12, -1) }.Select(x => new RustQuery.Found { Server = x, Status = x.Now }).ToList(), "harbor", "Results from BattleMetrics."));
             Shot("share", () => { form.ShowPage(PageId.Home); form.OpenDialog(new ShareDialog()); });
             form.CloseDialog();

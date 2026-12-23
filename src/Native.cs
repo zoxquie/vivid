@@ -46,6 +46,7 @@ namespace Vivid
         public static extern bool DeleteObject(IntPtr ho);
 
         // ---------- user32 ----------
+        [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint how);
         [DllImport("user32.dll")]
         public static extern IntPtr GetDC(IntPtr hWnd);
 

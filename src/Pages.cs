@@ -867,7 +867,8 @@ namespace Vivid
             msg.AddRow(new ControlRow("On-screen messages", () => "A short note when a hotkey changes something.", new Toggle { Get = () => Ctl.Settings.ShowOsd, Set = v => { Ctl.Settings.ShowOsd = v; Ctl.SaveSoon(); } }, 44, 24));
             var places = new[] { "Top left", "Top", "Top right", "Bottom left", "Bottom", "Bottom right" };
             void Try() { Ctl.Osd.Look = Ctl.Settings.Look; Ctl.Osd.Show("Everything", "40%", Theme.Accent, .4); }
-            msg.AddRow(new ChoiceRow("Where", 3, 34, 6, i => places[i], i => l.OsdPlace == i, i => { LookEdit(x => x.OsdPlace = i); Try(); }));
+            msg.AddRow(new ChoiceRow("Where", 3, 34, 6, i => places[i], i => l.OsdPlace == i && Ctl.Settings.Layout?.ContainsKey("message") != true, i => { Ctl.Unplace("message"); LookEdit(x => x.OsdPlace = i); Try(); }));
+            msg.AddRow(new ControlRow("Anywhere else", () => "Drag messages, stats and the quick menu on your real screen.", new Button { Text = "Arrange", Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, OnClick = () => OverlayEditor.Open(Ctl, "", () => Ui.Form.LookChanged()) }, 124, 38));
             msg.AddRow(new ChoiceRow("Style", 3, 34, 3, i => new[] { "Pill", "Card", "Only text" }[i], i => l.OsdStyle == i, i => { LookEdit(x => x.OsdStyle = i); Try(); }));
             msg.AddRow(new SliderRow("Size", 70, 180, 100, 5, () => l.OsdSize, v => { l.OsdSize = (int)v; Ctl.SaveSoon(); Try(); }, Pc, SliderLook.Accent));
             msg.AddRow(new SliderRow("Stays for", 0.4, 6, 1.2, 0.2, () => l.OsdTime / 1000.0, v => { l.OsdTime = (int)Math.Round(v * 1000); Ctl.SaveSoon(); Try(); }, v => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s", SliderLook.Accent));
