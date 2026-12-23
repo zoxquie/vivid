@@ -94,7 +94,7 @@ namespace Vivid
 
         /// <summary>Name to show for a program ("RustClient" is just Rust).</summary>
         public static string Pretty(string program) =>
-            string.Equals(program, "RustClient", StringComparison.OrdinalIgnoreCase) ? "Rust" : program;
+            Library.NameOf(program);
 
         /// <summary>Programs with a window open right now, for the "add a game" menu.</summary>
         public static List<string> OpenPrograms()

@@ -172,8 +172,8 @@ namespace Vivid
 
         public HomePage() { Title = "Home"; Subtitle = "Everything for your next game in one place."; timer.Tick += (s, e) => Tick(); }
 
-        /// <summary>The one the Play button is for: Rust if it's in your list, otherwise the first that can be started.</summary>
-        public string MainGame => Ctl.Settings.Games.FirstOrDefault(GameLauncher.IsRust) ?? Ctl.Settings.Games.FirstOrDefault(g => GameLauncher.CommandFor(Ctl.Runs.SetupFor(g)) != null) ?? Ctl.Settings.Games.FirstOrDefault() ?? "";
+        /// <summary>The one the Play button is for: what you played last, otherwise the first that can be started.</summary>
+        public string MainGame => Ctl.History.All.AsEnumerable().Reverse().Take(20).Select(h => h.Game).FirstOrDefault(g => GameWatch.Matches(Ctl.Settings.Games, g) && GameLauncher.CommandFor(Ctl.Runs.SetupFor(g)) != null) ?? Ctl.Settings.Games.FirstOrDefault(g => GameLauncher.CommandFor(Ctl.Runs.SetupFor(g)) != null) ?? Ctl.Settings.Games.FirstOrDefault() ?? "";
 
         void Tick()
         {
@@ -199,11 +199,11 @@ namespace Vivid
                     new Button { Text = "Set up", Style = BtnStyle.Secondary, OnClick = () => { GamesPage.Open(name); Ui.Form.ShowPage(PageId.Games); } }, 96, 36));
             }
             if (Ctl.Settings.Games.Count == 0)
-                games.AddRow(new ControlRow("No games yet", () => "Add one to give it its own filter, crosshair and resolution.", new Button { Text = "Add", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
+                games.AddRow(new ControlRow("No games yet", () => "They're found by themselves on the Games page. Each gets its own filter, crosshair and resolution.", new Button { Text = "Add", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
 
-            var rust = Card(1, "Rust", "Next forced wipe", Icons.Clock, Theme.Hex("#FF8A4C"));
+            if (SideBar.Shown(PageId.Rust)) { var rust = Card(1, "Rust", "Next forced wipe", Icons.Clock, Theme.Hex("#FF8A4C"));
             rust.AddRow(new ControlRow(ForcedWipe.Until(ForcedWipe.Next(Now) - Now) + " to go", () => RustPage.WipeText(Now),
-                new Button { Text = "Servers", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 96, 36));
+                new Button { Text = "Servers", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 96, 36)); }
 
             var last = Ctl.History.All.LastOrDefault();
             if (last != null)
@@ -235,6 +235,20 @@ namespace Vivid
     }
 
     // ================================================================== games
+
+    /// <summary>A quick start for a game's setup. Filter, crosshair, resolution and devices stay as they are.</summary>
+    public sealed class GameStyle
+    {
+        public string Name, Note; public GameChoice Power, Stats, Hdr, Bass; public bool Quiet, NoAccel;
+        public static readonly GameStyle[] All =
+        {
+            new GameStyle { Name = "As usual", Note = "Uses your normal settings" },
+            new GameStyle { Name = "Competitive", Note = "Full power, stats on, other apps quiet, no mouse acceleration, no extra bass", Power = GameChoice.On, Stats = GameChoice.On, Bass = GameChoice.Off, Quiet = true, NoAccel = true },
+            new GameStyle { Name = "Story", Note = "HDR and bass on, stats off, other apps quiet", Hdr = GameChoice.On, Bass = GameChoice.On, Stats = GameChoice.Off, Quiet = true },
+        };
+        public void Use(GameSetup g) { g.Power = Power; g.Stats = Stats; g.Hdr = Hdr; g.Bass = Bass; g.Quiet = Quiet; g.NoAccel = NoAccel; }
+        public bool Is(GameSetup g) => g.Power == Power && g.Stats == Stats && g.Hdr == Hdr && g.Bass == Bass && g.Quiet == Quiet && g.NoAccel == NoAccel;
+    }
 
     public sealed class GamesPage : FlowPage
     {
@@ -309,8 +323,10 @@ namespace Vivid
             foreach (var x in games) { var n = x; shelf.Add(new GameChip { Program = n, On = () => open == n, Pick = () => { open = n; Rebuild(); } }); }
             Button add = null;
             add = shelf.Add(new Button { Text = "Add a game", Icon = Icons.Plus, IconSize = 15, Style = BtnStyle.Subtle, Radius = 14, OnClick = () => Ui.Form.GameMenu(new PointF(add.Bounds.X, add.Bounds.Bottom + 4 * S), () => { open = Ctl.Settings.Games.LastOrDefault() ?? ""; Rebuild(); }) });
+            Library.Look(() => { if (Showing(PageId.Games)) Rebuild(); }); int more = Library.Last?.Count(g => !GameWatch.Matches(games, g.Program)) ?? 0;
+            if (open.Length > 0) shelf.Add(new Button { Text = finding ? "Done" : more > 0 ? more + " more on this PC" : "Games on this PC", Icon = finding ? Icons.Check : Icons.Search, IconSize = 15, Style = BtnStyle.Subtle, Radius = 14, SelectedWhen = () => finding, OnClick = () => { finding = !finding; all = false; Rebuild(); } });
             SetTop(shelf, shelf.Measure, shelf.Layout);
-            if (open.Length == 0) return;
+            if (open.Length == 0 || finding) Installed(0); if (open.Length == 0) return;
             string name = GameWatch.Pretty(open);
 
             var look = Card(0, name, "On your screen", Icons.Monitor, Theme.Accent);
@@ -325,6 +341,7 @@ namespace Vivid
 
             var run = Card(1, name, "While it runs", Icons.Bolt, Theme.Blue);
             Segmented Choice(Func<GameChoice> get, Action<GameChoice> set) => new Segmented { Options = new[] { "As usual", "On", "Off" }, Get = () => (int)get(), Set = i => set((GameChoice)i) };
+            run.AddRow(new ChoiceRow("Start with", 3, 34, GameStyle.All.Length, i => GameStyle.All[i].Name, i => GameStyle.All[i].Is(G), i => { Edit(GameStyle.All[i].Use); Ui.Form.ShowToast(GameStyle.All[i].Note); }));
             run.AddRow(new ControlRow("Full power", () => "The High performance power plan.", Choice(() => G.Power, v => Edit(g => g.Power = v)), 210));
             run.AddRow(new ControlRow("Stats overlay", () => "FPS, ping and temperatures.", Choice(() => G.Stats, v => Edit(g => g.Stats = v)), 210));
             run.AddRow(SwitchRow("Turn other apps down", () => "Music, browser and chat go quiet until you're done.", () => G.Quiet, v => Edit(g => g.Quiet = v)));
@@ -338,13 +355,25 @@ namespace Vivid
             gear.AddRow(new ControlRow("Microphone", null, DevicePicker(true), 210, 38));
             gear.AddRow(new SliderRow("Pointer speed", 0, 20, 0, 1, () => G.Pointer, v => Edit(g => g.Pointer = (int)v), v => v < 1 ? "As usual" : v == 10 ? "10, normal" : Math.Round(v).ToString(), SliderLook.Accent));
             gear.AddRow(SwitchRow("No mouse acceleration", () => "The same hand movement always moves the same distance.", () => G.NoAccel, v => Edit(g => g.NoAccel = v)));
-            gear.FooterNote = () => "Many shooters, Rust too, read the mouse directly while you aim. There this only changes menus and the inventory.";
+            gear.FooterNote = () => "Many shooters read the mouse directly while you aim. There this only changes menus and the inventory.";
 
             var act = Card(1, name, "Play and share", Icons.Play, Theme.Green);
-            act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (cmd.StartsWith("steam:", StringComparison.Ordinal) ? "Opens through Steam, at the right resolution from the start." : G.Path) : "Open it once yourself and it can be started from here.",
+            act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (GameLauncher.SafeLaunch(cmd) ? "Opens through " + (cmd[0] == 's' ? "Steam" : "Epic") + ", at the right resolution from the start." : G.Path) : "Open it once yourself and it can be started from here.",
                 new Button { Text = "Play", Icon = Icons.Play, IconSize = 14, Style = BtnStyle.Primary, EnabledWhen = () => Ctl.Runs.Running.Length == 0 && GameLauncher.CommandFor(G) != null, OnClick = () => Play(open) }, 110, 38));
             act.AddRow(new ControlRow("Share this setup", () => "One code with the filter and crosshair in it.", new Button { Text = "Copy code", Style = BtnStyle.Secondary, EnabledWhen = () => !G.Empty, OnClick = () => Ui.Form.CopyPack(Pack.ForGame(Ctl, G)) }, 110, 38));
             act.AddRow(new ControlRow("Remove " + name, () => "Takes it off the list. The game itself isn't touched.", new Button { Text = "Remove", Style = BtnStyle.Ghost, OnClick = () => { string n = open; Ui.Form.Confirm("Remove " + name + "?", "Its setup goes with it.", "Remove", () => { Ctl.RemoveGame(n); open = ""; Rebuild(); }, true); } }, 110, 38));
+        }
+
+        static bool all, finding; public static void Finding(bool on) { finding = on; }
+        /// <summary>Games on this PC that aren't in the list yet.</summary>
+        void Installed(int column)
+        {
+            var have = Library.Last; var l = have?.Where(g => !GameWatch.Matches(Ctl.Settings.Games, g.Program)).ToList(); var c = Card(column, "On this PC", l == null ? "Looking for your games" : l.Count == 0 ? "All your games are in the list" : l.Count == 1 ? "1 more game" : l.Count + " more games", Icons.Search, Theme.Green);
+            foreach (var g in (l ?? new List<FoundGame>()).Take(all ? 60 : 6)) { var x = g; c.AddRow(new ControlRow(x.Name, () => x.Store, new Button { Text = "Add", Style = BtnStyle.Secondary, OnClick = () => { open = x.Program; Ctl.AddGame(x); Rebuild(); } }, 84, 34)); }
+            if (l != null && l.Count > 6 && !all) c.AddRow(new ControlRow("And " + (l.Count - 6) + " more", null, new Button { Text = "Show all", Style = BtnStyle.Secondary, OnClick = () => { all = true; Rebuild(); } }, 104, 34));
+            if (l != null && l.Count > 1) c.AddRow(new ControlRow("Take them all", null, new Button { Text = "Add all " + l.Count, Style = BtnStyle.Primary, OnClick = () => { foreach (var g in l) Ctl.AddGame(g); if (open.Length == 0) open = l[0].Program; finding = false; Rebuild(); } }, 104, 36));
+            c.AddRow(SwitchRow("Add new games by themselves", () => "When you open an installed game for the first time, it joins the list.", () => Ctl.Settings.AddGames, v => { Ctl.Settings.AddGames = v; Ctl.SaveSoon(); Ui.Invalidate(); }));
+            c.FooterNote = () => "From Steam, Epic, GOG, Ubisoft, Riot and Roblox. For any other game, open it and press Add a game.";
         }
 
         Button DevicePicker(bool mic)
@@ -490,7 +519,7 @@ namespace Vivid
                     what.AddRow(new ControlRow("Ping to", () => "One of your Rust servers, or the internet in general.", Picker(() => Ctl.Settings.Rust.Servers.FirstOrDefault(s => s.Address == T.PingTo)?.Name ?? "The internet", () =>
                         new (string, bool, Action)[] { ("The internet", T.PingTo == "", () => { T.PingTo = ""; Edited(); }) }.Concat(Ctl.Settings.Rust.Servers.Select(s => (s.Name, T.PingTo == s.Address, (Action)(() => { T.PingTo = s.Address; Edited(); }))))), 176, 38));
             }
-            what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game. It counts DirectX games like Rust.";
+            what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game. It counts DirectX games.";
         }
         /// <summary>The real thing in small, with a few numbers.</summary>
         static void DrawStyle(int i, Graphics g, RectangleF r, Color c)

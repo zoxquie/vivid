@@ -39,6 +39,8 @@ namespace Vivid
         public int CardStyle { get; set; }
         /// <summary>Percent: panels light up under the mouse.</summary>
         public int MouseLight { get; set; } = 60;
+        /// <summary>Ripples in the background where you click.</summary>
+        public bool Clicks { get; set; } = true;
         /// <summary>A different background: 0 never, 1 every start, 2 every day.</summary>
         public int Shuffle { get; set; } public string Shuffled { get; set; } = "";
         /// <summary>0 sharp, 1 normal, 2 extra round.</summary>
@@ -153,6 +155,7 @@ namespace Vivid
             W("Desert", "rust", "custom", "dunes", true, 1, 0, 0, 0x140B09), W("Night city", "gold", "custom", "city", true, 0, 1, 2, 0x090A14), W("Reeded", "blue", "black", "glass", true, 1, 0, 3), W("Paper", "sky", "navy", "waves", true, 2, 1),
             W("Forest", "mint", "moss", "beams", false), W("Dot matrix", "white", "black", "dots", false, 0, 2, 2), W("Violet", "violet", "plum", "mesh", true, 2, 3, 3), W("Orbit", "gold", "black", "orbits", true, 1, 2),
             W("Northern", "mint", "navy", "aurora", true, 1, 0, 1), W("Campfire", "rust", "black", "embers", true, 1, 3), W("Arcade", "pink", "plum", "grid", true, 0, 2, 2),
+            W("Singularity", "rust", "black", "hole", true, 1, 2, 3), W("Night woods", "lime", "moss", "fireflies", true, 1, 3), W("Hive", "sky", "black", "hex", true, 0, 1, 2), W("Marble", "gold", "graphite", "marble", true, 1, 2, 1), W("Dusk", "violet", "plum", "clouds", true, 2, 0, 1),
         };
 
         public static BackLook BackOf(LookSettings l) => l.Back == "custom" ? FromColor(l.CustomBack) : Backs.FirstOrDefault(b => b.Id == l.Back) ?? Backs[0];

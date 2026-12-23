@@ -45,6 +45,9 @@ namespace Vivid
         public Dictionary<string, Spot> Layout { get; set; }
         /// <summary>Where the game is, for the Play button. Learned the first time it's seen or picked.</summary>
         public string Path { get; set; } = "";
+        /// <summary>What its store calls it, and the store's own link that starts it.</summary>
+        public string Name { get; set; } = "";
+        public string Launch { get; set; } = "";
 
         [ScriptIgnore] public bool HasSize => Width > 0 && Height > 0;
         [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null && Speaker.Length == 0 && Mic.Length == 0 && Pointer == 0 && !NoAccel && Hdr == GameChoice.Keep;
@@ -52,7 +55,7 @@ namespace Vivid
 
         public void Sanitize()
         {
-            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Speaker = Speaker ?? ""; SpeakerName = SpeakerName ?? ""; Mic = Mic ?? ""; MicName = MicName ?? ""; Pointer = Math.Max(0, Math.Min(20, Pointer)); if (!Enum.IsDefined(typeof(GameChoice), Hdr)) Hdr = GameChoice.Keep; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
+            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Name = Library.Clean(Name); Launch = GameLauncher.SafeLaunch(Launch) ? Launch : ""; Speaker = Speaker ?? ""; SpeakerName = SpeakerName ?? ""; Mic = Mic ?? ""; MicName = MicName ?? ""; Pointer = Math.Max(0, Math.Min(20, Pointer)); if (!Enum.IsDefined(typeof(GameChoice), Hdr)) Hdr = GameChoice.Keep; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
             if (Width < 640 || Height < 480 || Width > 16384 || Height > 16384) Width = Height = 0;
             if (!Enum.IsDefined(typeof(GameChoice), Power)) Power = GameChoice.Keep;
             if (!Enum.IsDefined(typeof(GameChoice), Stats)) Stats = GameChoice.Keep;
@@ -342,13 +345,15 @@ namespace Vivid
     public static class GameLauncher
     {
         public const string RustId = "252490";
+        /// <summary>Only links that start a game in Steam or Epic, whatever a settings file says.</summary>
+        public static bool SafeLaunch(string s) => Regex.IsMatch(s ?? "", @"^(steam://rungameid/\d{1,20}|com\.epicgames\.launcher://apps/[A-Za-z0-9%._\-]{1,300}\?action=launch&silent=true)$") && !s.EndsWith("\n", StringComparison.Ordinal);
 
         public static bool IsRust(string program) => string.Equals(program, "RustClient", StringComparison.OrdinalIgnoreCase) || string.Equals(program, "Rust", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>"steam://rungameid/…", a path, or null when there's no way to start it yet.</summary>
         public static string CommandFor(GameSetup g)
         {
-            if (IsRust(g.Program)) return "steam://rungameid/" + RustId;
+            if (IsRust(g.Program)) return "steam://rungameid/" + RustId; if (SafeLaunch(g.Launch)) return g.Launch;
             if (g.Path.Length == 0) return null;
             string id = SteamIdFor(g.Path);
             return id != null ? "steam://rungameid/" + id : File.Exists(g.Path) ? g.Path : null;
@@ -398,7 +403,7 @@ namespace Vivid
             try
             {
                 var psi = new ProcessStartInfo(command) { UseShellExecute = true };
-                if (!command.StartsWith("steam:", StringComparison.Ordinal)) psi.WorkingDirectory = Path.GetDirectoryName(command);
+                if (!SafeLaunch(command)) psi.WorkingDirectory = Path.GetDirectoryName(command);
                 using (Process.Start(psi)) { }
                 return true;
             }

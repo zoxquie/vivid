@@ -281,6 +281,8 @@ namespace Vivid
         public bool OnlyInGame { get; set; } = false;
         /// <summary>Program names without ".exe".</summary>
         public List<string> Games { get; set; } = new List<string> { "RustClient" };
+        /// <summary>A game you open for the first time joins the list by itself.</summary>
+        public bool AddGames { get; set; }
         /// <summary>Switch to the night profile when the game gets dark, and back when it's light again.</summary>
         public bool AutoNight { get; set; } = false;
         public string NightProfileId { get; set; } = "builtin.night";

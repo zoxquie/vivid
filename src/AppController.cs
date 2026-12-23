@@ -59,7 +59,7 @@ namespace Vivid
 
         public AppController(AppSettings s)
         {
-            Settings = s;
+            Settings = s; Library.Name(s.Setups);
             applyTimer = new Timer { Interval = 16 };
             applyTimer.Tick += (o, e) => { applyTimer.Stop(); if (applyPending) ApplyNow(); };
             saveTimer = new Timer { Interval = 600 };
@@ -194,6 +194,7 @@ namespace Vivid
             if (Settings.Crosshair.OnlyInGame || wasGame || nowGame) Cross.Sync(); else Cross.KeepOnTop();
             if (Settings.OnlyInGame || Settings.AutoNight || wasGame || nowGame) ApplyNow(FadeMs);
             else Changed?.Invoke();
+            Meet();
         }
 
         /// <summary>A game started or closed.</summary>
@@ -326,6 +327,19 @@ namespace Vivid
             if (program.Length == 0 || GameWatch.Matches(Settings.Games, program)) return;
             Settings.Games.Add(program);
             AutoChanged();
+        }
+        /// <summary>One that was found on this PC: its name, place and way to start come along.</summary>
+        public void AddGame(FoundGame g)
+        {
+            var s = Runs.SetupFor(g.Program); s.Name = g.Name; s.Path = g.Path; s.Launch = g.Launch; s.Sanitize(); Library.Name(Settings.Setups);
+            if (GameWatch.Matches(Settings.Games, g.Program)) SaveSoon(); else AddGame(g.Program);
+        }
+        /// <summary>Something new is in front: if it's an installed game and you want that, it joins your games.</summary>
+        void Meet()
+        {
+            if (!Settings.AddGames || !Native.IsWindows || GameInFront || !Library.LooksInstalled(Games.FrontPath)) return; string path = Games.FrontPath;
+            void Take() { var g = Library.At(path); if (g == null || !Settings.AddGames || GameWatch.Matches(Settings.Games, g.Program)) return; AddGame(g); if (string.Equals(Games.Front, g.Program, StringComparison.OrdinalIgnoreCase)) { OnFrontChanged(); ShowOsd(g.Name + " added", "it has its own setup now", Theme.Green, -1, 3000); } }
+            if (Library.At(path) != null) Take(); else Library.Look(Take, now: true);
         }
 
         public void RemoveGame(string program)

@@ -25,6 +25,8 @@ namespace Vivid
         };
         /// <summary>In your order; pages you haven't moved keep their usual place at the end of it. With groups, the order counts inside each one.</summary>
         public static List<Item> Ordered(LookSettings l) => All.OrderBy(i => i.Id == PageId.Settings ? 99 : l.Grouped ? Array.IndexOf(Groups, i.Group) : 0).ThenBy(i => l.Order.Contains(i.Id.ToString()) ? l.Order.IndexOf(i.Id.ToString()) : 1000 + Array.IndexOf(All, i)).ToList();
+        /// <summary>The Rust page is only there for people who play it.</summary>
+        public static bool Shown(PageId id) { var s = Ui.Form.Ctl.Settings; return id != PageId.Rust || s.Games.Any(GameLauncher.IsRust) || s.Rust.Servers.Count > 0; }
         public static int IndexOf(PageId id) => Ordered(Ui.Form.Ctl.Settings.Look).FindIndex(i => i.Id == id);
 
         static void Move(PageId id, int by)
@@ -97,7 +99,7 @@ namespace Vivid
             Children.Clear(); var l = Ui.Form.Ctl.Settings.Look; string last = "";
             foreach (var i in Ordered(l))
             {
-                if (l.Hidden.Contains(i.Id.ToString())) continue;
+                if (l.Hidden.Contains(i.Id.ToString()) || !Shown(i.Id)) continue;
                 if (l.Grouped && i.Group != last && i.Group.Length > 0) Add(new Head { Name = i.Group }); last = i.Group; Add(new Entry { It = i });
             }
         }

@@ -81,7 +81,7 @@ namespace Vivid
             foreach (var f in Filters) { f.Id = Guid.NewGuid().ToString("N"); f.Name = Clean(f.Name); if (f.Name.Length == 0) f.Name = "Imported"; f.BuiltIn = false; f.Values.Sanitize(); }
             Crosshairs = (Crosshairs ?? new List<Cross>()).Where(c => c != null && !string.IsNullOrEmpty(c.Data)).Take(100).ToList();
             foreach (var c in Crosshairs) { c.Name = Sight.CleanName(c.Name); c.Data = Sight.Unpack(c.Data).Pack(); } // re-written from what could be read
-            if (Game != null) { Game.Sanitize(); Game.Path = ""; if (Game.Program.Length == 0) Game = null; }
+            if (Game != null) { Game.Sanitize(); Game.Path = Game.Launch = ""; if (Game.Program.Length == 0) Game = null; }
             if (Stats != null) { Stats.Sanitize(); Stats.PingTo = ""; }
             if (Look != null) { Look.Sanitize(); NoFiles(Look); }
         }
@@ -111,7 +111,7 @@ namespace Vivid
         public static Pack ForGame(AppController c, GameSetup g)
         {
             var p = new Pack { Name = GameWatch.Pretty(g.Program), Game = g.Clone() };
-            p.Game.Path = "";
+            p.Game.Path = p.Game.Launch = "";
             var f = c.Find(g.Filter);
             if (f != null && (!f.BuiltIn || f.Id == Presets.CustomId)) { p.Filters.Add(Copy(c, f)); p.Game.Filter = "#0"; }
             var s = c.Cross.Find(g.Crosshair);

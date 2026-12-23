@@ -142,7 +142,8 @@ namespace Vivid
             how.AddRow(new SliderRow("Brightness", 10, 100, 75, 5, () => b.Strength, v => Edit(x => x.Strength = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
             how.AddRow(new SliderRow("Detail", 50, 250, 100, 10, () => b.Detail, v => Edit(x => x.Detail = (int)v), v => Math.Round(v) + "%", SliderLook.Accent));
             if (Backdrops.Find(b.Kind).Sky) how.AddRow(new SliderRow("Stars", 0, 100, 60, 5, () => b.Stars, v => Edit(x => x.Stars = (int)v), v => v < 1 ? "None" : Math.Round(v) + "%", SliderLook.Accent));
-            how.AddRow(new ControlRow("Reacts to you", () => "Moves with your mouse, and clicks make ripples.", new Toggle { Get = () => b.React, Set = v => Edit(x => x.React = v) }, 44, 24));
+            how.AddRow(new ControlRow("Reacts to you", () => "The background moves with your mouse.", new Toggle { Get = () => b.React, Set = v => Edit(x => x.React = v) }, 44, 24));
+            how.AddRow(ClickRow());
             if (b.Kind == "media")
             {
                 how.AddRow(new ControlRow("Slow drift", () => "Zooms and pans very slightly, so a still picture feels alive.", new Toggle { Get = () => b.Drift, Set = v => Edit(x => x.Drift = v) }, 44, 24));
@@ -174,6 +175,7 @@ namespace Vivid
             use.AddRow(new ControlRow("Use the graphics card", () => "Off uses less power, but the background stands still and panels aren't frosted.", new Toggle { Get = () => l.UseGpu, Set = v => { l.UseGpu = v; Ctl.SaveSoon(); Ui.Form.GpuSettingChanged(); } }, 44, 24));
             sections.Add(scroll.Add(use));
         }
+        static ControlRow ClickRow() => new ControlRow("Click animation", () => "Ripples spread over the background where you click.", new Toggle { Get = () => Ctl.Settings.Look.Clicks, Set = v => { Ctl.Settings.Look.Clicks = v; Ctl.SaveSoon(); Ui.Invalidate(); } }, 44, 24);
         static readonly Random rnd = new Random();
 
         sealed class ThreeColors : Row

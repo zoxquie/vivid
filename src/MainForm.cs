@@ -92,7 +92,8 @@ namespace Vivid
             uiTimer.Start();
             StartFrameClock();
 
-            Ctl.Changed += () => { if (!IsDisposed) { topBar.Sync(); if (pages.TryGetValue(Current, out var p)) p.Refreshed(); Invalidate(); } };
+            bool rust = SideBar.Shown(PageId.Rust);
+            Ctl.Changed += () => { if (!IsDisposed) { if (rust != SideBar.Shown(PageId.Rust)) { rust = !rust; side.Build(); if (pages.Count > 0) DoLayout(); } topBar.Sync(); if (pages.TryGetValue(Current, out var p)) p.Refreshed(); Invalidate(); } };
             Updater.Changed += () =>
             {
                 if (IsDisposed || pages.Count == 0) return;
@@ -795,7 +796,7 @@ namespace Vivid
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); Touched();
-            comp?.Click(e.Location);
+            if (Look.Clicks) comp?.Click(e.Location);
             var h = HitTest(e.Location);
             if (Ui.Capturing != null && h != Ui.Capturing) CancelKeyCapture();
             if (edit.Visible && !editRect.Contains(e.Location) && !editPersistent) EndTextEdit(true);

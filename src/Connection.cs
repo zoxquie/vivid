@@ -160,9 +160,9 @@ namespace Vivid
             if (net == null) how.AddRow(new ControlRow("Nothing measured yet", () => "Press Check it. A game may stay open.", new Label(), 1, 1)); else foreach (var h in new[] { router, net, server }) if (h != null && h.Sent > 0 || h == net) how.AddRow(new Bars(h));
             how.FooterNote = () => net != null && router != null && router.Sent > 0 && !router.Answers && net.Answers ? "Your router doesn't answer this kind of question. Many don't, and it's no problem." : "";
 
-            var to = Card(1, "Server", "Check the way to", Icons.Server, Theme.Hex("#FF8A4C")); var sv = Ctl.Settings.Rust.Servers;
+            var sv = Ctl.Settings.Rust.Servers; if (SideBar.Shown(PageId.Rust)) { var to = Card(1, "Server", "Check the way to", Icons.Server, Theme.Hex("#FF8A4C"));
             if (sv.Count == 0) to.AddRow(new ControlRow("No server yet", () => "Add one on the Rust page and it's checked too.", new Button { Text = "Rust page", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Rust) }, 110, 38));
-            else to.AddRow(new ControlRow("Your server", () => "One of the servers on your Rust page.", Picker(() => Server?.Name ?? "None", () => sv.Select(s => (s.Name, Server == s, (Action)(() => { pick = s.Address; server = null; net = router = null; Rebuild(); }))).Concat(new[] { ("None", Server == null, (Action)(() => { pick = "none"; server = null; Rebuild(); })) })), 220, 38));
+            else to.AddRow(new ControlRow("Your server", () => "One of the servers on your Rust page.", Picker(() => Server?.Name ?? "None", () => sv.Select(s => (s.Name, Server == s, (Action)(() => { pick = s.Address; server = null; net = router = null; Rebuild(); }))).Concat(new[] { ("None", Server == null, (Action)(() => { pick = "none"; server = null; Rebuild(); })) })), 220, 38)); }
 
             var tips = Card(1, "Good to know", "What helps", Icons.Info, Theme.Blue);
             tips.AddRow(new ControlRow("A cable beats everything", () => "Wi-Fi shares the air with your neighbors. A cable to the router is steady.", new Label(), 1, 1));

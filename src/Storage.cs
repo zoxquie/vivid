@@ -29,6 +29,7 @@ namespace Vivid
                 try { File.Copy(SettingsPath, SettingsPath + ".broken", true); } catch { }
             }
             var fresh = new AppSettings();
+            fresh.Games.Clear(); // yours are found on the Games page
             fresh.Sanitize();
             return fresh;
         }

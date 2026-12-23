@@ -847,6 +847,7 @@ namespace Vivid
             shape = new Section("Animations", "How it moves", Icons.Pulse, Theme.Amber);
             shape.AddRow(new ControlRow("Animations", () => "Fades, sliding switches and moving pages in this window.", new Toggle { Get = () => l.Motion, Set = v => LookEdit(x => x.Motion = v) }, 44, 24));
             shape.AddRow(new ChoiceRow("Changing pages", 5, 34, 5, i => new[] { "Cascade", "Rise", "Side", "Zoom", "Fade" }[i], i => l.PageStyle == i, i => { l.PageStyle = i; Ctl.SaveSoon(); Ui.Form.SyncBackdrop(); Ui.Form.BlendPage(18); Ui.Invalidate(); }));
+            shape.AddRow(ClickRow());
             shape.AddRow(new SliderRow("Light under the mouse", 0, 100, 60, 5, () => l.MouseLight, v => { l.MouseLight = (int)v; Ctl.SaveSoon(); Ui.Form.SyncBackdrop(); Ui.Invalidate(); }, v => v < 1 ? "Off" : Math.Round(v) + "%", SliderLook.Accent, null, () => Ui.Form.OnGpu));
             shape.AddRow(new ChoiceRow("Animation speed", 3, 34, 3, i => new[] { "Slow", "Normal", "Fast" }[i], i => l.Pace == new[] { 60, 100, 180 }[i], i => LookEdit(x => x.Pace = new[] { 60, 100, 180 }[i])));
             sections.Add(scroll.Add(shape));
@@ -860,11 +861,11 @@ namespace Vivid
             start.OnClick = () =>
             {
                 var m = Ui.Form.NewMenu(); m.ShowCheckMargin = true;
-                foreach (var i in SideBar.All.Where(x => x.Id != PageId.Settings && !l.Hidden.Contains(x.Id.ToString()))) { var id = i.Id.ToString(); m.Items.Add(new ToolStripMenuItem(i.Name, null, (a, b) => { l.StartPage = id; Ctl.SaveSoon(); Ui.Invalidate(); }) { Checked = l.StartPage == id }); }
+                foreach (var i in SideBar.All.Where(x => x.Id != PageId.Settings && SideBar.Shown(x.Id) && !l.Hidden.Contains(x.Id.ToString()))) { var id = i.Id.ToString(); m.Items.Add(new ToolStripMenuItem(i.Name, null, (a, b) => { l.StartPage = id; Ctl.SaveSoon(); Ui.Invalidate(); }) { Checked = l.StartPage == id }); }
                 Ui.Form.ShowMenu(m, new PointF(start.Bounds.X, start.Bounds.Bottom + 4 * S));
             };
             bar.AddRow(new ControlRow("Open on", () => "The page you see first.", start, 160, 38));
-            var pages = SideBar.All.Where(i => i.Id != PageId.Home && i.Id != PageId.Settings).ToArray();
+            var pages = SideBar.All.Where(i => i.Id != PageId.Home && i.Id != PageId.Settings && SideBar.Shown(i.Id)).ToArray();
             bar.AddRow(new ChoiceRow("Pages in the side bar", 4, 34, pages.Length, i => pages[i].Name, i => !l.Hidden.Contains(pages[i].Id.ToString()), i => LookEdit(x => { string id = pages[i].Id.ToString(); if (!x.Hidden.Remove(id)) x.Hidden.Add(id); })));
             bar.FooterNote = () => "Right-click a page in the side bar to move it. A hidden page only leaves the side bar, what you set there keeps working.";
             sections.Add(scroll.Add(bar));

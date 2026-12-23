@@ -74,6 +74,18 @@ namespace Vivid
             N("city", "Night city", "City", 1, false, 0x7C9CFF, 0x5B4FC8, 0xFFD08A),
             N("orbits", "Orbits", "Orbits", 1, true, 0x9CC4FF, 0x8F7BFF, 0xFFD29A),
             N("beams", "Light beams", "Beams", 0.6f, false, 0xA8D8FF, 0x4F6FE0, 0xFFF0D0),
+            N("hole", "Black hole", "Hole", 1, false, 0xFF9A4D, 0xB2452E, 0xFFE2B8),
+            N("meteors", "Meteor shower", "Meteors", 1, false, 0x9CC8FF, 0x5A63D8, 0xFFFFFF),
+            N("clouds", "Above the clouds", "Clouds", 0.7f, false, 0xFFA58C, 0x7A6BD8, 0xFFE0B8),
+            N("fireflies", "Fireflies", "Fireflies", 1, false, 0x5FB8A0, 0x3A7A78, 0xE8F27A),
+            N("bubbles", "Bubbles", "Bubbles", 1, false, 0x6FE0FF, 0x2F6FD8, 0xFFFFFF),
+            N("lava", "Lava lamp", "Lava", 0.8f, false, 0xFF6A3D, 0xE0348A, 0xFFC04D),
+            N("hex", "Honeycomb", "Hex", 1, false, 0x5FD0FF, 0x3458C8, 0xFFFFFF),
+            N("links", "Constellation", "Links", 1, false, 0x8FC8FF, 0xA88BFF, 0xFFFFFF),
+            N("poly", "Low poly", "Poly", 1, false, 0x5FA8FF, 0xA45CFF, 0x5FF0D8),
+            N("marble", "Marble", "Marble", 0.8f, false, 0x8E9AA8, 0x55606E, 0xF0C46A),
+            N("code", "Digital rain", "Code", 1, false, 0x5CF0A0, 0x1E8F6A, 0xE8FFF4),
+            N("tunnel", "Tunnel", "Tunnel", 1, false, 0x6FC4FF, 0x8A5CFF, 0xFF8AD0),
             N("nebula", "Nebula", "Nebula", 0.5f, true, 0xE05CFF, 0x3A5BFF, 0xFF7A6B),
             N("galaxy", "Galaxy", "Galaxy", 0.75f, true, 0x7FA8FF, 0xB05CFF, 0xFF6FA8),
             N("aurora", "Northern lights", "Aurora", 0.7f, true, 0x4DFFB0, 0x37C6FF, 0xB66BFF),
@@ -95,9 +107,9 @@ namespace Vivid
         {
             switch (id)
             {
-                case "mesh": case "glass": case "halo": case "waves": case "dots": case "bokeh": case "beams": case "still": return "Clean";
-                case "nebula": case "galaxy": case "stars": case "horizon": case "orbits": return "Space";
-                case "dunes": case "blossom": case "city": case "aurora": case "snow": case "rain": case "water": case "embers": return "Scenes";
+                case "mesh": case "glass": case "halo": case "waves": case "dots": case "bokeh": case "beams": case "still": case "lava": case "marble": return "Clean";
+                case "nebula": case "galaxy": case "stars": case "horizon": case "orbits": case "hole": case "meteors": case "links": return "Space";
+                case "dunes": case "blossom": case "city": case "aurora": case "snow": case "rain": case "water": case "embers": case "clouds": case "fireflies": case "bubbles": return "Scenes";
                 default: return "Abstract";
             }
         }

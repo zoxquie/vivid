@@ -8,7 +8,7 @@ using Vivid;
 static class Batware50
 {
     static Action<bool, string> Check;
-    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); MoreBass(); Looking(); Raids(); }
+    public static void Run(Action<bool, string> check) { Check = check; Tweaks(); Clean(); Mine(); Apps(); Startup(); Pc(); Lag(); Net(); Focus(); Ready(); Notes(); Trim(); Tracks(); MoreBass(); Looking(); EveryGame(); Raids(); }
 
     static Tweak T(string id) => Booster.Tweaks.First(t => t.Id == id);
 
@@ -234,11 +234,34 @@ static class Batware50
 
     static void Looking()
     {
-        Check(Backdrops.All.Length == 27 && Backdrops.All.Select(b => b.Id).Distinct().Count() == 27 && Backdrops.All.Select(b => b.Name).Distinct().Count() == 27, "27 backgrounds, each its own"); Check(Backdrops.Groups.All(g => Backdrops.All.Count(b => b.Group == g) >= 5) && Backdrops.All.All(b => Backdrops.Groups.Contains(b.Group)), "every one is in a group");
+        Check(Backdrops.All.Length == 39 && Backdrops.All.Select(b => b.Id).Distinct().Count() == 39 && Backdrops.All.Select(b => b.Name).Distinct().Count() == 39, "39 backgrounds, each its own"); Check(Backdrops.Groups.All(g => Backdrops.All.Count(b => b.Group == g) >= 5) && Backdrops.All.All(b => Backdrops.Groups.Contains(b.Group)), "every one is in a group");
         using (var z = new System.IO.Compression.GZipStream(File.OpenRead("assets/shaders.bin"), System.IO.Compression.CompressionMode.Decompress)) using (var r = new BinaryReader(z)) { var names = new List<string>(); int n = r.ReadInt32(); for (int i = 0; i < n; i++) { names.Add(r.ReadString()); int len = r.ReadInt32(); Check(len > 100, names.Last() + " is compiled"); r.ReadBytes(len); } Check(Backdrops.All.All(b => names.Contains(b.Shader)), "and has its drawing"); }
         foreach (var w in Looks.Whole) { var l = new LookSettings { Size = 110, SideRight = true }; w.Use(l); var was = l.Backdrop.Clone(); l.Sanitize(); Check(w.Is(l) && l.Backdrop.SameAs(was) && l.Size == 110 && l.SideRight && Looks.Whole.Count(x => x.Is(l)) == 1, w.Name + " is a complete look and leaves the rest alone"); }
         { var fresh = new LookSettings(); fresh.Sanitize(); Check(Looks.Whole[0].Is(fresh), "the first one is how it comes"); } var o = new LookSettings { Use = 9, PageStyle = -1, CardStyle = 7, MouseLight = 500, Shuffle = 5, Shuffled = null }; o.Sanitize(); Check(o.Use == 2 && o.PageStyle == 0 && o.CardStyle == 3 && o.MouseLight == 100 && o.Shuffle == 2 && o.Shuffled == "", "strange values are cleaned");
         var s = new LookSettings(); var day = new DateTime(2026, 12, 23); var rnd = new Random(1); Check(!Backdrops.Next(s, day, rnd) && s.Backdrop.Kind == new LookSettings().Backdrop.Kind, "nothing changes unless you ask"); s.Sanitize(); s.Shuffle = 2; Check(!Backdrops.Next(s, day, rnd) && !Backdrops.Next(s, day, rnd), "not on the day you switch it on"); string k = s.Backdrop.Kind; Check(Backdrops.Next(s, day.AddDays(1), rnd) && s.Backdrop.Kind != k && !Backdrops.Next(s, day.AddDays(1), rnd), "a new one the next day, once"); s.Shuffle = 1; Check(Backdrops.Next(s, day.AddDays(1), rnd), "or with every start");
+    }
+
+    static void EveryGame()
+    {
+        string dir = Temp(); try
+        {
+            string S(params string[] p) => Path.Combine(new[] { dir }.Concat(p).ToArray()); void Put(int kb, params string[] p) { var f = S(p); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllBytes(f, new byte[kb * 1024]); } void Note(string lib, string id, string name, string folder) { Directory.CreateDirectory(S(lib, "steamapps")); File.WriteAllText(S(lib, "steamapps", "appmanifest_" + id + ".acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"" + id + "\"\n\t\"name\"\t\t\"" + name + "\"\n\t\"installdir\"\t\t\"" + folder + "\"\n}"); }
+            Note("steam", "730", "Counter-Strike 2", "Counter-Strike Global Offensive"); Put(9, "steam", "steamapps", "common", "Counter-Strike Global Offensive", "game", "bin", "win64", "cs2.exe"); Put(900, "steam", "steamapps", "common", "Counter-Strike Global Offensive", "game", "bin", "win64", "vconsole2.exe");
+            Note("lib2", "1", "Deep Hole™", "DeepHole"); Put(300, "lib2", "steamapps", "common", "DeepHole", "DeepHole.exe"); Put(800, "lib2", "steamapps", "common", "DeepHole", "FSD", "Binaries", "Win64", "FSD-Win64-Shipping.exe"); Put(2000, "lib2", "steamapps", "common", "DeepHole", "Engine", "Extras", "Redist", "UEPrereqSetup_x64.exe");
+            Note("lib2", "2", "Company of Ghosts", "cog"); Put(600, "lib2", "steamapps", "common", "cog", "CompanyGhosts.exe"); Put(1, "lib2", "steamapps", "common", "cog", "CompanyGhosts_Data", "x"); Put(4000, "lib2", "steamapps", "common", "cog", "UnityCrashHandler64.exe"); Put(5000, "lib2", "steamapps", "common", "cog", "extra.exe");
+            Note("lib2", "3", "Steamworks Common Redistributables", "Steamworks Shared"); Put(5, "lib2", "steamapps", "common", "Steamworks Shared", "vcredist.exe"); Note("lib2", "4", "Gone Game", "gone"); Note("lib2", "5", "Only Setup", "only"); Put(5, "lib2", "steamapps", "common", "only", "setup.exe");
+            File.WriteAllText(S("steam", "steamapps", "libraryfolders.vdf"), "\"libraryfolders\" { \"0\" { \"path\" \"" + S("steam").Replace("\\", "\\\\") + "\" } \"1\" { \"path\" \"" + S("lib2").Replace("\\", "\\\\") + "\" } }");
+            var l = Library.Tidy(Library.Steam(S("steam"))); Check(string.Join(",", l.Select(g => g.Name + "=" + g.Program)) == "Company of Ghosts=CompanyGhosts,Counter-Strike 2=cs2,Deep Hole=FSD-Win64-Shipping", "Steam games in every library, each with the right program: " + string.Join(",", l.Select(g => g.Name + "=" + g.Program))); Check(l[1].Launch == "steam://rungameid/730" && l[1].Store == "Steam", "and how to start them");
+
+            Directory.CreateDirectory(S("epic")); Put(700, "fn", "FortniteGame", "Binaries", "Win64", "FortniteClient-Win64-Shipping.exe"); Put(900, "fn", "FortniteGame", "Binaries", "Win64", "FortniteClient-Win64-Shipping_BE.exe"); string J(string app, string main, string name, string folder) => new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "AppName", app }, { "MainGameAppName", main }, { "DisplayName", name }, { "InstallLocation", folder }, { "LaunchExecutable", "x.exe" }, { "CatalogNamespace", "fn" }, { "CatalogItemId", "4fe75" } });
+            File.WriteAllText(S("epic", "a.item"), J("Fortnite", "Fortnite", "Fortnite", S("fn"))); File.WriteAllText(S("epic", "b.item"), J("Skin", "Fortnite", "A skin", S("fn"))); File.WriteAllText(S("epic", "c.item"), "{broken"); var e = Library.Epic(S("epic")).ToList(); Check(e.Count == 1 && e[0].Program == "FortniteClient-Win64-Shipping" && e[0].Launch == "com.epicgames.launcher://apps/fn%3A4fe75%3AFortnite?action=launch&silent=true", "Epic games without add-ons: " + (e.Count > 0 ? e[0].Program + " " + e[0].Launch : "none")); Check(!Library.Steam(S("nothing")).Any() && !Library.Epic(S("nothing")).Any(), "no store, no trouble");
+
+            var c = New(null); c.Settings.Games.Clear(); c.AddGame(l[2]); c.AddGame(l[2]); var g2 = c.Runs.SetupFor("FSD-Win64-Shipping"); Check(c.Settings.Games.Count == 1 && GameWatch.Pretty("fsd-win64-shipping") == "Deep Hole" && GameLauncher.CommandFor(g2) == "steam://rungameid/1", "a found game comes with its name and Play works"); Check(g2.Empty, "without changing anything yet");
+            foreach (var st in GameStyle.All) { st.Use(g2); Check(GameStyle.All.Count(x => x.Is(g2)) == 1, st.Name + " is one of a kind"); } GameStyle.All[0].Use(g2); Check(g2.Empty, "as usual leaves nothing behind"); g2.Launch = "calc.exe"; g2.Sanitize(); Check(g2.Launch == "", "nothing but a store's link can start");
+        }
+        finally { Directory.Delete(dir, true); Library.Name(new GameSetup[0]); }
+        foreach (var (s, ok) in new[] { ("steam://rungameid/730", true), ("steam://rungameid/730 & calc", false), ("steam://run/730//+exec", false), ("com.epicgames.launcher://apps/a%3Ab?action=launch&silent=true", true), ("http://x", false), ("", false), ("steam://rungameid/1\n", false) }) Check(GameLauncher.SafeLaunch(s) == ok, "store link: " + s.Trim());
+        Check(GameWatch.Pretty("RustClient") == "Rust" && GameWatch.Pretty("cs2") == "Counter-Strike 2" && GameWatch.Pretty("Thing-Win64-Shipping") == "Thing" && GameWatch.Pretty("notepad") == "notepad" && GameWatch.Pretty("") == "", "games have real names"); Check(Library.LooksInstalled(@"D:\SteamLibrary\steamapps\common\X\x.exe") && !Library.LooksInstalled(@"D:\SteamLibrary\steamapps\common\X\UnityCrashHandler64.exe") && !Library.LooksInstalled(@"C:\Windows\notepad.exe"), "it knows where games live"); Check(new LookSettings().Clicks && !new AppSettings().AddGames, "clicks as before, and no game is added unasked");
     }
 
     static void Raids()
