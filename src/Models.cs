@@ -275,6 +275,8 @@ namespace Vivid
         public bool CloseToTray { get; set; } = true;
         public bool ShowOsd { get; set; } = true;
         public bool TrayHintShown { get; set; } = false;
+        /// <summary>The setup popup was offered. Only a first start sets this to false.</summary>
+        public bool Welcomed { get; set; } = true;
 
         // ---- Auto page
         /// <summary>Filters are only on screen while one of <see cref="Games"/> is the window in front.</summary>
@@ -311,6 +313,8 @@ namespace Vivid
         public QuickSettings Quick { get; set; } = new QuickSettings();
         public ClipSettings Clips { get; set; } = new ClipSettings();
         public ShelfSettings Shelf { get; set; } = new ShelfSettings();
+        public SecondSettings Second { get; set; } = new SecondSettings();
+        public SafetySettings Safety { get; set; } = new SafetySettings();
         public PadSettings Pad { get; set; } = new PadSettings();
         public AimSettings Aim { get; set; } = new AimSettings();
         /// <summary>Where you put the overlays, by name. Null: where their own pages say.</summary>
@@ -385,7 +389,7 @@ namespace Vivid
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Layout = Spot.Clean(Layout);
             Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
-            Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
+            Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Second = Second ?? new SecondSettings(); Second.Sanitize(); Safety = Safety ?? new SafetySettings(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
             Clean = Clean ?? new CleanSettings(); Clean.Sanitize();
             Extras = Extras ?? new ExtraSettings(); Extras.Sanitize();
             Focus = Focus ?? new FocusSettings(); Focus.Sanitize();

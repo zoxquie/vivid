@@ -722,7 +722,7 @@ namespace Vivid
         readonly List<Section> sections = new List<Section>();
         static bool gammaUnlocked;
 
-        static int tab;
+        static int tab; public static void OpenOn(int t) { if (tab == t) return; tab = t; if (Ui.Form.Built(PageId.Settings) is SettingsPage p) { p.Build(); p.Relayout(); } }
         Segmented tabs;
         public void Demo(int t) { tab = t; Build(); Relayout(); }
 
@@ -742,6 +742,17 @@ namespace Vivid
             use.AddRow(new ControlRow("Right now", Usage, new Label(), 1, 1));
             use.FooterNote = () => (Ui.Form.OnBattery ? "You're on battery, so it's Light until you plug in. " : "") + (lk.Use == 0 ? "The background stands still and pages read less often. Best for older PCs." : lk.Use == 1 ? "Slows down after 12 seconds without you, stops after 2 minutes, and rests while a game is in front." : "Always at full speed, also on a second screen while you play.");
             sections.Add(scroll.Add(use));
+
+            var help = new Section("Help", "When something's off", Icons.Info, Theme.Accent);
+            help.AddRow(new ControlRow("Check that everything works", () => "Tests clips, sound, FPS, keys, your screens and more, and gives you a report to share.", new Button { Text = "Check", Icon = Icons.Pulse, IconSize = 15, Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new SelfTestDialog()) }, 124, 38));
+            help.AddRow(new ControlRow("Set up " + AppInfo.Name, () => "Your games, how they run and how it looks, in a minute.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new WelcomeDialog()) }, 124, 38));
+            sections.Add(scroll.Add(help));
+
+            var safe = new Section("Safety", "Backups", Icons.Folder, Theme.Blue); var b = s.Safety;
+            safe.AddRow(new ControlRow("Back up now", () => "Settings, filters, crosshairs, keys, game setups, history, scores and your pictures in one file. Clips and background videos aren't in it.", new Button { Text = "Save file…", Style = BtnStyle.Primary, OnClick = BackUp }, 124, 38));
+            safe.AddRow(new ControlRow("Go back to a backup", () => "Shows what's in it first. How it is now is kept too.", new Button { Text = "Choose…", Style = BtnStyle.Secondary, OnClick = PickBackup }, 124, 38));
+            safe.AddRow(new ControlRow("Every week by itself", () => { var mine = Backup.Mine(); return mine.Count == 0 ? "Keeps the last " + Backup.Keep + " on this PC." : "The newest is from " + System.IO.File.GetLastWriteTime(mine[0]).ToString("MMMM d", System.Globalization.CultureInfo.InvariantCulture) + ". The last " + Backup.Keep + " are kept."; }, new Toggle { Get = () => b.Weekly, Set = v => { b.Weekly = v; Ctl.SaveSoon(); if (v) Backup.IfDue(Ctl); Ui.Invalidate(); } }, 44, 24));
+            sections.Add(scroll.Add(safe));
 
             var eng = new Section("Display", "Filter engine", Icons.Bolt, Theme.Accent);
             eng.AddRow(new ControlRow("Method",
@@ -807,6 +818,20 @@ namespace Vivid
                     OnClick = () => { if (Updater.Status == Updater.State.Ready) Updater.RestartNow(); else Updater.CheckAsync(); }
                 }, 120, 38));
             sections.Add(scroll.Add(upd));
+        }
+
+        void BackUp()
+        {
+            using (var d = new SaveFileDialog { Filter = AppInfo.Name + " backup (*.zip)|*.zip", FileName = AppInfo.Name + " " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
+            { if (d.ShowDialog(Ui.Form) != DialogResult.OK) return; try { Ctl.SaveNow(); Backup.Make(d.FileName); Ui.Form.ShowToast("Saved " + System.IO.Path.GetFileName(d.FileName)); } catch (Exception ex) { Program.Log(ex, quiet: true); Ui.Form.ShowToast("Could not save it there"); } }
+        }
+        void PickBackup()
+        {
+            var own = Backup.Mine(); using (var d = new OpenFileDialog { Filter = AppInfo.Name + " backup (*.zip)|*.zip", Title = "Pick a backup", InitialDirectory = own.Count > 0 ? System.IO.Path.GetDirectoryName(own[0]) : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
+            {
+                if (d.ShowDialog(Ui.Form) != DialogResult.OK) return; string f = d.FileName; var i = Backup.Look(f); if (i == null) { Ui.Form.ShowToast("That isn't a " + AppInfo.Name + " backup"); return; }
+                Ui.Form.Confirm("Go back to " + i.Made.ToLocalTime().ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture) + "?", (i.Words.Length > 0 ? "It has " + i.Words + ". " : "") + AppInfo.Name + " restarts, and a copy of how it is now is kept.", "Restore", () => { try { Ctl.SaveNow(); Backup.Prepare(f); Updater.RestartNow(); } catch (Exception ex) { Program.Log(ex, quiet: true); Ui.Form.ShowToast("Could not read that backup"); } });
+            }
         }
 
         // ---------------- look ----------------

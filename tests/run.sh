@@ -7,7 +7,7 @@ CSC=${CSC:-"dotnet $( (ls -d /usr/lib/dotnet/sdk/*/Roslyn/bincore/csc.dll /usr/s
 mkdir -p bin
 $CSC -nologo -noconfig -nostdlib -unsafe+ -langversion:latest -target:exe -out:bin/VividTests.exe -main:VividTests \
   -r:$REF/mscorlib.dll -r:$REF/System.dll -r:$REF/System.Core.dll -r:$REF/System.Drawing.dll \
-  -r:$REF/System.Windows.Forms.dll -r:$REF/System.Web.Extensions.dll -r:$REF/Facades/System.ValueTuple.dll \
+  -r:$REF/System.Windows.Forms.dll -r:$REF/System.Web.Extensions.dll -r:$REF/System.IO.Compression.dll -r:$REF/System.IO.Compression.FileSystem.dll -r:$REF/Facades/System.ValueTuple.dll \
   -resource:assets/brand/window.ico,brand.icon.ico -resource:assets/brand/mark.png,brand.mark.png -resource:assets/crosshairs.gz,crosshairs.gz -resource:assets/shaders.bin,shaders.bin \
   src/*.cs tests/*.cs
 # WinForms timers need a display under Mono; use a virtual one when there isn't one

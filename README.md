@@ -18,6 +18,8 @@ Closing the window keeps Batware running in the tray so your filters stay on. To
 
 ## Features
 
+- **Search:** the bar at the top (`Ctrl+K`) finds any setting, page, game, filter or action, also with a typo or another word for it. Picking a setting opens its page and lights it up; picking a filter, game or action does it right away.
+- **First setup:** a new install offers to set up your games, how they run, clips and the look. Click anywhere outside it to skip it. It's always there again in **Settings → General → Set up Batware**.
 - **Home:** the game you're in, what's switched on, how busy the PC is, and **Game ready**, which turns on your filter, crosshair and boost, then checks for downloads, a full drive or memory, a muted microphone and the wrong headset, with a button to fix each.
 - **Games:** give each game its own filter, crosshair, resolution, power plan, stats overlay and quiet mode. It switches on when the game comes to the front. Alt-tab and your desktop looks normal again; close the game and the resolution and volumes go back. If you pick a filter or crosshair yourself while playing, your pick wins until the game closes.
   - **Your games are found by themselves** from Steam, Epic, GOG, Ubisoft, Riot and Roblox, with their real names. That comes from the stores' own lists plus folder and program names; the games' files aren't opened. New ones can join the list the first time you open them.
@@ -46,6 +48,10 @@ Closing the window keeps Batware running in the tray so your filters stay on. To
 - **Notes & timers:** a list over your game that you can tick off with a key, countdown timers you start with a key (it starts with one for locked crates), and the song that's playing, with keys to skip and pause. A timer only counts; it doesn't know what happens in the game.
 - **Overlay layout:** **Arrange** shows the stats, messages, notes, timers, song and quick menu on your real screen, to drag, resize and line up. Every game can have its own layout.
 - **Quick menu:** `F10` opens a small panel over the game to change the filter, crosshair, stats overlay, quiet mode and volumes. Arrow keys choose and change, the game stays in front, and the mouse works too when the game shows its cursor. Those four keys are taken only while it's open. It can't be seen over exclusive fullscreen; use borderless. Pick its side, size and contents on its page.
+- **Second screen:** a dashboard for your other monitor with FPS, how busy the PC is, a clock, music, volumes, clips, notes and timers. You can click and drag on it while the game keeps the keyboard. Pick what's on it, show it only while you play, or use it as a window if you have one monitor.
+- **Your week:** a card with the hours you played, your most played games, the longest session and your aim, against the week before. Save it as a picture or copy it. On Home and the History page.
+- **Backups (Settings → General):** one file with your settings, filters, crosshairs, keys, game setups, history, scores and pictures, for a new PC or just in case. Restoring shows what's in it first and keeps how it was. The last five weekly ones are kept by themselves in `%AppData%\Vivid\backups`. Clips and background videos aren't in it.
+- **Check that everything works (Settings → General):** tests recording, sound, keys, FPS, screens, the internet and more in about 20 seconds, says what to do, and makes a report you can copy. Your name, folders and mail address aren't in it.
 - **History:** notes average FPS, 1% lows, the longest hitch, load, temperature and time played for each session of 2 minutes or more, with a chart. Compare two sessions to see whether a setting helped, along with what was set differently. Kept only on your PC, in `%AppData%\Vivid\history.json`. FPS needs the permission described above.
   - **Lag finder:** after a session it compares the slow seconds with the rest and names the likely reason (memory full, graphics card too hot, processor or graphics card at its limit, another program, Wi-Fi or internet) with one thing to do about it. It also shows the clips from that session.
 - **Sound:** the main volume, the microphone and every app, which headset and microphone Windows uses, **saved mixes** you can load with a click or key, and **Turn other apps down**, which leaves only your game loud. Mark apps like Discord to keep them loud too. `Ctrl+Alt+M` once you've used it. Volumes are put back when you turn it off, when you quit, or at the next start after a crash.
@@ -178,6 +184,9 @@ Code layout:
 | `src/Extras.cs`, `src/WinRt.cs` | Notes, timers and the song over the game; the newer Windows parts they need |
 | `src/Shelf.cs`, `src/LibraryPage.cs` | Covers and playtime, and the Library page |
 | `src/Controller.cs`, `src/ControllerPage.cs` | Reading controllers, the drift test, and the Controller page |
+| `src/Finder.cs`, `src/SearchIndex.cs` | The search bar and the list of what it finds (`Shown name>Row name`) |
+| `src/Welcome.cs`, `src/SelfTest.cs`, `src/Backup.cs` | The first setup, the check with its report, and backups |
+| `src/SecondScreen.cs`, `src/Recap.cs` | The dashboard for another monitor, and the card about your week |
 | `src/Aim.cs`, `src/AimRoom.cs`, `src/AimPage.cs` | Sensitivity numbers and the rules of the trainer, its window, and the Aim page |
 | `src/ForcedWipe.cs`, `src/RustPage.cs` | The Rust page |
 | `tools/scenes` | Draws the preview pictures for games other than Rust (`scenes <0-4> 1280 720 3 > out.ppm`) |

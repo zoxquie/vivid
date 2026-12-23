@@ -37,13 +37,14 @@ namespace Vivid
             return p.Length > 0 && s.Length > 0 ? p + "  ·  " + s : p.Length > 0 ? p : s.Length > 0 ? "Played " + s : x.Game.Store;
         }
 
-        void Play(ShelfGame x)
+        void Play(ShelfGame x) { if (Start(x.Game)) { x.Last = DateTime.UtcNow; Ui.Invalidate(); } }
+        /// <summary>Starts any installed game, with its own setup if it has one.</summary>
+        public static bool Start(FoundGame g)
         {
-            if (Ctl.Runs.Running.Length > 0) { Ui.Form.ShowToast("Close " + GameWatch.Pretty(Ctl.Runs.Running) + " first"); return; }
+            if (Ctl.Runs.Running.Length > 0) { Ui.Form.ShowToast("Close " + GameWatch.Pretty(Ctl.Runs.Running) + " first"); return false; }
             // with its own setup, so the resolution is right from the start
-            if (x.Game.Program.Length > 0 && (Ctl.Settings.AddGames || GameWatch.Matches(Ctl.Settings.Games, x.Game.Program))) { Ctl.AddGame(x.Game); GamesPage.Play(x.Game.Program); }
-            else Ui.Form.ShowToast(GameLauncher.Start(x.Game.Launch.Length > 0 ? x.Game.Launch : x.Game.Path) ? "Starting " + x.Game.Name : "Couldn't start " + x.Game.Name);
-            x.Last = DateTime.UtcNow; Ui.Invalidate();
+            if (g.Program.Length > 0 && (Ctl.Settings.AddGames || GameWatch.Matches(Ctl.Settings.Games, g.Program))) { Ctl.AddGame(g); GamesPage.Play(g.Program); return true; }
+            bool ok = GameLauncher.Start(g.Launch.Length > 0 ? g.Launch : g.Path); Ui.Form.ShowToast(ok ? "Starting " + g.Name : "Couldn't start " + g.Name); return ok;
         }
 
         void Menu(ShelfGame x, PointF at)

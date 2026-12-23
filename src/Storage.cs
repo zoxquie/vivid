@@ -31,6 +31,7 @@ namespace Vivid
             var fresh = new AppSettings();
             fresh.Games.Clear(); // yours are found on the Games page
             fresh.Sanitize();
+            fresh.Welcomed = false;
             return fresh;
         }
 

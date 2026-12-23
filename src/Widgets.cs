@@ -702,6 +702,9 @@ namespace Vivid
         bool bar; // dragging the scrollbar
         const float BarZone = 9;
 
+        /// <summary>Goes there at once, so that this part is comfortably in view.</summary>
+        public void Reveal(RectangleF r) { target = Offset = Math.Max(0, Math.Min(MaxOffset, Offset + r.Y - Bounds.Y - (Bounds.Height - r.Height) * .3f)); Anim.Snap(this, "scroll", target); Relayout?.Invoke(); }
+
         public void ToTop() { target = Offset = 0; Anim.Snap(this, "scroll", 0); }
 
         void DragTo(float y)

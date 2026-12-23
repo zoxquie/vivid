@@ -18,7 +18,7 @@ namespace Vivid
             I(PageId.Home, "Home", Icons.Home),
             I(PageId.Filters, "Filters", Icons.Sliders, 0), I(PageId.Crosshair, "Crosshair", Icons.Crosshair, 0), I(PageId.Auto, "Day & night", Icons.Moon, 0), I(PageId.Screen, "Resolution", Icons.Stretch, 0),
             I(PageId.Library, "Library", Icons.Shelf, 1), I(PageId.Games, "Games", Icons.Pad, 1), I(PageId.Aim, "Aim", Icons.Target, 1), I(PageId.Rust, "Rust", Icons.Bolt, 1), I(PageId.Clips, "Clips", Icons.Film, 1), I(PageId.History, "History", Icons.Clock, 1),
-            I(PageId.Stats, "Stats overlay", Icons.Pulse, 2), I(PageId.Quick, "Quick menu", Icons.List, 2), I(PageId.Extras, "Notes & timers", Icons.Pencil, 2),
+            I(PageId.Stats, "Stats overlay", Icons.Pulse, 2), I(PageId.Quick, "Quick menu", Icons.List, 2), I(PageId.Extras, "Notes & timers", Icons.Pencil, 2), I(PageId.Second, "Second screen", Icons.Monitor, 2),
             I(PageId.Sound, "Sound", Icons.Speaker, 3), I(PageId.Pad, "Controller", Icons.Stick, 3), I(PageId.Keys, "Keybinds", Icons.Keyboard, 3),
             I(PageId.Boost, "Boost", Icons.Gauge, 4), I(PageId.Clean, "Clean up", Icons.Trash, 4), I(PageId.Net, "Connection", Icons.Link, 4), I(PageId.Focus, "Focus", Icons.Shield, 4),
             I(PageId.Settings, "Settings", Icons.Gear),

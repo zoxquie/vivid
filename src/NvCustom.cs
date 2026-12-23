@@ -20,6 +20,9 @@ namespace Vivid
         public const int Size = 144;
         static bool tried; static IdFn idOf; static EnumFn next;
 
+        /// <summary>There's an NVIDIA driver that answers.</summary>
+        public static bool Here { get { try { return Ready(); } catch { return false; } } }
+
         static bool Ready()
         {
             if (tried) return next != null; tried = true; if (!Native.IsWindows || !Environment.Is64BitProcess) return false;

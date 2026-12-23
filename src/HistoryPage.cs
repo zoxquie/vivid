@@ -253,6 +253,7 @@ namespace Vivid
 
         void Options(Section s)
         {
+            s.AddRow(new ControlRow("Your week", () => "Hours, best FPS, aim and clips on one card to share.", new Button { Text = "Show it", Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new RecapDialog()) }, 96, 36));
             s.AddRow(SwitchRow("Tell me how it went", () => "A short message when a game closes: time, FPS and what held it back.", () => Ctl.Settings.Focus.Recap, v => { Ctl.Settings.Focus.Recap = v; Ctl.SaveSoon(); }));
             s.AddRow(SwitchRow("Note my sessions", () => "Only on this PC, never sent anywhere.", () => Ctl.Settings.Record, v => Ctl.SetRecord(v)));
             if (Native.IsWindows && !FpsMeter.Allowed) s.AddRow(new ControlRow("FPS isn't counted yet", () => "Windows needs your permission once.", new Button { Text = "Allow", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Stats) }, 90, 36));

@@ -136,7 +136,7 @@ namespace Vivid
         readonly List<Dark> dark = new List<Dark>();
         public void Dim(Rectangle keep, int percent)
         {
-            var want = percent <= 0 ? new List<Rectangle>() : Screen.AllScreens.Select(s => s.Bounds).Where(b => b != keep).ToList();
+            var want = percent <= 0 ? new List<Rectangle>() : Screen.AllScreens.Select(s => s.Bounds).Where(b => b != keep && b != SecondScreen.Taken).ToList();
             while (dark.Count > want.Count) { dark[dark.Count - 1].Close(); dark.RemoveAt(dark.Count - 1); }
             for (int i = 0; i < want.Count; i++)
             {

@@ -25,6 +25,7 @@ namespace Vivid
         public Mixer Sound { get; }
         public QuickMenu Quick { get; }
         public PadWatch Pads { get; }
+        public SecondScreen Second { get; }
         public Recorder Recorder { get; } = new Recorder();
         public History History { get; } = new History();
 
@@ -79,6 +80,7 @@ namespace Vivid
             Bass = new BassBoost(this, new EqualizerApo(Native.IsWindows ? null : ""));
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Extras = new Extras(this);
+            Second = new SecondScreen(this);
             Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
@@ -189,6 +191,7 @@ namespace Vivid
             Stats.Sync();
             Pads.Sync();
             Clips.Sync();
+            Second.Sync();
             Focus.Sync(); Extras.Sync(); if (Settings.Bass.For == BassFor.Game) Bass.Sync();
             SyncNight();
             SyncPower();
@@ -203,7 +206,7 @@ namespace Vivid
         {
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             SyncRecorder();
-            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Focus.Sync(); Extras.Sync(); Bass.Sync();
+            SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Second.Sync(); Focus.Sync(); Extras.Sync(); Bass.Sync();
             ApplyNow(FadeMs);
         }
 
@@ -368,8 +371,10 @@ namespace Vivid
         const int FadeLength = 240, NightFadeMs = 1500;
         int FadeMs => Settings.SmoothChanges ? FadeLength : 0;
 
+        readonly System.Windows.Forms.Timer weekly = new System.Windows.Forms.Timer { Interval = 90000 };
         public void Start()
         {
+            weekly.Tick += (o, e) => { weekly.Interval = 6 * 3600 * 1000; Backup.IfDue(this); }; weekly.Start(); // a while after the start, then every few hours
             ui = System.Threading.SynchronizationContext.Current;
             ImportFjordSight();
             Engine.Init(Settings, SaveNow); // recovery flags must hit the disk before the display changes
@@ -939,7 +944,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
+            Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

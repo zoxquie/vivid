@@ -435,7 +435,7 @@ namespace Vivid
 
         public void Sync()
         {
-            if (!Wanted || S.Show.Count == 0) { HidePanel(); if (!Recording) { Stop(); return; } }
+            if (!Wanted || S.Show.Count == 0) { HidePanel(); if (!Recording && ctl.Second?.Visible != true) { Stop(); return; } }
             if (!timer.Enabled) { meter.Read(); ticks = 0; timer.Start(); }
             shown = "";
             Tick();
@@ -446,16 +446,17 @@ namespace Vivid
         void HidePanel() { if (Visible) win.Hide(); shown = ""; }
         void Stop() { timer.Stop(); Fps.Count = null; if (Fps.Running) Fps.Stop(); }
 
+        bool Also(StatKind k) => ctl.Second?.Wants(k) == true; bool Shows(StatKind k) => S.Shows(k) || Also(k);
         void Tick()
         {
             bool game = ctl.GameInFront, rec = Recording && game, panel = Wanted && S.Show.Count > 0;
-            if (rec || S.Shows(StatKind.Cpu) || S.Shows(StatKind.Memory)) meter.Read();
+            if (rec || Shows(StatKind.Cpu) || Shows(StatKind.Memory)) meter.Read();
             Fps.Count = rec ? ctl.Recorder.Frames : null;
-            if ((rec || S.Shows(StatKind.Fps)) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
-            if ((rec || S.Shows(StatKind.Gpu) || S.Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
+            if ((rec || Shows(StatKind.Fps)) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
+            if ((rec || Shows(StatKind.Gpu) || Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
             if (panel && S.Shows(StatKind.Net)) net.Read();
-            if ((rec || panel && S.Shows(StatKind.Ping)) && ticks % 5 == 0) Ping(rec);
+            if ((rec || panel && S.Shows(StatKind.Ping) || Also(StatKind.Ping)) && ticks % 5 == 0) Ping(rec);
             if (rec && ticks % (ctl.Settings.Look.Use == 2 ? 2 : ctl.Settings.Look.Use == 1 ? 4 : 8) == 0 && Interlocked.CompareExchange(ref looking, 1, 0) == 0)
             {
                 var games = ctl.Settings.Games.ToList(); // which other program is busy, for the lag finder

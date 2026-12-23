@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim }
+    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -119,7 +119,17 @@ namespace Vivid
             base.OnShown(e);
             DoLayout();
             Invalidate();
+            Offer();
         }
+
+        /// <summary>The setup popup, once, for someone who's new. A click next to it closes it.</summary>
+        void Offer()
+        {
+            if (Ctl.Settings.Welcomed || !Native.IsWindows) return; Ctl.Settings.Welcomed = true; Ctl.SaveSoon(); Library.Look(() => { });
+            var t = new Timer { Interval = 900 }; t.Tick += (s, e) => { t.Dispose(); if (!IsDisposed && Visible && dialog == null) OpenDialog(new WelcomeDialog()); }; t.Start();
+        }
+        /// <summary>That dialog is the one that's open.</summary>
+        public bool Showing(Dialog d) => dialog == d;
 
         protected override void OnMove(EventArgs e)
         {
@@ -184,6 +194,7 @@ namespace Vivid
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
             if (Native.IsWindows) Native.SetForegroundWindow(Handle);
+            Offer();
         }
 
         void HideToTray()
@@ -386,13 +397,17 @@ namespace Vivid
 
         // ---------------- pages & layout ----------------
 
-        public void ShowPage(PageId id)
+        /// <summary>The page if it was opened before, otherwise null.</summary>
+        public Page Built(PageId id) => pages.TryGetValue(id, out var p) ? p : null;
+
+        /// <summary>Opening Settings a second time goes back to where you were, unless "stay".</summary>
+        public void ShowPage(PageId id, bool stay = false)
         {
             EndTextEdit(true);
             CancelKeyCapture();
             foreach (var o in pages) if (o.Key != id) o.Value.Left();
             var before = Current;
-            if (id == Current && id == PageId.Settings) id = cameFrom;
+            if (id == Current && id == PageId.Settings && !stay) id = cameFrom;
             if (Current != id) cameFrom = Current;
             Current = id;
             if (Current == PageId.Settings) Ctl.Engine.ProbeNv(); // fills in the vibrance status line
@@ -425,6 +440,7 @@ namespace Vivid
                 case PageId.Library: return new LibraryPage();
                 case PageId.Pad: return new ControllerPage();
                 case PageId.Aim: return new AimPage();
+                case PageId.Second: return new SecondPage();
                 case PageId.Auto: return new AutoPage();
                 case PageId.Boost: return new BoostPage();
                 case PageId.Clean: return new CleanPage();
@@ -482,6 +498,7 @@ namespace Vivid
         public Widget HitTest(PointF p)
         {
             if (dialog != null) return dialog.HitTest(p);
+            if (topBar.Find.List is Widget l && l.Bounds.Contains(p)) return l;
             return topBar.HitTest(p) ?? side.HitTest(p) ?? CurrentPage.HitTest(p);
         }
 
@@ -672,6 +689,7 @@ namespace Vivid
                     g.Restore(st);
                 }
             }
+            topBar.Find.List?.Paint(g);
             dialog?.Paint(g);
             PaintToast(g, size);
             PaintTooltip(g, size);
@@ -859,6 +877,8 @@ namespace Vivid
                 if (kb.HandleKey(keyData)) CancelKeyCapture();
                 return true;
             }
+            if (topBar.Find.Key(keyData)) return true;
+            if ((keyData == (Keys.Control | Keys.K) || keyData == (Keys.Control | Keys.F)) && dialog == null && topBar.Find.Visible) { if (!topBar.Find.Showing) { EndTextEdit(true); topBar.Find.Begin(); } return true; }
             if (!edit.Visible && keyData == Keys.Escape && dialog != null) { CloseDialog(); return true; }
             if (!edit.Visible && keyData == Keys.Enter && dialog != null) { dialog.Accept(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -887,6 +907,8 @@ namespace Vivid
         }
 
         public string EditText => edit.Text;
+        public void SetEditText(string t) { if (!edit.Visible) return; edit.Text = t; edit.SelectionStart = t.Length; }
+        public void DemoFind(string t) => topBar.Find.Demo(t);
 
         public void BeginTextEdit(RectangleF r, string text, Action<string> commit, bool center = false, bool persistent = false, Action<string> changed = null)
         {
@@ -918,6 +940,7 @@ namespace Vivid
             editChanged = null;
             edit.Visible = false;
             editPersistent = false;
+            topBar.Find.End();
             if (commit) cb?.Invoke(t);
             if (!IsDisposed) { Focus(); Invalidate(); }
         }

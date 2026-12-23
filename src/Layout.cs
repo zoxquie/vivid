@@ -39,7 +39,14 @@ namespace Vivid
     public abstract class Row : Widget
     {
         public float H = 52;
+        /// <summary>What it's called and what it says under that, for the search.</summary>
+        public string Name = ""; public Func<string> Words;
         public abstract void Layout(RectangleF r);
+        public override void Paint(Graphics g)
+        {
+            float t = Name.Length == 0 ? 0 : Finder.Shine(this); if (t > 0) { var r = RectangleF.Inflate(Bounds, 10 * S, -2 * S); Theme.FillRound(g, r, 11 * S, Theme.WithAlpha(Theme.Accent, (int)(34 * t))); Theme.StrokeRound(g, r, 11 * S, Theme.WithAlpha(Theme.Accent, (int)(220 * t)), 1.6f * S); }
+            base.Paint(g);
+        }
         /// <summary>How tall it is at this width. Rows with text that wraps say so here.</summary>
         public virtual float Measure(float width) => H * S;
     }
@@ -79,7 +86,7 @@ namespace Vivid
         public SliderRow(string label, double min, double max, double def, double step, Func<double> get, Action<double> set,
             Func<double, string> format, SliderLook look = SliderLook.Neutral, Color? tint = null, Func<bool> enabled = null, Func<string> noteFn = null)
         {
-            name = Add(new Label { Text = label, Font = Theme.F(14), ColorFn = () => enabled == null || enabled() ? Theme.Text : Theme.TextDim });
+            Name = label; name = Add(new Label { Text = label, Font = Theme.F(14), ColorFn = () => enabled == null || enabled() ? Theme.Text : Theme.TextDim });
             Slider = Add(new Slider { Min = min, Max = max, Default = def, Step = step, Get = get, Set = set, Look = look, EnabledWhen = enabled, Format = format, FillFrom = look == SliderLook.Accent ? min : (double?)null });
             reset = Add(new ResetButton { Changed = () => Math.Abs(get() - def) > step / 2, OnClick = () => set(def), Tint = tint ?? Theme.Text, EnabledWhen = enabled });
             value = Add(new ValueBox
@@ -134,7 +141,7 @@ namespace Vivid
 
         public ControlRow(string t, Func<string> d, Widget control, float w, float h = 36)
         {
-            title = Add(new Label { Text = t, Font = Theme.F(14) });
+            Name = t; Words = d; title = Add(new Label { Text = t, Font = Theme.F(14) });
             if (d != null) desc = Add(new Label { TextFn = d, Font = Theme.F(12.5f), Color = Theme.TextMuted, Wrap = true, VCenter = false });
             Control = Add(control);
             controlW = w; controlH = h;
@@ -197,7 +204,7 @@ namespace Vivid
     {
         readonly List<Swatch> dots = new List<Swatch>(); readonly string title;
         public PaletteRow(string title, (string name, int rgb)[] choices, Func<int> get, Action<int> set)
-        {
+        { Name = title;
             this.title = title; H = 82;
             foreach (var (name, rgb) in choices) { int v = rgb; dots.Add(Add(new Swatch { Color = v < 0 ? Theme.Mix(Theme.Accent, Theme.Surface2, .55f) : Backdrops.Rgb(v), Hint = name, SelectedWhen = () => get() == v, OnClick = () => set(v) })); }
             bool Own() => choices.All(c => c.rgb != get());
@@ -346,7 +353,7 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button power, wMin, wMax, wClose, update;
+        Button power, wMin, wMax, wClose, update; public FinderBar Find;
         Panel pill;
         static AppController Ctl => Ui.Form.Ctl;
 
@@ -354,6 +361,7 @@ namespace Vivid
         {
             Children.Clear();
             pill = Add(new Panel { Painter = PaintPill });
+            Find = Add(Find ?? new FinderBar());
             power = Add(new PowerButton { Icon = Icons.Power, Style = BtnStyle.Subtle, IconSize = 19, OnClick = () => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn) });
             power.IconColorFn = () => Ctl.Settings.FiltersOn ? Theme.Green : Theme.Red;
             update = Add(new Button { Text = "Restart to update", Icon = Icons.Reset, IconSize = 15, Style = BtnStyle.Primary, Radius = 10, Hint = "A new version of " + AppInfo.Name + " is installed", OnClick = Updater.RestartNow });
@@ -416,9 +424,10 @@ namespace Vivid
                 update.Bounds = new RectangleF(edge - 10 * S - uw, cy - 18 * S, uw, 36 * S);
                 edge = update.Bounds.X;
             }
-            float pw = Math.Min(300 * S, Math.Max(150 * S, edge - 12 * S - (left + 20 * S)));
+            float room = edge - 12 * S - (left + 20 * S), pw = Math.Min(300 * S, Math.Max(150 * S, room > 380 * S ? room * .42f : room - 56 * S));
             pill.Bounds = new RectangleF(edge - 12 * S - pw, cy - sq / 2, pw, sq);
             pill.Visible = pill.Bounds.X > left + 10 * S;
+            float x = Math.Max(left, Ui.Form.Ctl.Settings.Look.SideRight ? 0 : SideBar.Width(Ui.Form.ClientSize.Width) + 24 * S), end = pill.Visible ? pill.Bounds.X : edge; Find.Bounds = new RectangleF(x, cy - sq / 2, Math.Min(380 * S, end - 14 * S - x), sq); Find.Visible = Find.Bounds.Width > 90 * S;
         }
 
         public RectangleF PillRect => pill != null && pill.Visible ? pill.Bounds : RectangleF.Empty;
@@ -479,6 +488,10 @@ namespace Vivid
     {
         protected RectangleF Card;
         protected float W = 440, Hh = 220;
+        /// <summary>A click next to it closes it. For things that are only an offer or a look.</summary>
+        protected bool Loose; bool outside;
+        public override void MouseDown(PointF p, MouseButtons b) => outside = Loose && b == MouseButtons.Left && !Card.Contains(p);
+        public override void MouseUp(PointF p, bool inside, MouseButtons b) { if (outside && !Card.Contains(p)) Ui.Form.CloseDialog(); outside = false; }
         public abstract void Build();
         public virtual void Opened() { }
         public virtual void Accept() { }

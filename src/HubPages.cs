@@ -212,6 +212,8 @@ namespace Vivid
                 rec.AddRow(new ControlRow(why?.Title ?? HistoryPage.Day(last), () => (last.HasFps ? Math.Round(last.Fps) + " FPS on average, " + Math.Round(last.Low) + " at its slowest. " : "") + (why != null && !why.Good ? why.Fix : ""), new Button { Text = "See it", Style = BtnStyle.Secondary, OnClick = () => { Ui.Form.ShowPage(PageId.History); (Ui.Form.CurrentPage as HistoryPage)?.Newest(); } }, 96, 36));
             }
 
+            var wk = Recap.Make(Ctl.History.All, Ctl.Settings.Aim.Scores, Native.IsWindows ? DateTime.Now : Now); if (!wk.Empty) { var week = Card(0, "Your week", wk.Dates, Icons.Clock, Theme.Green); week.AddRow(new ControlRow(Recap.Hours(wk.Total) + " played", () => wk.Games.Count == 0 ? "" : "Mostly " + GameWatch.Pretty(wk.Games[0].game) + ". Your best moments on one card to share.", new Button { Text = "Show it", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new RecapDialog()) }, 96, 36)); }
+
             var share = Card(1, "Share", "Setup codes", Icons.Link, Theme.Blue);
             share.AddRow(new CodesRow());
         }

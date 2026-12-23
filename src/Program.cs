@@ -109,7 +109,7 @@ namespace Vivid
                 float scale = 1f;
                 try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f; } catch { }
                 Theme.Dpi = Math.Max(1f, scale);
-                var settings = Storage.Load();
+                bool restored = Backup.Finish(); var settings = Storage.Load();
                 Theme.Apply(settings.Look);
                 ctl = new AppController(settings);
 
@@ -124,6 +124,7 @@ namespace Vivid
                 Mover.SyncVersion();
                 Mover.Start(ctl);
                 if (args.Contains("--moved")) form.Shown += (o, e) => form.ShowToast("Welcome to " + AppInfo.Name + ". Your settings came along");
+                if (restored) form.Shown += (o, e) => form.ShowToast("Your backup is back in place");
                 try { Application.Run(form); }
                 finally
                 {

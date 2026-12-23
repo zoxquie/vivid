@@ -28,7 +28,7 @@ $CSC -nologo -noconfig -nostdlib -unsafe+ -langversion:latest -optimize+ -warn:4
   -win32icon:assets/batware.ico -win32manifest:src/app.manifest \
   -r:$REF/mscorlib.dll -r:$REF/System.dll -r:$REF/System.Core.dll \
   -r:$REF/System.Drawing.dll -r:$REF/System.Windows.Forms.dll \
-  -r:$REF/System.Web.Extensions.dll -r:$REF/Facades/System.ValueTuple.dll \
+  -r:$REF/System.Web.Extensions.dll -r:$REF/System.IO.Compression.dll -r:$REF/System.IO.Compression.FileSystem.dll -r:$REF/Facades/System.ValueTuple.dll \
   "${RES[@]}" src/*.cs
 
 echo "Built bin/Vivid.exe (Batware)"
