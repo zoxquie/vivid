@@ -225,7 +225,8 @@ float4 PS_Silk(V i) : SV_Target
 // a few quiet stars; the backgrounds below only put them where there's sky
 float Sky(float2 p)
 {
-    float c = 0, u = min(1, Res.y / 640); // smaller and fainter in small pictures [loop] for (int k = 0; k < 2; k++) { float s = 15 + k * 11; float2 q = p * s + k * 13.7, id = floor(q), o = h2(id + k * 71); float d = length(q - id - .12 - .76 * o) / s * Res.y, r = (.7 + o.x * o.x) * u; c += u * u * step(.62, h1(id + 5)) * (.6 + .4 * sin(Time * (.5 + o.x) + o.y * 40)) * (smoothstep(r + .9, r - .4, d) * .75 + exp(-d) * .12); }
+    float c = 0, u = min(1, Res.y / 640); // smaller and fainter in small pictures
+    [loop] for (int k = 0; k < 2; k++) { float s = 15 + k * 11; float2 q = p * s + k * 13.7, id = floor(q), o = h2(id + k * 71); float d = length(q - id - .12 - .76 * o) / s * Res.y, r = (.7 + o.x * o.x) * u; c += u * u * step(.62, h1(id + 5)) * (.6 + .4 * sin(Time * (.5 + o.x) + o.y * 40)) * (smoothstep(r + .9, r - .4, d) * .75 + exp(-d) * .12); }
     return c;
 }
 // soft colors flowing into each other, nothing else
