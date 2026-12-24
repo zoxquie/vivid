@@ -31,6 +31,8 @@ namespace Vivid
                 return Look.Kind + "|" + Look.Detail + "|" + string.Join(",", c.Select(x => x.ToArgb())) + "|" + Dark.ToArgb() + "|" + (int)Bounds.Width + "x" + (int)Bounds.Height;
             }
 
+            // once its picture is there it's drawn once and copied, there can be thirty of these on a page
+            protected override string CacheKey() { pics.TryGetValue(Key(), out var pic); return pic == null && Icon == null && Ui.Form.Comp != null ? null : RenderCache.Key("look", Key(), Scene.IdOf(pic), Name, Icon == null ? "" : Icon.Method.Name, Q(Anim.To(this, "on", On() ? 1 : 0, 14f)), Q(HoverT), Q(Anim.To(this, "pic", pic != null ? 1 : 0, 8f)), Theme.Accent); }
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds; float t = Anim.To(this, "on", On() ? 1 : 0, 14f), h = HoverT, rad = 13 * S;

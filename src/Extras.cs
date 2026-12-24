@@ -254,13 +254,15 @@ namespace Vivid
     public sealed class ExtrasPage : FlowPage
     {
         static ExtraSettings T => Ctl.Settings.Extras;
-        public ExtrasPage() { Title = "Notes & timers"; Subtitle = "Small panels over your game: a list for the wipe, timers for crates, and the song that's playing."; }
+        public ExtrasPage() { Title = "Notes & timers"; Subtitle = "Small panels over your game: a to-do list, timers, and the song that's playing."; }
         static void Edited() { Ctl.Extras.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }
 
         /// <summary>The three panels on a picture of the game.</summary>
         sealed class Stage : Widget
         {
             public void Layout(RectangleF r) => Bounds = r;
+            protected override string CacheKey() => RenderCache.Key("extrastage", Scene.IdOf(Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0])), Bounds.Width, Bounds.Height, T.Notes, T.Music, T.HideDone, T.Back, Extras.SizeOf(T, "notes"), Extras.SizeOf(T, "timers"), Extras.SizeOf(T, "music"), string.Join("/", T.Lines.Select(l => l.Text + l.Done)), T.Timers?.Count > 0 ? T.Timers[0].Name + T.Timers[0].Seconds : "", Theme.Accent);
+            protected override bool CacheSnap => true; protected override float CachePad => 2 * S;
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds; Theme.FillRound(g, r, 20 * S, Theme.Surface); var st = g.Save(); using (var clip = Theme.Round(r, 20 * S)) g.SetClip(clip, CombineMode.Intersect); Scene.DrawCover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r); using (var b = new SolidBrush(Theme.Black(60))) g.FillRectangle(b, r);

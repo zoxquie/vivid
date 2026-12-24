@@ -114,6 +114,11 @@ namespace Vivid
                 var mo = new MontageDialog(null); Shot("montage-pick", () => { form.ShowPage(PageId.Clips); form.OpenDialog(mo); mo.Demo(Cl(), 0, null); }); form.CloseDialog(); s.Clips.Montage.Shape = 1; s.Clips.Montage.Whole = true; s.Clips.Montage.Music = "Night drive.mp3"; mo = new MontageDialog(null); Shot("montage", () => { form.OpenDialog(mo); mo.Demo(Cl(), 1, P_("desert")); }); form.CloseDialog(); s.Clips.Montage = new MontageChoice();
                 var keep = ctl.History.All.ToList(); ctl.History.All.Clear(); long t0 = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; for (int i = 0; i < 9; i++) ctl.History.All.Add(new Session { Game = "RustClient", Start = t0 - (9 - i) * 86400, Seconds = 4000, Fps = i < 3 ? 141 - i : i < 6 ? 139 + i : 121 + i % 2, Low = 80, W = 2560, H = 1440, Build = i < 3 ? "1" : "2", Driver = i < 6 ? "NVIDIA 566.14" : "NVIDIA 566.36", Windows = i < 8 ? "26100.2605" : "26100.2894", Line = Enumerable.Range(0, 60).Select(k => 120 + k % 7 * 3).ToList() }); Shot("changes", () => { form.ShowPage(PageId.History); ((HistoryPage)form.CurrentPage).Newest(); }); ctl.History.All.Clear(); ctl.History.All.AddRange(keep);
             }
+            {
+                void Home_() { form.ShowPage(PageId.Home); var h = (HomePage)form.CurrentPage; h.Rebuild(); for (int i = 0; i < 2; i++) { using (var b = new Bitmap_(form.ClientSize.Width, form.ClientSize.Height)) using (var g0 = System.Drawing.Graphics.FromImage(b)) h.Paint(g0); for (int k = 0; k < 200 && !Covers.Idle; k++) System.Threading.Thread.Sleep(25); System.Windows.Forms.Application.DoEvents(); } }
+                s.Todo.At = 1; Shot("home-clean", Home_); s.Todo.Items = Todo.Make(((BoostPage)form.PageOf(PageId.Boost)).Findings ?? PcCheck.Look(new PcFacts { Sticks = { new MemoryStick { Bytes = 16L << 30, Slot = "DIMM_A2", Now = 2133, Rated = 2133, Part = "CMK32GX4M2E3200C16" } }, Memory = 16L << 30, UpHours = 270, Game = "Rust", GameDrive = "D:", GameFree = 18L << 30 }, new DateTime(2026, 12, 22)), new GearNote[0], 7, 4);
+                Shot("home-full", Home_);
+            }
             Shot("share", () => { form.ShowPage(PageId.Home); form.OpenDialog(new ShareDialog()); });
             form.CloseDialog();
             Front("RustClient");

@@ -204,7 +204,7 @@ namespace Vivid
             public override void MouseUp(PointF p, bool inside, MouseButtons b) { if (held != null) P.Edited(held); held = null; }
             protected override void PaintSelf(Graphics g)
             {
-                Theme.Card(g, Bounds, 20); var r = Pic; var st = g.Save(); using (var c = Theme.Round(r, 12 * S)) g.SetClip(c, CombineMode.Intersect); Scene.DrawCover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r); using (var b = new SolidBrush(Theme.Black(P.All.Count == 0 ? 120 : 40))) g.FillRectangle(b, r); g.Restore(st); Theme.StrokeRound(g, r, 12 * S, Theme.White(40), Math.Max(1, S));
+                Theme.Card(g, Bounds, 20); var r = Pic; Scene.Cover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r, 12 * S, P.All.Count == 0 ? 120 : 40); Theme.StrokeRound(g, r, 12 * S, Theme.White(40), Math.Max(1, S));
                 if (P.All.Count == 0) { Theme.Txt(g, "Nothing is pinned yet", Theme.F(18, semibold: true), Color.White, new RectangleF(r.X, r.Y + r.Height / 2 - 26 * S, r.Width, 28 * S), Theme.H.Center); Theme.Txt(g, "Pick an open window below. It shows up here, to drag where you want it.", Theme.F(13), Theme.White(190), new RectangleF(r.X, r.Y + r.Height / 2 + 4 * S, r.Width, 22 * S), Theme.H.Center); return; }
                 foreach (var p in P.All)
                 {

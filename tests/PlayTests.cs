@@ -43,7 +43,7 @@ static class PlayTests
             var all = Library.All(found.Concat(new[] { G("Rust again", "RustClient", "steam://rungameid/1") })); Check(all.Count == 5 && Library.Tidy(all).Count == 4, "a game whose program isn't known can still be started, but gets no setup");
         }
         finally { try { Directory.Delete(root, true); } catch { } }
-        var now = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc); Check(ShelfGame.Since(now.AddHours(-2), now) == "today" && ShelfGame.Since(now.AddHours(-20), now) == "yesterday" && ShelfGame.Since(now.AddDays(-20), now) == "2 weeks ago" && ShelfGame.Since(now.AddDays(-300), now) == "February 2026" && ShelfGame.Since(default, now) == "", "when, in words"); Check(ShelfGame.Played(0) == "" && ShelfGame.Played(35) == "35 min" && ShelfGame.Played(90) == "1.5 h" && ShelfGame.Played(72030) == "1,200 h", "how long, in words");
+        var now = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc); Check(ShelfGame.Since(now.AddHours(-2), now) == "today" && ShelfGame.Since(now.AddHours(-20), now) == "yesterday" && ShelfGame.Since(now.AddDays(-20), now) == "2 weeks ago" && ShelfGame.Since(now.AddDays(-300), now) == "Feb 2026" && ShelfGame.Since(default, now) == "", "when, in words"); Check(ShelfGame.Played(0) == "" && ShelfGame.Played(35) == "35 min" && ShelfGame.Played(90) == "1.5 h" && ShelfGame.Played(72030) == "1,200 h", "how long, in words");
         var s = new ShelfSettings { Sort = 9, Size = -4, Hidden = null }; s.Sanitize(); Check(s.Sort == 2 && s.Size == 0 && s.Hidden.Count == 0, "strange library settings are cleaned"); Check(Covers.OwnFile("a") != Covers.OwnFile("b") && !Path.GetFileName(Covers.OwnFile("steam://rungameid/1")).Contains(":"), "your own covers get safe file names");
     }
 

@@ -251,7 +251,7 @@ namespace Vivid
             int my = ++job; string dir = T.Place; int n = show; if (!Native.IsWindows) return;
             BoostPage.Work(() => { List<ClipFile> l; int t = 0; try { l = ClipFile.In(dir, n, out t); } catch { l = new List<ClipFile>(); } return () => { if (my != job) { foreach (var f in l) f.Picture?.Dispose(); return; } foreach (var f in files) f.Picture?.Dispose(); files = l; total = t; if (Ui.Form.Current == PageId.Clips) Rebuild(); }; });
         }
-        public static void Demo(List<ClipFile> l) { files = l; total = l.Count; }
+        public static void Demo(List<ClipFile> l) { files = l; total = l.Count; HomePage.DemoClips(l); }
 
         static string Size(double bytes) => bytes < 1e9 ? Math.Round(bytes / 1e6) + " MB" : (bytes / 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
         static string Length(double s) => s <= 0 ? "" : (int)(s + .5) / 60 + ":" + ((int)(s + .5) % 60).ToString("00");
@@ -292,11 +292,13 @@ namespace Vivid
             public Tile(ClipFile f, Action<PointF> menu) { this.f = f; this.menu = menu; if (menu != null) more = Add(new Button { Icon = Icons.More, Style = BtnStyle.Ghost, IconSize = 18, Radius = 9, Hint = "Trim, copy, rename…", OnClick = () => menu(new PointF(more.Bounds.X, more.Bounds.Bottom + 4 * S)) }); }
             public override void Paint(Graphics g) { Place(); base.Paint(g); } public override Widget HitTest(PointF p) { Place(); return base.HitTest(p); } void Place() { if (more != null) more.Bounds = new RectangleF(Bounds.Right - 42 * S, Bounds.Bottom - 41 * S, 32 * S, 32 * S); }
             public override bool Interactive => true; public override void Click() => Open(f); public override void RightClick(PointF p) => menu?.Invoke(p); public override string Tooltip => "Click to play";
+            protected override string CacheKey() => RenderCache.Key("clip", f.Name, Scene.IdOf(f.Picture), f.Seconds, HistoryPage.Day(f.When), f.Bytes, Q(HoverT), Bounds.Width, Bounds.Height, more != null, Theme.Accent);
+            protected override bool CacheSnap => true; protected override float CachePad => 2 * S;
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds; float h = HoverT; var pic = new RectangleF(r.X, r.Y, r.Width, r.Height - 50 * S); Theme.FillRound(g, r, 14 * S, Theme.Surface);
                 var st = g.Save(); using (var clip = Theme.Round(r, 14 * S)) g.SetClip(clip, CombineMode.Intersect);
-                if (f.Picture != null) { var im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBilinear; Scene.DrawCover(g, f.Picture, pic); g.InterpolationMode = im; } else { using (var b = Theme.Gradient(pic, Theme.WithAlpha(Theme.Accent, 40), Theme.WithAlpha(Theme.Accent, 8), 60f)) g.FillRectangle(b, pic); float s = 30 * S; Icons.Film(g, new RectangleF(pic.X + (pic.Width - s) / 2, pic.Y + (pic.Height - s) / 2, s, s), Theme.TextDim); }
+                if (f.Picture != null) Scene.Cover(g, f.Picture, pic, 0); else { using (var b = Theme.Gradient(pic, Theme.WithAlpha(Theme.Accent, 40), Theme.WithAlpha(Theme.Accent, 8), 60f)) g.FillRectangle(b, pic); float s = 30 * S; Icons.Film(g, new RectangleF(pic.X + (pic.Width - s) / 2, pic.Y + (pic.Height - s) / 2, s, s), Theme.TextDim); }
                 if (h > 0) { using (var b = new SolidBrush(Theme.Black((int)(90 * h)))) g.FillRectangle(b, pic); float s = 40 * S; using (var b = new SolidBrush(Theme.White((int)(235 * h)))) { float cx = pic.X + pic.Width / 2, cy = pic.Y + pic.Height / 2; g.FillPolygon(b, new[] { new PointF(cx - s * .28f, cy - s * .38f), new PointF(cx + s * .42f, cy), new PointF(cx - s * .28f, cy + s * .38f) }); } }
                 string len = Length(f.Seconds); if (len.Length > 0) { var sz = Theme.Measure(len, Theme.F(12, true)); var b = new RectangleF(pic.Right - sz.Width - 22 * S, pic.Bottom - 29 * S, sz.Width + 14 * S, 21 * S); Theme.FillRound(g, b, 6 * S, Theme.Black(170)); Theme.Txt(g, len, Theme.F(12, semibold: true), Color.White, b, Theme.H.Center); }
                 g.Restore(st); Theme.StrokeRound(g, r, 14 * S, Theme.Mix(Theme.Border, Theme.Accent, h * .6f), Math.Max(1, S));

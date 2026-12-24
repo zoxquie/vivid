@@ -149,6 +149,7 @@ Settings|0|Colors|Main color|accent theme
 Settings|0|Colors|Second color, for fades|
 Settings|0|Colors|Small text brightness|
 Settings|0|Layout|Groups|sidebar categories tabs
+Settings|0|Layout|Open groups|sidebar collapse expand accordion one at a time
 Settings|0|Layout|First page when it opens>Open on|
 Settings|0|Layout|Page names|sidebar icons compact
 Settings|0|Layout|Pages in the side bar|
@@ -239,6 +240,7 @@ Settings|2|Safety|Back up now|backup save settings export file
 Settings|2|Safety|Every week by itself|automatic backup copy
 Settings|2|Safety|Go back to a backup|restore import undo settings
 Settings|2|Help|Check that everything works|self-test diagnose problem broken not working report
+Settings|2|Help|Keys in this window|keyboard shortcuts hotkeys tab back forward f1
 Settings|2|Help|Set up Batware|first start welcome tour wizard popup
 Auto|0||Switch when it gets dark|night automatic day
 Auto|0||Night profile|dark filter

@@ -121,6 +121,9 @@ namespace Vivid
             else pageFadeAt = DateTime.UtcNow;
         }
 
+        /// <summary>The top of something that scrolls, once it has scrolled.</summary>
+        public void FadeEdge(RectangleF r, float strength, Graphics g) { if (comp == null || g != comp.Layer) return; var v = g.VisibleClipBounds; comp.FadeTop(Rectangle.Round(r), Rectangle.Ceiling(v), strength); }
+
         void PaintGpu(Rectangle clip)
         {
             var size = ClientSize; if (size.Width < 1 || size.Height < 1) return;

@@ -454,7 +454,7 @@ namespace Vivid
         {
             Area = area;
             float top = area.Y + HeaderH * S;
-            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
+            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom + Under * S - top);
             LayoutScroll();
         }
 
@@ -482,7 +482,7 @@ namespace Vivid
             Put(secStart, 1);
             Put(secBack, 1);
             Put(secClean, 1);
-            scroll.ContentHeight = y.Max() - gap + scroll.Offset - r.Y;
+            scroll.ContentHeight = y.Max() - gap + scroll.Offset - r.Y + Under * S;
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 

@@ -530,6 +530,21 @@ namespace Vivid
         }
 
         /// <summary>Draws a bitmap to fill a rectangle, cropping the overflow (like CSS object-fit: cover).</summary>
+        sealed class Tag { public int N; }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, Tag> tags = new System.Runtime.CompilerServices.ConditionalWeakTable<Image, Tag>(); static int tagged;
+        /// <summary>A number that belongs to this picture as long as it lives, for cache keys.</summary>
+        public static int IdOf(Image img) => img == null ? 0 : tags.GetValue(img, _ => new Tag { N = ++tagged }).N;
+
+        /// <summary>The same with round corners and a dark veil, scaled once and then copied.</summary>
+        public static void Cover(Graphics g, Image img, RectangleF r, float radius, int dark = 0) => RenderCache.Draw(g, RenderCache.Key("cover", IdOf(img), radius, dark), r, gg =>
+        {
+            using (var b = new Bitmap(Math.Max(1, (int)Math.Ceiling(r.Width) + 1), Math.Max(1, (int)Math.Ceiling(r.Height) + 1), PixelFormat.Format32bppPArgb))
+            {
+                using (var bg = Graphics.FromImage(b)) { bg.InterpolationMode = InterpolationMode.HighQualityBicubic; bg.PixelOffsetMode = PixelOffsetMode.Half; DrawCover(bg, img, new RectangleF(0, 0, b.Width, b.Height)); if (dark > 0) using (var d = new SolidBrush(Theme.Black(dark))) bg.FillRectangle(d, 0, 0, b.Width, b.Height); }
+                using (var path = Theme.Round(r, radius)) using (var t = new TextureBrush(b)) { t.TranslateTransform(r.X, r.Y); gg.FillPath(t, path); }
+            }
+        }, snap: true);
+
         public static void DrawCover(Graphics g, Image img, RectangleF dest, float focusX = 0.5f, float focusY = 0.5f, float zoom = 1f)
         {
             float sa = img.Width / (float)img.Height, da = dest.Width / dest.Height;

@@ -19,10 +19,10 @@ namespace Vivid
         static readonly Dictionary<string, Entry> map = new Dictionary<string, Entry>();
         static readonly LinkedList<string> lru = new LinkedList<string>();
         static long bytes;
-        /// <summary>Memory the cache may use; the window raises it for big windows (a frame needs about 1.5× the window's pixels).</summary>
-        public static long Budget = 96L * 1024 * 1024;
+        /// <summary>Memory the cache may use; the window raises it for big windows (a page needs one to two times the window's pixels).</summary>
+        public static long Budget = 40L * 1024 * 1024;
 
-        public static void FitWindow(Size client) => Budget = Math.Max(96L * 1024 * 1024, 4L * client.Width * client.Height * 4);
+        public static void FitWindow(Size client) => Budget = Math.Max(40L * 1024 * 1024, 4L * client.Width * client.Height * 4);
 
         public static int Count => map.Count;
         public static long Bytes => bytes;

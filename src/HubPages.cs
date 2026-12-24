@@ -16,6 +16,8 @@ namespace Vivid
         public override bool Interactive => true;
         public override string Tooltip => Hint;
         public override void Click() => Toggle();
+        protected override string CacheKey() => RenderCache.Key("hub", Name, State(), Q(Anim.To(this, "on", On() ? 1 : 0, 12f)), Q(HoverT), Bounds.Width, Bounds.Height, Theme.Accent);
+        protected override float CachePad => 2 * S;
         protected override void PaintSelf(Graphics g)
         {
             float t = Anim.To(this, "on", On() ? 1 : 0, 12f), h = HoverT; var r = Bounds;
@@ -36,14 +38,19 @@ namespace Vivid
     {
         static AppController Ctl => Ui.Form.Ctl;
         readonly HomePage page;
-        readonly Button ready, play;
+        readonly Button ready, play, all; readonly ShelfGame game;
+        /// <summary>What you played before that, as covers.</summary>
+        readonly List<LibraryPage.Tile> covers = new List<LibraryPage.Tile>();
         readonly List<HubTile> tiles = new List<HubTile>();
 
         public HomeTop(HomePage p)
         {
             page = p;
             ready = Add(new Button { Text = "Game ready", Icon = Icons.Bolt, IconSize = 16, Style = BtnStyle.Primary, Hint = "Turns on your filter, crosshair and boost, and checks the PC", OnClick = () => { Ctl.GameReady(); var d = new ReadyDialog(page.MainGame); Ui.Form.OpenDialog(d); d.Look(); } });
-            play = Add(new Button { TextFn = () => "Play " + GameWatch.Pretty(page.MainGame), Icon = Icons.Play, IconSize = 15, Style = BtnStyle.Secondary, OnClick = () => GamesPage.Play(page.MainGame) });
+            game = LibraryPage.Latest; ready.Style = game != null && !LibraryPage.Running(game) ? BtnStyle.Secondary : BtnStyle.Primary;
+            play = Add(new Button { TextFn = () => "Play " + (game != null ? "" : GameWatch.Pretty(page.MainGame)), Icon = Icons.Play, IconSize = 15, Style = game != null ? BtnStyle.Primary : BtnStyle.Secondary, OnClick = () => { if (game != null) LibraryPage.Start(game.Game); else GamesPage.Play(page.MainGame); } });
+            foreach (var x in (LibraryPage.Games ?? new List<ShelfGame>()).Where(x => x != game).Take(12)) { var y = x; covers.Add(Add(new LibraryPage.Tile(y, at => LibraryPage.Menu(y, at, () => LibraryPage.Read(page.Rebuild))))); }
+            if (covers.Count > 0) all = Add(new Button { Text = "Whole library", Style = BtnStyle.Link, OnClick = () => Ui.Form.ShowPage(PageId.Library) });
             foreach (var id in Ctl.Settings.Look.Tiles?.ToArray() ?? Usual) { var t = Make(id); if (t != null) tiles.Add(Add(t)); }
         }
 
@@ -61,7 +68,7 @@ namespace Vivid
                 case "Crosshair": return T(Icons.Crosshair, () => !s.Crosshair.Picked ? "Pick one first" : s.Crosshair.On ? s.Crosshair.Name : "Off", () => s.Crosshair.On && s.Crosshair.Picked, () => { if (!s.Crosshair.Picked) Ui.Form.ShowPage(PageId.Crosshair); else Ctl.Cross.SetOn(!s.Crosshair.On); }, "The crosshair over your game");
                 case "Screen": return T(Icons.Stretch, () => Ctl.Screens.Busy ? "Switching" : Ctl.Screens.Wanted != null ? Ctl.Screens.Wanted.Name : s.Screen.Picked ? "Normal" : "Pick one first", () => Ctl.Screens.Wanted != null, () => { if (!s.Screen.Picked && Ctl.Screens.Wanted == null) Ui.Form.ShowPage(PageId.Screen); else if (Ctl.Screens.Wanted != null) ResolutionPage.SwitchTo(null, null); else ResolutionPage.SwitchTo(new ScreenMode(s.Screen.W, s.Screen.H, s.Screen.Hz), ResolutionPage.Device(Ctl)); }, "The resolution picked on the Resolution page");
                 case "Stats": return T(Icons.Pulse, () => !s.Stats.On ? "Off" : s.Stats.OnlyInGame ? "On while you play" : "On", () => s.Stats.On, () => Ctl.SetStats(!s.Stats.On), "FPS, ping and temperatures in a corner");
-                case "Quiet": return T(Icons.Speaker, () => Ctl.QuietNow ? "Only the game is loud" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down");
+                case "Quiet": return T(Icons.Speaker, () => Ctl.QuietNow ? "Only your game" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down");
                 case "Power": return T(Icons.Gauge, () => Ctl.Boost.PowerBlocked != null ? "Not on this PC" : s.BoostPower ? "On while you play" : Ctl.Runs.Power == GameChoice.On ? "On for " + GameWatch.Pretty(Ctl.Runs.Running) : "Off", () => (s.BoostPower || Ctl.Runs.Power == GameChoice.On) && Ctl.Boost.PowerBlocked == null, () => { if (Ctl.Boost.PowerBlocked == null) Ctl.SetBoostPower(!s.BoostPower); }, "High performance power plan in game");
                 case "Mute": { bool m = snd.MasterMute; return T(Icons.Speaker, () => m ? "Muted" : "On", () => !m, () => { m = !m; snd.MasterMute = m; Ui.Invalidate(); }, "Mutes the whole PC"); }
                 case "Mic": { bool m = snd.MicMute, has = snd.Mic >= 0; return T(Icons.Mic, () => !has ? "None found" : m ? "Muted" : "On", () => has && !m, () => { if (!has) return; m = !m; snd.MicMute = m; Ui.Invalidate(); }, "Mutes the microphone in every app"); }
@@ -73,17 +80,23 @@ namespace Vivid
             }
         }
 
-        const float HeroH = 184, TileH = 106;
-        public static float Height => (HeroH + 16 + TileH) * S;
+        const float HeroH = 196, TileH = 104, Gap = 14;
+        static int Cols(float w) => Math.Max(4, (int)((w + Gap * S) / ((122 + Gap) * S))); static float Wide(float w) => (w - Gap * S * (Cols(w) - 1)) / Cols(w);
+        public float Measure(float w) => (HeroH + 16 + TileH) * S + (covers.Count == 0 ? 0 : 52 * S + Wide(w) * 1.5f + 46 * S);
 
         public void Layout(RectangleF r)
         {
             Bounds = r;
-            float y = r.Y + (HeroH - 24 - 42) * S, x = r.X + 28 * S;
-            ready.Bounds = new RectangleF(x, y, 150 * S, 42 * S);
-            float pw = Theme.Measure("Play " + GameWatch.Pretty(page.MainGame), Theme.F(13.5f, true)).Width + 58 * S;
-            play.Visible = page.MainGame.Length > 0 && Ctl.Runs.Running.Length == 0 && GameLauncher.CommandFor(Ctl.Runs.SetupFor(page.MainGame)) != null;
-            play.Bounds = new RectangleF(ready.Bounds.Right + 10 * S, y, pw, 42 * S);
+            float y = r.Y + (HeroH - 24 - 42) * S, x = r.X + 28 * S; bool on = Ctl.Runs.Running.Length > 0;
+            play.Visible = !on && (game != null || page.MainGame.Length > 0 && GameLauncher.CommandFor(Ctl.Runs.SetupFor(page.MainGame)) != null);
+            float pw = game != null ? 112 * S : Theme.Measure("Play " + GameWatch.Pretty(page.MainGame), Theme.F(13.5f, true)).Width + 58 * S;
+            if (game != null && play.Visible) { play.Bounds = new RectangleF(x, y, pw, 42 * S); x = play.Bounds.Right + 10 * S; }
+            ready.Bounds = new RectangleF(x, y, 146 * S, 42 * S); if (game == null) play.Bounds = new RectangleF(ready.Bounds.Right + 10 * S, y, pw, 42 * S);
+            if (covers.Count > 0)
+            {
+                float cy = r.Y + (HeroH + 16 + TileH + 16) * S; int n = Cols(r.Width); float cw = Wide(r.Width); all.Bounds = new RectangleF(r.Right - 116 * S, cy + 2 * S, 116 * S, 28 * S);
+                for (int i = 0; i < covers.Count; i++) { covers[i].Visible = i < n; covers[i].Bounds = new RectangleF(r.X + i * (cw + Gap * S), cy + 36 * S, cw, cw * 1.5f + 46 * S); }
+            }
             float gap = 12 * S, w = (r.Width - gap * (tiles.Count - 1)) / tiles.Count, ty = r.Y + (HeroH + 16) * S;
             for (int i = 0; i < tiles.Count; i++) tiles[i].Bounds = new RectangleF(r.X + i * (w + gap), ty, w, TileH * S);
         }
@@ -91,8 +104,14 @@ namespace Vivid
         protected override void PaintSelf(Graphics g)
         {
             var r = new RectangleF(Bounds.X, Bounds.Y, Bounds.Width, HeroH * S);
-            string run = Ctl.Runs.Running;
-            RenderCache.Draw(g, RenderCache.Key("homehero", r.Width, r.Height), RectangleF.Inflate(r, 1, 1), gg =>
+            string run = Ctl.Runs.Running; int pw = Math.Max(1, (int)r.Width), ph = Math.Max(1, (int)r.Height); var wide = game == null ? null : Covers.Get("wide|" + game.Key + "|" + pw + "x" + ph, () => Covers.Banner(game, pw, ph));
+            if (wide != null) RenderCache.Draw(g, RenderCache.Key("homewide", Scene.IdOf(wide)), RectangleF.Inflate(r, 1, 1), gg =>
+            {
+                // the game's own picture, dark where the words and the rings are
+                using (var path = Theme.Round(r, 20 * S)) { using (var t = new TextureBrush(wide)) { t.TranslateTransform(r.X, r.Y); gg.FillPath(t, path); } using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.Bg, 238), Theme.WithAlpha(Theme.Bg, 60), 0f)) { b.InterpolationColors = new ColorBlend(4) { Colors = new[] { Theme.WithAlpha(Theme.Bg, 236), Theme.WithAlpha(Theme.Bg, 150), Theme.WithAlpha(Theme.Bg, 90), Theme.WithAlpha(Theme.Bg, 150) }, Positions = new[] { 0f, .42f, .6f, 1f } }; gg.FillPath(b, path); } }
+                Theme.StrokeRound(gg, r, 20 * S, Theme.White(30), Math.Max(1, S));
+            }, snap: true);
+            else RenderCache.Draw(g, RenderCache.Key("homehero", r.Width, r.Height), RectangleF.Inflate(r, 1, 1), gg =>
             {
                 Theme.Card(gg, r, 20);
                 var st = gg.Save();
@@ -103,11 +122,12 @@ namespace Vivid
             });
             float x = r.X + 28 * S, mx = MeterX, w = mx - x - 20 * S;
             Theme.PulseDot(g, new PointF(x + 5 * S, r.Y + 35 * S), 8 * S, run.Length > 0 ? Theme.Green : Theme.TextDim, false);
-            Theme.Txt(g, run.Length > 0 ? "PLAYING" : "NO GAME OPEN", Theme.F(11, semibold: true), run.Length > 0 ? Theme.Green : Theme.TextMuted, new RectangleF(x + 18 * S, r.Y + 26 * S, w, 18 * S));
-            Theme.Txt(g, run.Length > 0 ? GameWatch.Pretty(run) : "Ready when you are", Theme.F(25, semibold: true), Theme.Text, new RectangleF(x, r.Y + 46 * S, w, 34 * S));
+            Theme.Txt(g, run.Length > 0 ? "PLAYING" : game != null ? "JUMP BACK IN" : "NO GAME OPEN", Theme.F(11, semibold: true), run.Length > 0 ? Theme.Green : Theme.TextMuted, new RectangleF(x + 18 * S, r.Y + 26 * S, w, 18 * S));
+            Theme.Txt(g, run.Length > 0 ? game != null && LibraryPage.Running(game) ? game.Game.Name : GameWatch.Pretty(run) : game != null ? game.Game.Name : "Ready when you are", Theme.F(26, semibold: true), Theme.Text, new RectangleF(x, r.Y + 46 * S, w, 36 * S));
             string sub = run.Length > 0 ? "For " + Played(DateTime.Now - Ctl.Runs.Since) + (Ctl.Runs.Setup != null && !Ctl.Runs.Setup.Empty ? ", with its own setup on" : "")
-                : page.MainGame.Length == 0 ? "Add a game to give it its own setup." : "Your setup switches on by itself when the game opens.";
-            Theme.Txt(g, sub, Theme.F(13.5f), Theme.TextMuted, new RectangleF(x, r.Y + 80 * S, w, 22 * S));
+                : game != null ? Past(game) : page.MainGame.Length == 0 ? "Add a game to give it its own setup." : "Your setup switches on by itself when the game opens.";
+            Theme.Txt(g, sub, Theme.F(13.5f), Theme.TextMuted, new RectangleF(x, r.Y + 83 * S, w, 22 * S));
+            if (covers.Count > 0) Theme.Txt(g, "Your games", Theme.F(17, semibold: true), Theme.Text, new RectangleF(Bounds.X + 2 * S, Bounds.Y + (HeroH + 16 + TileH + 18) * S, 300 * S, 26 * S));
 
             var m = page.Meter; float pad = 16 * S, gap = 10 * S, gw = (r.Right - pad - mx - 2 * gap) / 3;
             double mem = m.MemoryTotal == 0 ? -1 : m.MemoryUsed / (double)m.MemoryTotal;
@@ -116,11 +136,13 @@ namespace Vivid
             Gauge(g, new RectangleF(mx + 2 * (gw + gap), r.Y + pad, gw, r.Height - 2 * pad), "Memory", m.MemoryTotal == 0 ? "" : (m.MemoryUsed / 1073741824.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB", mem, page.Mems, mem > .9);
         }
 
+        static string Past(ShelfGame x) { string p = ShelfGame.Played(x.Minutes), l = ShelfGame.Since(x.Last, HomePage.Now); return p.Length > 0 && l.Length > 0 ? p + "  ·  last played " + l : p.Length > 0 ? p + " played" : l.Length > 0 ? "Last played " + l : "Not played yet"; }
+
         /// <summary>A ring with the number in it, its name, and the last minute as a soft line along the bottom.</summary>
         static void Gauge(Graphics g, RectangleF r, string name, string more, double v, List<float> past, bool warn)
         {
             var c = warn ? Theme.Amber : Theme.Accent;
-            Theme.FillRound(g, r, 14 * S, Theme.Black(70));
+            Theme.FillRound(g, r, 14 * S, Theme.Black(110));
             if (past.Count > 1)
             {
                 float lh = 18 * S; var pts = new PointF[past.Count]; for (int i = 0; i < pts.Length; i++) pts[i] = new PointF(r.Right - (pts.Length - 1 - i) * r.Width / (HomePage.Past - 1f), r.Bottom - 3 * S - past[i] * lh);
@@ -188,10 +210,27 @@ namespace Vivid
 
         protected override void BuildCards()
         {
-            var top = SetTop(new HomeTop(this), w => HomeTop.Height, null);
-            TopLayout = top.Layout;
+            Covers.Family = Theme.F(14).Name; var top = SetTop(new HomeTop(this), w => 0, null);
+            TopHeight = top.Measure; TopLayout = top.Layout;
 
-            var games = Card(0, "Games", "Your games", Icons.Pad, Theme.Accent);
+            var todo = Ctl.Settings.Todo; var open = todo.Left(); if (open.Count > 0)
+            {
+                var look = Card(0, "This PC", open.Count == 1 ? "One thing to improve" : open.Count + " things to improve", Icons.Search, open[0].Level == 2 ? Theme.Red : Theme.Amber);
+                foreach (var i in open.Take(more ? 30 : 3)) { var x = i; look.AddRow(new TodoRow(x, () => { todo.Skip.Add(x.Id); Ctl.SaveSoon(); Rebuild(); Ui.Form.ShowToast("Left alone. It won't come back"); })); }
+                if (open.Count > 3) look.AddRow(new ControlRow(more ? "That's all of them" : open.Count - 3 == 1 ? "One more" : open.Count - 3 + " more", null, new Button { Text = more ? "Fewer" : "Show all", Style = BtnStyle.Ghost, OnClick = () => { more = !more; Rebuild(); } }, 96, 34));
+            }
+            else if (todo.At > 0) { var look = Card(0, "This PC", "Nothing to improve", Icons.Check, Theme.Green); look.AddRow(new ControlRow("Everything looks good", () => "Windows, your drives, your screen and your gear are set up well for games.", new Button { Text = "Look closer", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Boost) }, 116, 36)); }
+
+            if (Ctl.Settings.Welcomed && Ctl.Settings.News != Seven)
+            {
+                var news = Card(1, "New in 7", "Good to know", Icons.Star, Theme.Accent);
+                news.AddRow(new ControlRow("Just start typing", () => "Any letter searches the whole app. F1 shows every other key.", new Button { Text = "Keys", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new ShortcutsDialog()) }, 96, 36));
+                news.AddRow(new ControlRow("Keep your favorites at the top", () => "Right-click a page in the side bar.", new Label(), 1, 1));
+                news.AddRow(new ControlRow("Go back", () => "With the arrow next to the search bar, Alt+← or your mouse's side button.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
+            }
+            if (newest.Count > 0) { var cl = Card(1, "Clips", "Your newest", Icons.Film, Theme.Red); cl.AddRow(new ClipStrip(newest.Take(2).ToList())); cl.AddRow(new ControlRow("All your clips", () => "Trim them, or put a few together with music.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Clips) }, 96, 36)); }
+
+            var games = Card(0, "Games", "What each game gets", Icons.Pad, Theme.Accent);
             foreach (var g in Ctl.Settings.Games.Take(4))
             {
                 var name = g;
@@ -224,15 +263,24 @@ namespace Vivid
         public override void Paint(Graphics g)
         {
             if (!timer.Enabled && Native.IsWindows) { timer.Start(); Tick(); }
+            if (away) { away = false; if (Native.IsWindows) Arrive(); }
             base.Paint(g);
         }
-        string shape = "";
+        string shape = ""; bool more, away = true; static List<ClipFile> newest = new List<ClipFile>(); static int clipJob;
+        const string Seven = "7"; public static void DemoClips(List<ClipFile> l) => newest = l;
+        /// <summary>The page is in front again: see what's new, away from the window's thread.</summary>
+        void Arrive()
+        {
+            void Again() { if (Ui.Form != null && !Ui.Form.IsDisposed && Ui.Form.Current == PageId.Home) Rebuild(); }
+            LibraryPage.Read(Again); Todo.Look(Ctl, Again); int my = ++clipJob; string dir = Ctl.Settings.Clips.Place;
+            BoostPage.Work(() => { List<ClipFile> l; try { l = ClipFile.In(dir, 2, out _); } catch { l = new List<ClipFile>(); } return () => { string K(List<ClipFile> x) => string.Join("|", x.Select(f => f.Path + (f.Picture != null))); if (my != clipJob || K(l) == K(newest)) { foreach (var f in l) f.Picture?.Dispose(); return; } foreach (var f in newest) f.Picture?.Dispose(); newest = l; Again(); }; });
+        }
         public override void Refreshed()
         {
             string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running + Ctl.History.All.Count;
             if (s != shape) { shape = s; Rebuild(); }
         }
-        public override void Left() => timer.Stop();
+        public override void Left() { timer.Stop(); if (away) return; away = true; Covers.Unload(); }
         public override void Release() { timer.Dispose(); Gpu.Dispose(); }
     }
 
@@ -293,6 +341,7 @@ namespace Vivid
             }
         }
 
+        static string Upper(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s.Substring(1);
         public static string Summary(AppController c, GameSetup g)
         {
             var l = new List<string>();
@@ -305,7 +354,7 @@ namespace Vivid
             if (g.Speaker.Length > 0) l.Add("own headset"); if (g.Pointer > 0 || g.NoAccel) l.Add("own mouse settings"); if (g.Hdr != GameChoice.Keep) l.Add(g.Hdr == GameChoice.On ? "HDR" : "no HDR");
             if (g.Bass != GameChoice.Keep) l.Add(g.Bass == GameChoice.On ? "bass boost" : "no bass boost");
             if (g.Layout != null) l.Add("own layout");
-            return l.Count == 0 ? "Uses your normal filter and crosshair." : string.Join(", ", l) + ".";
+            return l.Count == 0 ? "Uses your normal filter and crosshair." : Upper(string.Join(", ", l)) + ".";
         }
 
         public static void Play(string program)
@@ -456,20 +505,12 @@ namespace Vivid
 
         sealed class Stage : Widget
         {
-            Bitmap pic, back; string key = "";
-            public void Drop() { pic?.Dispose(); back?.Dispose(); pic = back = null; key = ""; }
+            Bitmap pic; string key = "";
+            public void Drop() { pic?.Dispose(); pic = null; key = ""; }
             protected override void PaintSelf(Graphics g)
             {
                 var r = Bounds;
-                var st = g.Save();
-                using (var clip = Theme.Round(r, 18 * S)) g.SetClip(clip, CombineMode.Intersect);
-                int bw = (int)Math.Ceiling(r.Width), bh = (int)Math.Ceiling(r.Height);
-                if (back == null || back.Width != bw || back.Height != bh)
-                {
-                    back?.Dispose(); back = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    using (var bg = Graphics.FromImage(back)) { bg.InterpolationMode = InterpolationMode.HighQualityBicubic; Scene.DrawCover(bg, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), new RectangleF(0, 0, bw, bh), 0.5f, 0.5f); }
-                }
-                g.DrawImage(back, (int)r.X, (int)r.Y, bw, bh);
+                Scene.Cover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r, 18 * S); var st = g.Save(); g.SetClip(r, CombineMode.Intersect);
                 var s = T;
                 string k = string.Join(",", s.Show) + StatsOverlay.LookKey(s) + Theme.Scale;
                 Spot sp = null; Ctl.Settings.Layout?.TryGetValue("stats", out sp); k += sp?.Size;

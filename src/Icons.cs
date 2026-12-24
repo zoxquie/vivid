@@ -52,6 +52,22 @@ namespace Vivid
         public static void Live(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) { g.FillEllipse(b, Circle(r, 12, 12, 2.2f)); foreach (float d in new[] { 5.2f, 9 }) { var o = Circle(r, 12, 12, d); g.DrawArc(p, o, -50, 100); g.DrawArc(p, o, 130, 100); } } }
         public static void Dot(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(Theme.Red)) g.FillEllipse(b, Circle(r, 12, 12, 8)); }
 
+        public static void Back(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 11, 5.5f, 4.5f, 12, 11, 18.5f); Line(g, p, r, 5, 12, 19.5f, 12); } }
+        /// <summary>Sheets on top of each other: what lies over the game.</summary>
+        public static void Layers(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 12, 3.5f, 21, 8.3f, 12, 13.1f, 3, 8.3f, 12, 3.5f); Poly(g, p, r, 3, 12.4f, 12, 17.2f, 21, 12.4f); Poly(g, p, r, 3, 16.4f, 12, 21.2f, 21, 16.4f); } }
+        public static void Headset(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { g.DrawArc(p, Circle(r, 12, 12, 8.2f), 180, 180); foreach (float x in new[] { 3.8f, 16.4f }) { var a = P(r, x, 12.4f); using (var path = Theme.Round(new RectangleF(a.X, a.Y, 3.8f * U(r), 6.6f * U(r)), 1.6f * U(r))) g.DrawPath(p, path); } Poly(g, p, r, 18.6f, 19, 17.4f, 21, 13.4f, 21); }
+        }
+        public static void Chip(Graphics g, RectangleF r, Color c)
+        {
+            using (var p = MakePen(r, c)) { var a = P(r, 6, 6); using (var path = Theme.Round(new RectangleF(a.X, a.Y, 12 * U(r), 12 * U(r)), 2 * U(r))) g.DrawPath(p, path); var b = P(r, 9.8f, 9.8f); g.DrawRectangle(p, b.X, b.Y, 4.4f * U(r), 4.4f * U(r)); foreach (float d in new[] { 9.2f, 14.8f }) { Line(g, p, r, d, 3, d, 6); Line(g, p, r, d, 18, d, 21); Line(g, p, r, 3, d, 6, d); Line(g, p, r, 18, d, 21, d); } }
+        }
+        public static void Star(Graphics g, RectangleF r, Color c)
+        {
+            var l = new float[22]; for (int i = 0; i < 11; i++) { double a = -Math.PI / 2 + i * Math.PI / 5; float k = i % 2 == 0 ? 9f : 4.1f; l[2 * i] = 12 + (float)Math.Cos(a) * k; l[2 * i + 1] = 12.6f + (float)Math.Sin(a) * k; } using (var p = MakePen(r, c)) Poly(g, p, r, l);
+        }
+
         public static void Home(Graphics g, RectangleF r, Color c)
         {
             using (var p = MakePen(r, c)) { Poly(g, p, r, 3.5f, 11.5f, 12, 4, 20.5f, 11.5f); Poly(g, p, r, 6, 9.8f, 6, 20, 18, 20, 18, 9.8f); Poly(g, p, r, 10, 20, 10, 14, 14, 14, 14, 20); }

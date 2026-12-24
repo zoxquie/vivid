@@ -25,6 +25,8 @@ namespace Vivid
         }
 
         protected const float HeaderH = 74;
+        /// <summary>Pages that scroll run on to the window's edge, instead of being cut off a little above it.</summary>
+        protected const float Under = 22;
 
         /// <summary>Something changed in the app while this page is open.</summary>
         public virtual void Refreshed() { }
@@ -353,7 +355,7 @@ namespace Vivid
 
     public sealed class TopBar : Widget
     {
-        Button power, wMin, wMax, wClose, update; public FinderBar Find;
+        Button power, wMin, wMax, wClose, update, back; public FinderBar Find;
         Panel pill;
         static AppController Ctl => Ui.Form.Ctl;
 
@@ -361,6 +363,7 @@ namespace Vivid
         {
             Children.Clear();
             pill = Add(new Panel { Painter = PaintPill });
+            back = Add(new Button { Icon = Icons.Back, IconSize = 17, Style = BtnStyle.Ghost, Radius = 10, OnClick = () => Ui.Form.Walk(-1) });
             Find = Add(Find ?? new FinderBar());
             power = Add(new PowerButton { Icon = Icons.Power, Style = BtnStyle.Subtle, IconSize = 19, OnClick = () => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn) });
             power.IconColorFn = () => Ctl.Settings.FiltersOn ? Theme.Green : Theme.Red;
@@ -427,7 +430,7 @@ namespace Vivid
             float room = edge - 12 * S - (left + 20 * S), pw = Math.Min(300 * S, Math.Max(150 * S, room > 380 * S ? room * .42f : room - 56 * S));
             pill.Bounds = new RectangleF(edge - 12 * S - pw, cy - sq / 2, pw, sq);
             pill.Visible = pill.Bounds.X > left + 10 * S;
-            float x = Math.Max(left, Ui.Form.Ctl.Settings.Look.SideRight ? 0 : SideBar.Width(Ui.Form.ClientSize.Width) + 24 * S), end = pill.Visible ? pill.Bounds.X : edge; Find.Bounds = new RectangleF(x, cy - sq / 2, Math.Min(380 * S, end - 14 * S - x), sq); Find.Visible = Find.Bounds.Width > 90 * S;
+            float x = Math.Max(left, Ui.Form.Ctl.Settings.Look.SideRight ? 0 : SideBar.Width(Ui.Form.ClientSize.Width) + 24 * S), end = pill.Visible ? pill.Bounds.X : edge; back.Visible = Ui.Form.CanWalk(-1) && end - x > 300 * S; if (back.Visible) { back.Hint = "Back to " + Ui.Form.BackTo; back.Bounds = new RectangleF(x - 6 * S, cy - 19 * S, 38 * S, 38 * S); x += 38 * S; } Find.Bounds = new RectangleF(x, cy - sq / 2, Math.Min(380 * S, end - 14 * S - x), sq); Find.Visible = Find.Bounds.Width > 90 * S;
         }
 
         public RectangleF PillRect => pill != null && pill.Visible ? pill.Bounds : RectangleF.Empty;

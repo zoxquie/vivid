@@ -41,7 +41,7 @@ namespace Vivid
             // skip widgets outside the area being repainted (with room for glows)
             if (Bounds.Width > 0 && !g.VisibleClipBounds.IntersectsWith(RectangleF.Inflate(Bounds, 48 * S, 48 * S))) return;
             string key = CacheKey();
-            if (key != null) RenderCache.Draw(g, key, RectangleF.Inflate(Bounds, CachePad, CachePad), PaintSelf);
+            if (key != null) RenderCache.Draw(g, key, RectangleF.Inflate(Bounds, CachePad, CachePad), PaintSelf, CacheSnap);
             else PaintSelf(g);
             foreach (var c in Children) if (c.Visible) c.Paint(g);
         }
@@ -55,6 +55,8 @@ namespace Vivid
         protected virtual string CacheKey() => null;
         /// <summary>How far PaintSelf draws outside Bounds (glows).</summary>
         protected virtual float CachePad => 18 * S;
+        /// <summary>Big pictures sit on whole pixels, so scrolling reuses the same drawing.</summary>
+        protected virtual bool CacheSnap => false;
         /// <summary>Animation value rounded to steps that cached drawings can share.</summary>
         protected static float Q(float v) => (float)Math.Round(v * 20) / 20f;
         protected static string Id(Delegate d) => d == null ? "" : d.Method.DeclaringType?.Name + "." + d.Method.Name;
@@ -699,6 +701,9 @@ namespace Vivid
             return true;
         }
 
+        /// <summary>Scrolls that far, smoothly.</summary>
+        public void Glide(float by) { target = Math.Max(0, Math.Min(MaxOffset, target + by)); Ui.Form?.RequestAnimationFrame(); }
+
         bool bar; // dragging the scrollbar
         const float BarZone = 9;
 
@@ -745,6 +750,7 @@ namespace Vivid
             g.SetClip(new RectangleF(Bounds.X - 12 * S, Bounds.Y, Bounds.Width + 24 * S, Bounds.Height), System.Drawing.Drawing2D.CombineMode.Intersect);
             foreach (var c in Children) if (c.Visible && c.Bounds.IntersectsWith(RectangleF.Inflate(Bounds, 12 * S, 12 * S))) c.Paint(g);
             g.Restore(state);
+            if (Offset > .5f && Bounds.Height > 200 * S) Ui.Form?.FadeEdge(new RectangleF(Bounds.X - 12 * S, Bounds.Y, Bounds.Width + 24 * S, 22 * S), Offset / (26 * S), g);
             if (ContentHeight > Bounds.Height + 1)
             {
                 float trackH = Bounds.Height - 8 * S;

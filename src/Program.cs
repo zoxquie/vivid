@@ -334,6 +334,14 @@ namespace Vivid
                         Anim.BeginFrame();
                         form.PaintAll(g, size);
                     }
+                    if (Environment.GetEnvironmentVariable("BENCH") != null)
+                    {
+                        // how long this page takes the first time, once it's cached, to lay out and one scroll step
+                        double Ms(int n, Action a) { var sw = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < n; i++) a(); return sw.Elapsed.TotalMilliseconds / n; }
+                        void Draw() { using (var g = Graphics.FromImage(bmp)) { Theme.Prepare(g); Anim.BeginFrame(); form.PaintAll(g, size, background: false); } }
+                        RenderCache.Clear(); double cold = Ms(1, Draw), warm = Ms(8, Draw), lay = Ms(8, form.DoLayout); long kept = RenderCache.Bytes; double scroll = Ms(8, () => { form.CurrentPage.Wheel(-37); Draw(); });
+                        Console.WriteLine($"{name,-20} first {cold,7:F0}  again {warm,6:F1}  layout {lay,5:F1}  scroll {scroll,6:F1} ms  {kept / 1048576.0,5:F0} MB");
+                    }
                     bmp.Save(Path.Combine(dir, name + ".png"), ImageFormat.Png);
                 }
                 if (tall > 0) { size = normally; form.ClientSize = size; form.DoLayout(); }

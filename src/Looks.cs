@@ -75,12 +75,16 @@ namespace Vivid
         /// <summary>Pages under group names in the side bar, and which groups are closed.</summary>
         public bool Grouped { get; set; } = true;
         public List<string> Folded { get; set; } = new List<string>();
+        /// <summary>0: as many as fit, the ones used last first. 1: always one at a time. 2: you open and close them.</summary>
+        public int GroupsOpen { get; set; }
+        /// <summary>Pages kept at the top, under Home.</summary>
+        public List<string> Stars { get; set; } = new List<string>();
         /// <summary>The logo in the theme's color instead of white.</summary>
         public bool LogoTint { get; set; }
         /// <summary>Which switches are on the Home page, in order. Null: the usual ones.</summary>
         public List<string> Tiles { get; set; }
 
-        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Order = new List<string>(Order); c.Folded = new List<string>(Folded); c.Tiles = Tiles == null ? null : new List<string>(Tiles); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
+        public LookSettings Clone() { var c = (LookSettings)MemberwiseClone(); c.Hidden = new List<string>(Hidden); c.Order = new List<string>(Order); c.Folded = new List<string>(Folded); c.Stars = new List<string>(Stars); c.Tiles = Tiles == null ? null : new List<string>(Tiles); c.Backdrop = Backdrop.Clone(); c.MyBackdrops = MyBackdrops.Select(m => new SavedBackdrop { Name = m.Name, Look = m.Look.Clone() }).ToList(); return c; }
 
         /// <summary>The same with on-screen messages in another size.</summary>
         public LookSettings With(int osdSize) { var l = (LookSettings)MemberwiseClone(); l.OsdSize = osdSize; return l; }
@@ -95,6 +99,7 @@ namespace Vivid
             Outline = Math.Max(0, Math.Min(300, Outline)); Glows = Math.Max(0, Math.Min(200, Glows)); Pace = Math.Max(50, Math.Min(250, Pace)); SmallText = Math.Max(0, Math.Min(100, SmallText));
             Order = (Order ?? new List<string>()).Where(o => Enum.TryParse(o, out PageId _)).Distinct().ToList();
             Folded = (Folded ?? new List<string>()).Select(f => f == "Sound & keys" ? "Sound & input" : f).Where(SideBar.Groups.Contains).Distinct().ToList();
+            GroupsOpen = Math.Max(0, Math.Min(2, GroupsOpen)); Stars = (Stars ?? new List<string>()).Where(h => Enum.TryParse(h, out PageId p) && p != PageId.Home && p != PageId.Settings).Distinct().Take(8).ToList();
             if (Tiles != null) { Tiles = Tiles.Where(HomeTop.TileIds.Contains).Distinct().Take(7).ToList(); if (Tiles.Count == 0) Tiles = null; }
             Picture = Picture ?? ""; Font = Font ?? "";
             Backdrop = Backdrop ?? new BackdropSettings();

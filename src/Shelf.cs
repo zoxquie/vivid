@@ -111,11 +111,11 @@ namespace Vivid
 
         /// <summary>"412 h", "35 min", "" when it was never noted.</summary>
         public static string Played(int minutes) => minutes <= 0 ? "" : minutes < 60 ? minutes + " min" : minutes < 600 ? (minutes / 60.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " h" : (minutes / 60).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " h";
-        /// <summary>"today", "3 days ago", "March 2025".</summary>
+        /// <summary>"today", "3 days ago", "Mar 2025".</summary>
         public static string Since(DateTime utc, DateTime now)
         {
             if (utc == default) return ""; var a = Native.IsWindows ? utc.ToLocalTime() : utc; var b = Native.IsWindows ? now.ToLocalTime() : now; int d = (int)(b.Date - a.Date).TotalDays;
-            return d <= 0 ? "today" : d == 1 ? "yesterday" : d < 14 ? d + " days ago" : d < 60 ? d / 7 + " weeks ago" : a.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            return d <= 0 ? "today" : d == 1 ? "yesterday" : d < 14 ? d + " days ago" : d < 60 ? d / 7 + " weeks ago" : a.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 

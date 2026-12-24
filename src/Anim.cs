@@ -64,13 +64,25 @@ namespace Vivid
             dt = (float)Math.Max(0.001, Math.Min(0.08, (now - last).TotalSeconds));
             last = now;
             frame++;
-            if (vals.Count > 4000) { vals.Clear(); moving.Clear(); } // widgets get rebuilt; drop stale entries now and then
+            if (frame % 600 == 0) Prune();
         }
+
+        /// <summary>Lets go of widgets that weren't drawn for a while: pages get rebuilt, and their old parts would stay in memory.</summary>
+        static void Prune()
+        {
+            List<(object, string)> old = null; foreach (var kv in vals) if (frame - kv.Value.frame > 600) (old ?? (old = new List<(object, string)>())).Add(kv.Key);
+            if (old != null) foreach (var k in old) { vals.Remove(k); moving.Remove(k); }
+        }
+        public static int Held => vals.Count;
 
         public static float To(object owner, string name, float target, float speed = 16f)
         {
             var key = (owner, name);
-            if (!Enabled || !vals.TryGetValue(key, out var e)) { vals[key] = (target, frame); return target; }
+            if (!Enabled || !vals.TryGetValue(key, out var e))
+            {
+                if (!Enabled || name != "hover" || target == 0) { vals[key] = (target, frame); return target; }
+                e = (0, frame - 1); // the mouse just came: fade in, also when this one was let go of
+            }
             if (e.frame == frame) return e.v; // asked again in the same frame: don't advance twice
             float v = e.v;
             float nv = v + (target - v) * (1 - (float)Math.Exp(-speed * Pace * dt));

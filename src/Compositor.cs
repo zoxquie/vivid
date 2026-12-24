@@ -58,6 +58,18 @@ namespace Vivid
         }
 
         /// <summary>This part of the picture is finished: show it.</summary>
+        /// <summary>What's drawn in this strip gets thinner toward its top (strength 0–1), so a page slides away under its title instead of being cut. Only inside "clip", where this frame drew.</summary>
+        public unsafe void FadeTop(Rectangle r, Rectangle clip, float strength)
+        {
+            int w = layer.Width, h = layer.Height, height = r.Height, top = r.Y; r.Intersect(new Rectangle(0, 0, w, h)); r.Intersect(clip); if (r.Width <= 0 || r.Height <= 0 || strength <= 0) return;
+            layerG.Flush(System.Drawing.Drawing2D.FlushIntention.Sync); byte* all = (byte*)pin.AddrOfPinnedObject();
+            for (int y = r.Y; y < r.Bottom; y++)
+            {
+                float t = (y - top + .5f) / height; int k = (int)(256 * (1 - (1 - t) * (1 - t) * Math.Min(1, strength))); byte* p = all + (y * (long)w + r.X) * 4;
+                for (int i = r.Width * 4; i > 0; i--, p++) *p = (byte)(*p * k >> 8);
+            }
+        }
+
         public void Commit(Rectangle r)
         {
             int w = layer.Width, h = layer.Height;

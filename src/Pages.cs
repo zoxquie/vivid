@@ -690,7 +690,7 @@ namespace Vivid
         {
             Area = area;
             float top = area.Y + HeaderH * S;
-            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
+            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom + Under * S - top);
             LayoutScroll();
         }
 
@@ -699,12 +699,12 @@ namespace Vivid
             var r = scroll.Bounds;
             float gap = 16 * S, w = Area.Width, y = r.Y - scroll.Offset, cw = (w - gap) / 2;
             float below = Math.Max(secNight.MeasureHeight(cw), secGame.MeasureHeight(cw));
-            float sceneH = Math.Max(230 * S, Math.Min(340 * S, r.Height - gap - below));
+            float sceneH = Math.Max(230 * S, Math.Min(340 * S, r.Height - Under * S - gap - below));
             scene.Layout(new RectangleF(r.X, y, w, sceneH));
             y += sceneH + gap;
             secNight.Layout(new RectangleF(r.X, y, cw, below));
             secGame.Layout(new RectangleF(r.X + cw + gap, y, cw, below));
-            scroll.ContentHeight = sceneH + gap + below;
+            scroll.ContentHeight = sceneH + gap + below + Under * S;
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 
@@ -746,6 +746,7 @@ namespace Vivid
 
             var help = new Section("Help", "When something's off", Icons.Info, Theme.Accent);
             help.AddRow(new ControlRow("Check that everything works", () => "Tests clips, sound, FPS, keys, your screens and more, and gives you a report to share.", new Button { Text = "Check", Icon = Icons.Pulse, IconSize = 15, Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new SelfTestDialog()) }, 124, 38));
+            help.AddRow(new ControlRow("Keys in this window", () => "Go back, scroll, press and search without the mouse.", new Button { Text = "Show", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new ShortcutsDialog()) }, 124, 38));
             help.AddRow(new ControlRow("Set up " + AppInfo.Name, () => "Your games, how they run and how it looks, in a minute.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new WelcomeDialog()) }, 124, 38));
             sections.Add(scroll.Add(help));
 
@@ -894,6 +895,7 @@ namespace Vivid
             var bar = new Section("Layout", "Side bar and pages", Icons.Sliders, Theme.Green);
             bar.AddRow(new ControlRow("Page names", () => "Off shows only icons and leaves more room.", new Toggle { Get = () => l.SideNames, Set = v => LookEdit(x => x.SideNames = v) }, 44, 24));
             bar.AddRow(new ControlRow("Groups", () => "Pages that belong together, under a name you can click to close.", new Toggle { Get = () => l.Grouped, Set = v => LookEdit(x => x.Grouped = v) }, 44, 24));
+            bar.AddRow(new ChoiceRow("Open groups", 2, 34, 3, i => SideBar.ModeNames[i], i => l.GroupsOpen == i, i => LookEdit(x => { x.GroupsOpen = i; x.Grouped = true; })));
             bar.AddRow(new ChoiceRow("Side", 2, 34, 2, i => i == 0 ? "Left" : "Right", i => l.SideRight == (i == 1), i => LookEdit(x => x.SideRight = i == 1)));
             Button start = null;
             start = new Button { TextFn = () => SideBar.All.First(i => i.Id.ToString() == l.StartPage).Name, Icon = Icons.Chevron, IconSize = 14, Dropdown = true, Style = BtnStyle.Secondary };
@@ -906,7 +908,7 @@ namespace Vivid
             bar.AddRow(new ControlRow("Open on", () => "The page you see first.", start, 160, 38));
             var pages = SideBar.All.Where(i => i.Id != PageId.Home && i.Id != PageId.Settings && SideBar.Shown(i.Id)).ToArray();
             bar.AddRow(new ChoiceRow("Pages in the side bar", 4, 34, pages.Length, i => pages[i].Name, i => !l.Hidden.Contains(pages[i].Id.ToString()), i => LookEdit(x => { string id = pages[i].Id.ToString(); if (!x.Hidden.Remove(id)) x.Hidden.Add(id); })));
-            bar.FooterNote = () => "Right-click a page in the side bar to move it. A hidden page only leaves the side bar, what you set there keeps working.";
+            bar.FooterNote = () => "Right-click a page in the side bar to move it or keep it at the top. A hidden page only leaves the side bar, what you set there keeps working.";
             sections.Add(scroll.Add(bar));
 
             var home = new Section("Home", "Switches on the Home page", Icons.Home, Theme.Blue);
@@ -988,7 +990,7 @@ namespace Vivid
             Area = area;
             float top = area.Y + HeaderH * S;
             tabs.Bounds = new RectangleF(area.Right - 330 * S, area.Y + 6 * S, 330 * S, 38 * S);
-            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom - top);
+            scroll.Bounds = new RectangleF(area.X, top, area.Width + 12 * S, area.Bottom + Under * S - top);
             LayoutScroll();
         }
 
@@ -1009,7 +1011,7 @@ namespace Vivid
                 s.Layout(new RectangleF(r.X + c * (cw + gap), top + y[c], cw, h));
                 y[c] += h + gap;
             }
-            scroll.ContentHeight = y.Max() - gap + (groups != null && groups.Parent == scroll ? 50 * S : 0);
+            scroll.ContentHeight = y.Max() - gap + (groups != null && groups.Parent == scroll ? 50 * S : 0) + Under * S;
             if (scroll.Offset > scroll.MaxOffset) { scroll.ClampOffset(); LayoutScroll(); }
         }
 

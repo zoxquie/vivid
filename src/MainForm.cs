@@ -417,10 +417,11 @@ namespace Vivid
             EndTextEdit(true);
             CancelKeyCapture();
             foreach (var o in pages) if (o.Key != id) o.Value.Left();
-            var before = Current;
+            var before = Current; held = null;
             if (id == Current && id == PageId.Settings && !stay) id = cameFrom;
             if (Current != id) cameFrom = Current;
-            Current = id;
+            if (id != before && (before == PageId.Boost || before == PageId.Gear || before == PageId.Clean)) Todo.Stale = true;
+            Current = id; if (!walking && Visible) { trail.Note(before); trail.Note(id); }
             if (Current == PageId.Settings) Ctl.Engine.ProbeNv(); // fills in the vibrance status line
             if (Current != before) BlendPage(SideBar.IndexOf(Current) > SideBar.IndexOf(before) ? 18 : -18);
             DoLayout();
@@ -704,7 +705,7 @@ namespace Vivid
                 }
             }
             topBar.Find.List?.Paint(g);
-            dialog?.Paint(g);
+            dialog?.Paint(g); PaintHeld(g);
             PaintToast(g, size);
             PaintTooltip(g, size);
             if (WindowState == FormWindowState.Normal)
@@ -821,7 +822,8 @@ namespace Vivid
         {
             base.OnMouseDown(e); Touched();
             if (Look.Clicks) comp?.Click(e.Location);
-            var h = HitTest(e.Location);
+            if (e.Button == MouseButtons.XButton1 || e.Button == MouseButtons.XButton2) { if (Ui.Capturing == null) Walk(e.Button == MouseButtons.XButton1 ? -1 : 1); return; }
+            held = null; var h = HitTest(e.Location);
             if (Ui.Capturing != null && h != Ui.Capturing) CancelKeyCapture();
             if (edit.Visible && !editRect.Contains(e.Location) && !editPersistent) EndTextEdit(true);
             if (!edit.Visible || !editPersistent) Focus();
@@ -894,6 +896,7 @@ namespace Vivid
             if (dialog != null && dialog.TakesKeys) return true;
             if (topBar.Find.Key(keyData)) return true;
             if ((keyData == (Keys.Control | Keys.K) || keyData == (Keys.Control | Keys.F)) && dialog == null && topBar.Find.Visible) { if (!topBar.Find.Showing) { EndTextEdit(true); topBar.Find.Begin(); } return true; }
+            if (Steer(keyData)) return true;
             if (!edit.Visible && keyData == Keys.Escape && dialog != null) { CloseDialog(); return true; }
             if (!edit.Visible && keyData == Keys.Enter && dialog != null) { dialog.Accept(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -983,7 +986,7 @@ namespace Vivid
             EndTextEdit(true);
             CancelKeyCapture();
             Blend();
-            var was = dialog;
+            var was = dialog; held = null;
             dialog = d;
             was?.Closed();
             d.Build();
@@ -1000,7 +1003,7 @@ namespace Vivid
             EndTextEdit(false);
             CancelKeyCapture();
             Blend();
-            var d = dialog;
+            var d = dialog; held = null;
             dialog = null;
             d.Closed();
             Invalidate();

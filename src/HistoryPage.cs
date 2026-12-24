@@ -16,26 +16,17 @@ namespace Vivid
 
         sealed class Stage : Widget
         {
-            Bitmap back;
-            public void Drop() { back?.Dispose(); back = null; }
+            Bitmap menu; string key = "";
+            public void Drop() { menu?.Dispose(); menu = null; key = ""; }
             protected override void PaintSelf(Graphics g)
             {
-                var r = Bounds; int w = (int)Math.Ceiling(r.Width), h = (int)Math.Ceiling(r.Height);
-                if (back == null || back.Width != w || back.Height != h)
-                {
-                    Drop(); back = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    using (var bg = Graphics.FromImage(back)) { bg.InterpolationMode = InterpolationMode.HighQualityBicubic; Scene.DrawCover(bg, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), new RectangleF(0, 0, w, h)); }
-                }
-                using (var path = Theme.Round(r, 18 * S))
-                using (var b = new TextureBrush(back)) { b.TranslateTransform((int)r.X, (int)r.Y); g.FillPath(b, path); }
+                var r = Bounds; Scene.Cover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r, 18 * S);
                 var apps = new List<SoundApp> { new SoundApp { Program = "RustClient", Title = "Rust", Volume = 1, Active = true }, new SoundApp { Program = "Discord", Title = "Discord", Volume = .8, Active = true }, new SoundApp { Program = "Spotify", Title = "Spotify", Volume = .35 } };
                 var items = QuickMenu.ItemsFor(Ctl, apps, new SoundApp { Volume = .6 }); if (items.Count == 0) return;
-                using (var p = QuickMenu.Render(Ctl, T, items, Math.Min(1, items.Count - 1), new float[0], new StatValues { Fps = 143 }))
-                {
-                    float k = Math.Min(1, (r.Height - 36 * S) / p.Height), pw = p.Width * k, ph = p.Height * k, m = 26 * S, x = T.Place == 0 ? r.X + m : T.Place == 1 ? r.X + (r.Width - pw) / 2 : r.Right - m - pw;
-                    var st = g.Save(); using (var clip = Theme.Round(r, 18 * S)) g.SetClip(clip, CombineMode.Intersect);
-                    g.DrawImage(p, new RectangleF(x, r.Y + (r.Height - ph) / 2, pw, ph)); g.Restore(st);
-                }
+                string k0 = string.Join("|", items.Select(i => i.Name + i.Value() + i.On?.Invoke())) + "|" + T.Size + "," + T.Back + "," + DateTime.Now.ToShortTimeString() + Theme.Accent.ToArgb() + Theme.Surface.ToArgb() + Theme.RegularFamily + Theme.Scale;
+                if (menu == null || k0 != key) { menu?.Dispose(); menu = QuickMenu.Render(Ctl, T, items, Math.Min(1, items.Count - 1), new float[0], new StatValues { Fps = 143 }); key = k0; }
+                float k = Math.Min(1, (r.Height - 36 * S) / menu.Height), pw = menu.Width * k, ph = menu.Height * k, m = 26 * S, x = T.Place == 0 ? r.X + m : T.Place == 1 ? r.X + (r.Width - pw) / 2 : r.Right - m - pw; var at = new RectangleF(x, r.Y + (r.Height - ph) / 2, pw, ph); var pic = menu;
+                RenderCache.Draw(g, RenderCache.Key("quickstage", Scene.IdOf(pic), k), at, gg => { gg.InterpolationMode = InterpolationMode.HighQualityBicubic; gg.DrawImage(pic, at); }, snap: true);
                 Theme.StrokeRound(g, r, 18 * S, Theme.White(30), Math.Max(1, S));
             }
         }

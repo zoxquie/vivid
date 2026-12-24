@@ -182,7 +182,7 @@ namespace Vivid
             secPlace.AddRow(new SliderRow("Up / down", -300, 300, 0, 1, () => -Set.Y, v => Cross.Set(s => s.Y = -(int)v), Px, SliderLook.Neutral, Theme.Accent) { Compact = true });
 
             secWhen = right.Add(new Section("When and where", null, null, Theme.Blue) { Compact = true });
-            secWhen.AddRow(new ControlRow("Only while you play", () => "Shows when " + Ctl.GameNames + " is in front. The list is on the Auto page.", new Toggle { Get = () => Set.OnlyInGame, Set = v => Cross.Set(s => s.OnlyInGame = v) }, 44, 24));
+            secWhen.AddRow(new ControlRow("Only while you play", () => "Shows when " + Ctl.GameNames + " is in front. The list is on the Day & night page.", new Toggle { Get = () => Set.OnlyInGame, Set = v => Cross.Set(s => s.OnlyInGame = v) }, 44, 24));
             var screens = Screen.AllScreens;
             if (screens.Length > 1)
             {
