@@ -495,6 +495,10 @@ namespace Vivid
         public abstract void Build();
         public virtual void Opened() { }
         public virtual void Accept() { }
+        /// <summary>Files were dropped on the window. True when it could use one.</summary>
+        public virtual bool Drop(string[] files) => false;
+        /// <summary>Every key belongs to it, Esc and Enter too.</summary>
+        public virtual bool TakesKeys => false;
         /// <summary>The dialog is gone, whichever way it was closed.</summary>
         public virtual void Closed() { }
 

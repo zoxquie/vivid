@@ -33,6 +33,8 @@ namespace Vivid
             foreach (var line in Lines(SearchIndex.Pages)) { var p = line.Split('|'); if (!Enum.TryParse(p[0], out PageId id)) continue; var it = SideBar.All.First(i => i.Id == id); var h = H(it.Name, it.Group, p[1], "Page", it.Icon, 12); h.Page = id; l.Add(h); }
             foreach (var line in Lines(SearchIndex.Rows)) { var p = line.Split('|'); if (p.Length != 5 || !Enum.TryParse(p[0], out PageId id)) continue; var it = SideBar.All.First(i => i.Id == id); int cut = p[3].IndexOf('>'); string shown = cut < 0 ? p[3] : p[3].Substring(0, cut); var h = H(shown, it.Name + (p[2].Length > 0 ? "  ·  " + p[2] : ""), p[4], "Setting", it.Icon); h.Row = cut < 0 ? shown : p[3].Substring(cut + 1); h.words = h.words.Concat(Split(h.Row)).ToArray(); h.Page = id; h.Group = p[2]; int.TryParse(p[1], out h.Tab); l.Add(h); }
             foreach (var t in Booster.Tweaks) { var h = H(t.Title, "Boost", "windows tweak optimize " + t.Desc, "Setting", Icons.Gauge); h.Row = t.Title; h.Page = PageId.Boost; l.Add(h); }
+            foreach (var t in GearTweaks.All) { var h = H(t.Title, "Gear", "windows tweak optimize " + t.Desc, "Setting", Icons.Mouse); h.Row = t.Title; h.Page = PageId.Gear; l.Add(h); }
+            { var h = H("Copy a look", "Filters", "match colors picture image movie filter from photo screenshot", "Action", Icons.Camera); h.Go = () => { Ui.Form.ShowPage(PageId.Filters); Ui.Form.OpenDialog(new CopyLookDialog()); }; l.Add(h); }
             return l;
         }
         static IEnumerable<string> Lines(string s) => s.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0);

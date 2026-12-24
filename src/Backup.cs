@@ -94,7 +94,7 @@ namespace Vivid
         /// </summary>
         public static void KeepThisPc(AppSettings s, AppSettings now)
         {
-            s.Recovery = now.Recovery; s.ScreenChanged = now.ScreenChanged; s.PowerBefore = now.PowerBefore; s.BoostSaved = now.BoostSaved; var f = s.Focus; var g = now.Focus; f.ToastsBefore = g.ToastsBefore; f.SpeakerBefore = g.SpeakerBefore; f.SpeakerSet = g.SpeakerSet; f.MicBefore = g.MicBefore; f.MicSet = g.MicSet; f.HdrBefore = g.HdrBefore; s.Sound.Saved = now.Sound.Saved; s.Screen.Good = now.Screen.Good; s.Safety.Last = now.Safety.Last; s.Welcomed = true;
+            s.Recovery = now.Recovery; s.ScreenChanged = now.ScreenChanged; s.PowerBefore = now.PowerBefore; s.BoostSaved = now.BoostSaved; s.Pins.Owed = now.Pins.Owed; var f = s.Focus; var g = now.Focus; f.ToastsBefore = g.ToastsBefore; f.SpeakerBefore = g.SpeakerBefore; f.SpeakerSet = g.SpeakerSet; f.MicBefore = g.MicBefore; f.MicSet = g.MicSet; f.HdrBefore = g.HdrBefore; s.Sound.Saved = now.Sound.Saved; s.Screen.Good = now.Screen.Good; s.Safety.Last = now.Safety.Last; s.Welcomed = true;
         }
 
         /// <summary>The copies made by themselves, newest first.</summary>

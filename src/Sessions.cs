@@ -32,6 +32,10 @@ namespace Vivid
         public int H { get; set; }
         public int Hz { get; set; }
         public string Filter { get; set; } = "";
+        /// <summary>The game's version, the graphics driver and Windows at that time. Empty for sessions from before 6.2.</summary>
+        public string Build { get; set; } = "";
+        public string Driver { get; set; } = "";
+        public string Windows { get; set; } = "";
         /// <summary>Boost settings that were on, by id.</summary>
         public List<string> Boost { get; set; } = new List<string>();
         public string Note { get; set; } = "";
@@ -43,7 +47,7 @@ namespace Vivid
 
         public void Sanitize()
         {
-            Game = GameWatch.CleanName(Game); Seconds = Math.Max(0, Math.Min(7 * 86400, Seconds)); Line = Line ?? new List<int>(); Boost = Boost ?? new List<string>(); Filter = Filter ?? ""; LineStep = Math.Max(1, LineStep);
+            Game = GameWatch.CleanName(Game); Seconds = Math.Max(0, Math.Min(7 * 86400, Seconds)); Line = Line ?? new List<int>(); Boost = Boost ?? new List<string>(); Filter = Filter ?? ""; Build = Build ?? ""; Driver = Driver ?? ""; Windows = Windows ?? ""; LineStep = Math.Max(1, LineStep);
             Note = Words.Line(Note); Lag?.Sanitize();
         }
 
@@ -55,6 +59,8 @@ namespace Vivid
             if (a.Hz != b.Hz && a.Hz > 0 && b.Hz > 0) l.Add("Refresh rate: " + a.Hz + " Hz → " + b.Hz + " Hz");
             foreach (var x in b.Boost.Except(a.Boost)) l.Add(boostName(x) + ": off → on");
             foreach (var x in a.Boost.Except(b.Boost)) l.Add(boostName(x) + ": on → off");
+            bool New(string x, string y) => x.Length > 0 && y.Length > 0 && x != y;
+            if (New(a.Build, b.Build)) l.Add("Game: updated in between"); if (New(a.Driver, b.Driver)) l.Add("Graphics driver: " + a.Driver + " → " + b.Driver); if (New(a.Windows, b.Windows)) l.Add("Windows: " + a.Windows + " → " + b.Windows);
             if (a.Filter != b.Filter) l.Add("Filter: " + (a.Filter.Length > 0 ? a.Filter : "none") + " → " + (b.Filter.Length > 0 ? b.Filter : "none"));
             return l;
         }

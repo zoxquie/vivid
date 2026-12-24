@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second }
+    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second, Gear, Pin, Stream }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -162,6 +162,7 @@ namespace Vivid
         {
             base.OnHandleCreated(e);
             if (!Native.IsWindows) return;
+            OffCamera.Track(this, OffCamera.Kind.Window); try { if (!AllowDrop) AllowDrop = true; } catch { }
             try
             {
                 int round = Native.DWMWCP_ROUND;
@@ -171,6 +172,16 @@ namespace Vivid
             }
             catch { }
             if (allowShow) EnsureGpu();
+        }
+
+        // ---------------- files dropped on the window ----------------
+
+        static string[] Dropped(DragEventArgs e) { try { return e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] ?? new string[0] : new string[0]; } catch { return new string[0]; } }
+        protected override void OnDragEnter(DragEventArgs e) { base.OnDragEnter(e); e.Effect = Dropped(e).Length > 0 && (dialog != null || Dropped(e).Any(CopyLookDialog.IsPicture)) ? DragDropEffects.Copy : DragDropEffects.None; }
+        protected override void OnDragDrop(DragEventArgs e)
+        {
+            base.OnDragDrop(e); var f = Dropped(e); if (f.Length == 0) return; if (dialog != null) { if (!dialog.Drop(f)) ShowToast("That can't be used here"); return; }
+            var pic = f.FirstOrDefault(CopyLookDialog.IsPicture); if (pic != null) OpenDialog(new CopyLookDialog(pic));
         }
 
         protected override void SetVisibleCore(bool value)
@@ -441,6 +452,9 @@ namespace Vivid
                 case PageId.Pad: return new ControllerPage();
                 case PageId.Aim: return new AimPage();
                 case PageId.Second: return new SecondPage();
+                case PageId.Gear: return new GearPage();
+                case PageId.Pin: return new PinPage();
+                case PageId.Stream: return new StreamPage();
                 case PageId.Auto: return new AutoPage();
                 case PageId.Boost: return new BoostPage();
                 case PageId.Clean: return new CleanPage();
@@ -877,6 +891,7 @@ namespace Vivid
                 if (kb.HandleKey(keyData)) CancelKeyCapture();
                 return true;
             }
+            if (dialog != null && dialog.TakesKeys) return true;
             if (topBar.Find.Key(keyData)) return true;
             if ((keyData == (Keys.Control | Keys.K) || keyData == (Keys.Control | Keys.F)) && dialog == null && topBar.Find.Visible) { if (!topBar.Find.Showing) { EndTextEdit(true); topBar.Find.Begin(); } return true; }
             if (!edit.Visible && keyData == Keys.Escape && dialog != null) { CloseDialog(); return true; }
@@ -1052,7 +1067,7 @@ namespace Vivid
             using (var dlg = new OpenFileDialog { Filter = Backdrops.FileFilter, Title = "Pick a picture, GIF or video" }) return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
         }
 
-        string PickImage(string title)
+        internal string PickImage(string title)
         {
             using (var dlg = new OpenFileDialog { Filter = ImageFilter, Title = title })
             {

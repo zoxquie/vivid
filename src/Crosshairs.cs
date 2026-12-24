@@ -139,7 +139,7 @@ namespace Vivid
 
         void Present()
         {
-            if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " crosshair" };
+            if (win == null || win.IsDisposed) win = new LayeredWindow { Text = AppInfo.Name + " crosshair", Camera = OffCamera.Kind.Cross };
             if (!win.Visible) { win.Bounds = new Rectangle(x, y, size, size); win.Show(); shown = -1; }
             // the first window a program shows can come up minimized, depending on how it was started
             if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) { Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE); shown = -1; }

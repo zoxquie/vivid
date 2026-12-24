@@ -227,6 +227,46 @@ namespace Vivid
                 }
         }
 
+        // ---------------- another shape, for montages ----------------
+
+        byte[] part;
+        /// <summary>One plane from any size to any size, into a place in a bigger picture.</summary>
+        void Fit(byte* s, int stride, int sw, int sh, int n, byte* d, int dstride, int dw, int dh)
+        {
+            if (sw >= dw && sh >= dh)
+            {
+                int need = dw * dh * n; if (part == null || part.Length < need) part = new byte[need]; fixed (byte* p = part) { Plane(s, stride, sw, sh, n, p, dw, dh); for (int y = 0; y < dh; y++) Buffer.MemoryCopy(p + (long)y * dw * n, d + (long)y * dstride, dw * n, dw * n); } return;
+            }
+            // bigger: in between four dots
+            var xi = new int[dw]; var xf = new int[dw]; for (int x = 0; x < dw; x++) { double q = Math.Max(0, Math.Min(sw - 1, (x + .5) * sw / dw - .5)); xi[x] = Math.Min(sw - 2 < 0 ? 0 : sw - 2, (int)q); xf[x] = (int)((q - xi[x]) * 256); }
+            fixed (int* pi = xi) fixed (int* pf = xf)
+                for (int y = 0; y < dh; y++)
+                {
+                    double q = Math.Max(0, Math.Min(sh - 1, (y + .5) * sh / dh - .5)); int y0 = Math.Min(Math.Max(0, sh - 2), (int)q), fy = (int)((q - y0) * 256); byte* a = s + (long)y0 * stride, b = sh > 1 ? a + stride : a, o = d + (long)y * dstride;
+                    for (int x = 0; x < dw; x++) { int i = pi[x] * n, f = pf[x], j = sw > 1 ? i + n : i; for (int c = 0; c < n; c++) { int t = a[i + c] * (256 - f) + a[j + c] * f, u = b[i + c] * (256 - f) + b[j + c] * f; o[x * n + c] = (byte)(t * (256 - fy) + u * fy + 32768 >> 16); } }
+                }
+        }
+
+        /// <summary>This picture filling another shape: cut to fit from the middle, or whole on top of a dark, blurred copy.</summary>
+        public void Into(byte[] to, int tw, int th, bool whole)
+        {
+            fixed (byte* s = now) fixed (byte* d = to)
+            {
+                byte* sc = s + (long)stride * rows, dc = d + tw * th; double want = tw / (double)th, is_ = w / (double)h; int cw = w, ch = h; if (is_ > want) cw = Math.Min(w, (int)Math.Round(h * want / 2) * 2); else ch = Math.Min(h, (int)Math.Round(w / want / 2) * 2); int cx = (w - cw) / 4 * 2, cy = (h - ch) / 4 * 2; bool alike = Math.Abs(is_ / want - 1) < .02;
+                if (!whole || alike) { Fit(s + (long)cy * stride + cx, stride, cw, ch, 1, d, tw, tw, th); Fit(sc + (long)(cy / 2) * stride + cx, stride, cw / 2, ch / 2, 2, dc, tw, tw / 2, th / 2); return; }
+                int bw = Math.Max(4, tw / 40), bh = Math.Max(4, th / 40); var a = new byte[bw * bh]; var b = new byte[bw * bh * 2]; fixed (byte* pa = a) fixed (byte* pb = b)
+                {
+                    Fit(s + (long)cy * stride + cx, stride, cw, ch, 1, pa, bw, bw, bh); Fit(sc + (long)(cy / 2) * stride + cx, stride, cw / 2, ch / 2, 2, pb, bw * 2, bw, bh); Soften(a, bw, bh, 1); Soften(b, bw, bh, 2); for (int i = 0; i < a.Length; i++) a[i] = (byte)(16 + (a[i] - 16) * 45 / 100); for (int i = 0; i < b.Length; i++) b[i] = (byte)(128 + (b[i] - 128) * 70 / 100);
+                    Fit(pa, bw, bw, bh, 1, d, tw, tw, th); Fit(pb, bw * 2, bw, bh, 2, dc, tw, tw / 2, th / 2);
+                }
+                int fw = tw, fh = th; if (is_ > want) fh = Math.Min(th, (int)Math.Round(tw / is_ / 4) * 4); else fw = Math.Min(tw, (int)Math.Round(th * is_ / 4) * 4); int fx = (tw - fw) / 4 * 2, fy = (th - fh) / 4 * 2; Fit(s, stride, w, h, 1, d + (long)fy * tw + fx, tw, fw, fh); Fit(sc, stride, w / 2, h / 2, 2, dc + (long)(fy / 2) * tw + fx, tw, fw / 2, fh / 2);
+            }
+        }
+        static void Soften(byte[] p, int w, int h, int n)
+        {
+            for (int round = 0; round < 2; round++) { var o = (byte[])p.Clone(); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int c = 0; c < n; c++) { int t = 0, k = 0; for (int j = Math.Max(0, y - 1); j <= Math.Min(h - 1, y + 1); j++) for (int i = Math.Max(0, x - 1); i <= Math.Min(w - 1, x + 1); i++) { t += o[(j * w + i) * n + c]; k++; } p[(y * w + x) * n + c] = (byte)(t / k); } }
+        }
+
         /// <summary>This picture for the screen, this many dots wide.</summary>
         public Bitmap Picture(int tw)
         {

@@ -47,6 +47,9 @@ namespace Vivid
             }
         }
 
+        public static void Mouse(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { using (var o = Theme.Round(new RectangleF(P(r, 6.5f, 3).X, P(r, 6.5f, 3).Y, 11 * U(r), 18 * U(r)), 5.5f * U(r))) g.DrawPath(p, o); Line(g, p, r, 12, 6.8f, 12, 10); } }
+        public static void Pin(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 9, 3.5f, 15, 3.5f); Poly(g, p, r, 10, 3.5f, 10, 9.5f, 6.5f, 14, 17.5f, 14, 14, 9.5f, 14, 3.5f); Line(g, p, r, 12, 14, 12, 20.5f); } }
+        public static void Live(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) { g.FillEllipse(b, Circle(r, 12, 12, 2.2f)); foreach (float d in new[] { 5.2f, 9 }) { var o = Circle(r, 12, 12, d); g.DrawArc(p, o, -50, 100); g.DrawArc(p, o, 130, 100); } } }
         public static void Dot(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(Theme.Red)) g.FillEllipse(b, Circle(r, 12, 12, 8)); }
 
         public static void Home(Graphics g, RectangleF r, Color c)

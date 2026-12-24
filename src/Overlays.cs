@@ -33,12 +33,9 @@ namespace Vivid
 
         protected override bool ShowWithoutActivation => true;
 
-        /// <summary>Kept out of recordings, screenshots and streams (Windows 10 version 2004 and later).</summary>
-        /// <summary>Never in a recording, whatever the setting.</summary>
-        public bool Private;
-        static bool hidden; static readonly System.Collections.Generic.List<WeakReference> all = new System.Collections.Generic.List<WeakReference>();
-        public static void HideAll(bool on) { hidden = on; all.RemoveAll(w => !w.IsAlive); foreach (var w in all) if (w.Target is LayeredWindow l && l.IsHandleCreated && !l.IsDisposed) Native.SetWindowDisplayAffinity(l.Handle, on || l.Private ? 0x11u : 0); }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!Native.IsWindows) return; all.RemoveAll(w => !w.IsAlive || w.Target == this); all.Add(new WeakReference(this)); if (hidden || Private) Native.SetWindowDisplayAffinity(Handle, 0x11); }
+        /// <summary>Which switch keeps it out of recordings and streams.</summary>
+        public OffCamera.Kind Camera = OffCamera.Kind.Overlay;
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); OffCamera.Track(this, Camera); }
 
         protected override void WndProc(ref Message m)
         {

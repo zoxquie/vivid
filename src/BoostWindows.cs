@@ -78,7 +78,35 @@ namespace Vivid
             set { if (!SystemParametersInfo(4 /* SPI_SETMOUSE */, 0, value, 3 /* save it and tell other programs */)) throw new System.ComponentModel.Win32Exception(); }
         }
 
+        // ---------------- pointer and keyboard ----------------
+
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint size, [In, Out] uint[] value, uint flags);
+        static void Done(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(); }
+        public int PointerSpeed { get { Done(SystemParametersInfo(0x70, 0, out int v, 0)); return v; } set => Done(SystemParametersInfo(0x71, 0, new IntPtr(value), 3)); }
+        public int[] KeyRepeat
+        {
+            get { Done(SystemParametersInfo(0x16, 0, out int d, 0)); Done(SystemParametersInfo(0x0A, 0, out int s, 0)); return new[] { d, s }; }
+            set { Done(SystemParametersInfo(0x17, (uint)value[0], IntPtr.Zero, 3)); Done(SystemParametersInfo(0x0B, (uint)value[1], IntPtr.Zero, 3)); }
+        }
+        // Sticky Keys, Toggle Keys and Filter Keys: bit 4 is "the shortcut works"
+        static readonly (uint get, uint set, int words)[] Ask = { (0x3A, 0x3B, 2), (0x34, 0x35, 2), (0x32, 0x33, 6) };
+        static uint[] AskRead(int i) { var v = new uint[Ask[i].words]; v[0] = (uint)v.Length * 4; Done(SystemParametersInfo(Ask[i].get, v[0], v, 0)); return v; }
+        public int[] AskKeys
+        {
+            get => Enumerable.Range(0, 3).Select(i => (AskRead(i)[1] & 4) != 0 ? 1 : 0).ToArray();
+            set { for (int i = 0; i < 3; i++) { var v = AskRead(i); uint want = value[i] != 0 ? v[1] | 4u : v[1] & ~4u; if (want == v[1]) continue; v[1] = want; Done(SystemParametersInfo(Ask[i].set, v[0], v, 3)); } }
+        }
+
         // ---------------- power ----------------
+
+        [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid scheme, ref Guid group, ref Guid setting, out uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid scheme, ref Guid group, ref Guid setting, uint value);
+        /// <summary>For the plan that's on now, while plugged in. On battery Windows keeps its own choice.</summary>
+        public int UsbSleep
+        {
+            get { var p = PowerPlan; Guid g = new Guid("2a737441-1930-4402-8d77-b2bebba308a3"), s = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226"); return PowerReadACValueIndex(IntPtr.Zero, ref p, ref g, ref s, out uint v) == 0 ? (int)v : -1; }
+            set { var p = PowerPlan; Guid g = new Guid("2a737441-1930-4402-8d77-b2bebba308a3"), s = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226"); uint e = PowerWriteACValueIndex(IntPtr.Zero, ref p, ref g, ref s, (uint)value); if (e != 0) throw new System.ComponentModel.Win32Exception((int)e); PowerPlan = p; }
+        }
 
         [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
         [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);

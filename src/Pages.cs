@@ -238,7 +238,7 @@ namespace Vivid
         LivePreview preview;
         Toggle autoToggle;
         Label autoLabel;
-        Button apply, discard, resetAll, save, importBtn, exportBtn;
+        Button apply, discard, resetAll, save, importBtn, exportBtn, copy;
         int barLevel; // 0 = full labels; higher levels shorten things so the bar fits narrow windows
 
         static FilterValues V => Ctl.CurrentValues;
@@ -305,6 +305,7 @@ namespace Vivid
             autoToggle.Hint = "Off: changes wait in the preview until you press Apply";
             apply = Add(new Button { Text = "Apply", Style = BtnStyle.Primary, EnabledWhen = () => Ctl.PendingChanges, Hint = "Put the preview on your screen", OnClick = () => Ctl.Commit() });
             discard = Add(new Button { Text = "Discard", Style = BtnStyle.Ghost, Hint = "Throw away changes that aren't applied", OnClick = () => Ctl.Discard() });
+            copy = Add(new Button { Text = "Copy a look", Icon = Icons.Camera, IconSize = 16, Style = BtnStyle.Secondary, Hint = "Make a filter from any picture", OnClick = () => Ui.Form.OpenDialog(new CopyLookDialog()) });
             save = Add(new Button
             {
                 TextFn = () => barLevel >= 2 ? "Save" : "Save as profile", Icon = Icons.Plus, Style = BtnStyle.Secondary, IconSize = 15, Hint = "Save these values as a profile",
@@ -335,7 +336,7 @@ namespace Vivid
             float rightW = Math.Max(300 * S, Math.Min(372 * S, area.Width * 0.29f));
             float barH = 62 * S;
 
-            leftCard.Bounds = new RectangleF(area.X, top, leftW, bodyH);
+            leftCard.Bounds = new RectangleF(area.X, top, leftW, bodyH); float cw = Theme.Measure("Copy a look", Theme.F(13.5f, true)).Width + 58 * S; copy.Bounds = new RectangleF(area.Right - cw, area.Y + 6 * S, cw, 40 * S);
             leftScroll.Bounds = RectangleF.Inflate(leftCard.Bounds, -12 * S, -12 * S);
             LayoutLeft();
 

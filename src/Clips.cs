@@ -44,11 +44,12 @@ namespace Vivid
         public string Folder { get; set; } = "";
         /// <summary>The stats, crosshair and messages stay out of recordings, screenshots and streams.</summary>
         public bool HideOverlays { get; set; }
+        public MontageChoice Montage { get; set; } = new MontageChoice();
 
         public static readonly int[] Lengths = { 15, 30, 60, 120, 300 }, Sizes = { 720, 1080, 1440, 0 }, Rates = { 30, 60, 120, 144, 240 };
         public static readonly double[] Qualities = { .5, 1, 1.8, 3 };
         public void Sanitize()
-        {
+        { Montage = Montage ?? new MontageChoice(); Montage.Sanitize();
             Key = Key ?? new Hotkey(); Folder = Folder ?? ""; Seconds = Math.Max(10, Math.Min(300, Seconds)); if (!Sizes.Contains(Tall)) Tall = 1080; Fps = Rates.OrderBy(r => Math.Abs(r - Fps)).First(); Quality = Math.Max(0, Math.Min(3, Quality)); SoundLevel = Math.Max(0, Math.Min(200, SoundLevel)); MicLevel = Math.Max(0, Math.Min(400, MicLevel));
         }
         public string Place => Folder.Length > 0 ? Folder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), AppInfo.Name);
@@ -371,6 +372,7 @@ namespace Vivid
             more.AddRow(new ControlRow("Record until I stop", () => "For a whole raid. Goes straight to the drive, about " + Size(T.SizeOf(scr.Width, scr.Height, hz) / T.Seconds * 60) + " a minute.", BindKey("clip.record"), 160, 38));
             more.AddRow(new ControlRow("Take a picture", () => "The game at full size, as a PNG next to your clips.", BindKey("clip.shot"), 160, 38));
             more.AddRow(new ControlRow("Save only 15 seconds", null, BindKey("clip.short"), 160, 38)); more.AddRow(new ControlRow("Save only the last minute", null, BindKey("clip.minute"), 160, 38));
+            more.AddRow(new ControlRow("Make a montage", () => "Several clips in one video, with joins and your own music. Also tall, for TikTok and Shorts.", new Button { Text = "Start", Icon = Icons.Film, IconSize = 16, Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new MontageDialog(Read)) }, 108, 38));
             more.AddRow(SwitchRow("Red dot while recording", () => "With the time, so you don't forget. It's never in the video.", () => T.RecDot, v => { T.RecDot = v; Ctl.Extras.Sync(); Ctl.SaveSoon(); }));
 
             var use = Card(1, "Keys", "Saving", Icons.Keyboard, Theme.Green);
@@ -394,7 +396,7 @@ namespace Vivid
             sep.FooterNote = () => "For editing: Premiere and DaVinci Resolve show them under each other. Discord and most players use the first track, which has everything you switched on above. Trim can also keep just one. Game, voice and other apps need Windows 10 from 2020 or newer.";
 
             var hid = Card(0, "Privacy", "What stays out", Icons.Shield, Theme.Amber);
-            hid.AddRow(SwitchRow("Hide my overlays", () => "Crosshair, stats and messages stay on your screen but out of clips, screenshots and streams. Needs Windows 10 from 2020 or newer.", () => T.HideOverlays, v => { T.HideOverlays = v; LayeredWindow.HideAll(v); Ctl.SaveSoon(); }));
+            hid.AddRow(SwitchRow("Hide my overlays", () => "Crosshair, stats and messages stay on your screen but out of clips, screenshots and streams. Needs Windows 10 from 2020 or newer.", () => T.HideOverlays, v => { T.HideOverlays = v; Ctl.Stream.Sync(); Ctl.SaveSoon(); }));
             hid.FooterNote = () => "Only recorded while a game from your list is in front, never your desktop, and it stays on your PC. If a game shows black, set it to borderless.";
         }
 

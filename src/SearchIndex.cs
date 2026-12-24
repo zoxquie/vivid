@@ -19,6 +19,7 @@ Clean|0|Your files|Move the ticked ones|big files recycle bin space
 Clips|0|Keys|Clips folder>Folder|
 Clips|0|Keys|Open the folder|
 Clips|0|Keys|Save a clip|record highlight replay shadowplay instant
+Clips|0|More than clips|Make a montage|edit video join clips music tiktok shorts vertical highlight reel compilation
 Clips|0|More than clips|Record until I stop|recording video obs
 Clips|0|More than clips|Red dot while recording|
 Clips|0|More than clips|Save only 15 seconds|
@@ -67,6 +68,16 @@ Filters|0|Light and tone|Highlights|bright snow glare
 Filters|0|Light and tone|Shadows|dark black equalizer
 Filters|0|Night|Night vision|dark shadows see gamma
 Focus|0|Breaks|Break reminder>Remind me every|break pause rest reminder
+Gear|0|Test|Mouse test>Mouse|polling rate hz double click wheel dpi
+Gear|0|Test|Keyboard test>Keyboard|ghosting rollover stuck keys chatter
+Gear|0|Test|Monitor test>Screen|dead pixel ghosting bleed gradient black level
+Gear|0|Test|Controller test>Controller|drift stick
+Pin|0|Options|Let go when the game closes|pinned windows
+Pin|0|Keys|Pin the window in front|always on top overlay key
+Pin|0|Keys|Clicks through pinned windows>Clicks through on / off|click through
+Stream|0|Streamer mode|Streamer mode on by itself>On by itself|obs streamlabs automatic
+Stream|0|Hidden from viewers|Hide this window from viewers>This window|stream privacy
+Stream|0|Hidden from viewers|No notifications while streaming>No notifications|
 Focus|0|Other screens|Dim the other screens>How dark|dim other monitors second screen
 Focus|0|While you play|Notifications|do not disturb quiet windows
 Focus|0|While you play|Sticky Keys questions|shift five times
@@ -250,6 +261,9 @@ Stats|fps counter overlay cpu gpu temperature ping performance
 Quick|f10 overlay menu in game
 Extras|notes timers music todo countdown spotify song
 Second|second screen monitor dashboard other monitor panel
+Gear|gear hardware devices mouse keyboard headset polling rate synapse g hub icue armoury crate steelseries razer logitech corsair optimize peripherals usb
+Pin|pinned windows pin always on top overlay map guide youtube video browser picture in picture
+Stream|streamer mode stream obs discord share hide privacy twitch
 Sound|volume mixer bass boost equalizer eq headset microphone audio
 Pad|controller gamepad xbox playstation stick drift battery
 Keys|keybind hotkey shortcut keyboard

@@ -181,7 +181,7 @@ namespace Vivid
                 {
                     using (var b = id == "rec" ? Dot(size, Clock(Math.Floor(ctl.Clips.FileSeconds))) : Render(id, S, size, id == "music" ? Music.Now : null, Clocks, now))
                     {
-                        var at = OverlayEditor.Place(ctl, id, scr, b.Size); if (win == null || win.IsDisposed) wins[id] = win = new LayeredWindow { Text = AppInfo.Name + " " + id, Private = id == "rec" };
+                        var at = OverlayEditor.Place(ctl, id, scr, b.Size); if (win == null || win.IsDisposed) wins[id] = win = new LayeredWindow { Text = AppInfo.Name + " " + id, Camera = id == "rec" ? OffCamera.Kind.Private : OffCamera.Kind.Overlay };
                         if (!win.Visible) { win.Bounds = at; win.Show(); } if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);
                         win.SetBitmap(b, at.X, at.Y); win.KeepOnTop();
                     }

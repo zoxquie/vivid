@@ -175,7 +175,7 @@ namespace Vivid
             bool front = ctl.GameInFront, runs = ctl.Runs.Running.Length > 0; var g = ctl.Runs.Setup;
             Try(() => Sys.BlockWinKey(S.On && S.WinKey && front)); Try(() => Sys.QuietKeys(S.On && S.Popups && front));
             Try(() => Sys.Dim(front && Native.IsWindows ? Screen.FromHandle(ctl.Games.FrontWindow).Bounds : Rectangle.Empty, front ? S.Dim : 0));
-            Try(() => Toasts(S.On && S.Toasts && runs)); Try(() => Pointer(front ? g : null)); Try(() => Device(false, runs ? g?.Speaker : "")); Try(() => Device(true, runs ? g?.Mic : "")); Try(() => Hdr(runs ? g?.Hdr ?? GameChoice.Keep : GameChoice.Keep));
+            Try(() => Toasts(S.On && S.Toasts && runs || ctl.Stream.Live && ctl.Settings.Stream.Quiet)); Try(() => Pointer(front ? g : null)); Try(() => Device(false, runs ? g?.Speaker : "")); Try(() => Device(true, runs ? g?.Mic : "")); Try(() => Hdr(runs ? g?.Hdr ?? GameChoice.Keep : GameChoice.Keep));
             if (!runs) told = 0; minute.Enabled = runs && S.Break > 0;
         }
 

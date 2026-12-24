@@ -217,6 +217,13 @@ namespace Vivid
                 foreach (var x in found) { var v = x; lag.AddRow(new ControlRow(v.Title, () => v.Why + (v.Fix.Length > 0 ? " " + v.Fix : ""), v.Page != null ? new Button { Text = v.Button, Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(v.Page.Value) } : (Widget)new Label(), v.Page != null ? 116 : 1, v.Page != null ? 36 : 1)); }
                 if (sel.Lag.Counted && sel.Lag.Drops > 0) lag.FooterNote = () => "A drop is a second with less than two thirds of your usual FPS.";
             }
+            var up = Change.Find(all, sel.Game);
+            if (up.Count > 0)
+            {
+                var ch = Card(0, "What changed", up[0].Worse ? "An update cost you FPS" : "Updates and your FPS", Icons.Reset, up.Any(x => x.Worse) ? Theme.Red : Theme.Green);
+                foreach (var x in up.Take(4)) { var c = x; bool drv = c.Worse && c.Has(ChangeKind.Driver), win = c.Worse && !drv && c.Has(ChangeKind.Windows); ch.AddRow(new FindingRow(new Finding { Title = c.Title, Text = c.Words, Level = c.Worse ? 2 : c.Sure ? 0 : 1, Button = drv ? "Go back" : win ? "See it" : "" }, drv ? (Action)(() => OldDriver(c)) : win ? (Action)(() => BoostPage.OpenSettings("ms-settings:windowsupdate-history")) : null)); }
+                ch.FooterNote = () => "Compares up to six sessions before and after each update. Under " + Change.Noise + "% is normal from one evening to the next. A new map or server can matter too.";
+            }
             if (clips.Count > 0 && clipsOf == sel) { var c = Card(0, "Clips", clips.Count == 1 ? "One from this session" : clips.Count + " from this session", Icons.Film, Theme.Blue); c.AddRow(new ClipStrip(clips)); } else if (clipsOf != sel) FindClips(sel);
 
             if (cmp != null)
@@ -270,6 +277,7 @@ namespace Vivid
             Ui.Form.ShowMenu(m, at);
         }
 
+        static void OldDriver(Change c) => Ui.Form.Confirm("Going back to the older driver", "Open Device Manager, then Display adapters. Right-click your card, Properties, Driver, Roll Back Driver. If that's gray, install " + (c.What.First(w => w.kind == ChangeKind.Driver).from) + " from the maker's site.", "Open it", () => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); } catch { Ui.Form.ShowToast("Couldn't open it"); } }, false);
         public void Demo(Session a, Session b) { sel = a; cmp = b; Rebuild(); }
         public override void Release() { job++; Drop(); Ctl.HistoryChanged -= New; Ctl.History.Unload(); }
     }

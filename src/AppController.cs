@@ -26,6 +26,8 @@ namespace Vivid
         public QuickMenu Quick { get; }
         public PadWatch Pads { get; }
         public SecondScreen Second { get; }
+        public Pins Pins { get; }
+        public Streamer Stream { get; }
         public Recorder Recorder { get; } = new Recorder();
         public History History { get; } = new History();
 
@@ -81,6 +83,7 @@ namespace Vivid
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Extras = new Extras(this);
             Second = new SecondScreen(this);
+            Pins = new Pins(this); Stream = new Streamer(this);
             Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
@@ -241,7 +244,7 @@ namespace Vivid
         /// <summary>A few seconds after a game closes: how it went, in one line.</summary>
         void Recap(Session s)
         {
-            if (!Settings.Focus.Recap) return; var v = LagFinder.Explain(s).FirstOrDefault();
+            if (!Settings.Focus.Recap) return; var v = LagFinder.Explain(s).FirstOrDefault(); var up = Change.JustSeen(History.All, s); if (up != null) v = new LagVerdict { Title = up.Short };
             if (Form.ActiveForm is MainForm) { Toast?.Invoke(GameWatch.Pretty(s.Game) + ", " + History.Time(s.Seconds) + (v == null ? "" : ": " + v.Title)); return; }
             ShowOsd(GameWatch.Pretty(s.Game) + ", " + History.Time(s.Seconds) + (s.HasFps ? ", " + Math.Round(s.Fps) + " FPS" : ""), v?.Title ?? "", v == null || v.Good ? Theme.Green : Theme.Amber, -1, 7000);
         }
@@ -258,6 +261,7 @@ namespace Vivid
             {
                 var s = Recorder.Now; var m = Screens.Sys.Current(Screens.Sys.DeviceOf(Games.FrontWindow));
                 if (m != null) { s.W = m.W; s.H = m.H; s.Hz = m.Hz; }
+                string exe = Games.FrontPath.Length > 0 && GameInFront ? Games.FrontPath : Runs.Setup?.Path ?? ""; if (Native.IsWindows) System.Threading.ThreadPool.QueueUserWorkItem(_ => { string b = "", d = "", w = ""; try { b = PcVersions.GameNow(exe); d = PcVersions.DriverNow(); w = PcVersions.WindowsNow(); } catch (Exception ex) { Program.Log(ex, quiet: true); } Later(() => { s.Build = b; s.Driver = d; s.Windows = w; }); });
                 s.Filter = FilterShowing ? OnScreen.Name : "";
                 s.Boost = Booster.Tweaks.Where(t => Boost.IsOn(t)).Select(t => t.Id).ToList(); if (Boost.PowerIsUp) s.Boost.Add("power");
             }
@@ -389,7 +393,7 @@ namespace Vivid
             Games.Changed += OnFrontChanged;
             Runs.Changed += OnRunChanged;
             Runs.FrontChanged();
-            LayeredWindow.HideAll(Settings.Clips.HideOverlays);
+            Pins.Start(); Stream.Start();
             Stats.Sync();
             Clips.Sync();
             Focus.Sync(); // also puts back what a crash left behind
@@ -512,6 +516,9 @@ namespace Vivid
             if (p.BuiltIn && p.Id != Presets.CustomId && !d.V.SameAs(p.Values)) { d.From = p.Name; d.FromId = p.Id; d.Id = Presets.CustomId; }
             OnValuesEdited();
         }
+
+        /// <summary>A whole set of values at once, into the preview.</summary>
+        public void SetValues(FilterValues v) { draft = new Draft { Id = Presets.CustomId, V = v.Clone() }; draft.V.Sanitize(); OnValuesEdited(immediate: true); }
 
         public void ResetValues(params FilterParam[] ps)
         {
@@ -944,7 +951,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
+            Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

@@ -40,6 +40,14 @@ namespace Vivid
         int Build { get; }
         /// <summary>Threshold 1, threshold 2 and acceleration. All zero is no acceleration.</summary>
         int[] Mouse { get; set; }
+        /// <summary>1 to 20. 10 is the middle, where one step of the mouse is one dot.</summary>
+        int PointerSpeed { get; set; }
+        /// <summary>How long until a held key repeats (0–3) and how fast it does (0–31).</summary>
+        int[] KeyRepeat { get; set; }
+        /// <summary>The Shift, Num Lock and right Shift shortcuts that ask about accessibility: 1 for each that's on.</summary>
+        int[] AskKeys { get; set; }
+        /// <summary>1 when Windows may put USB devices to sleep on this power plan, 0 when not, -1 when it doesn't say.</summary>
+        int UsbSleep { get; set; }
         Guid PowerPlan { get; set; }
         bool HasPlan(Guid plan);
         bool OnBattery { get; }
@@ -71,6 +79,8 @@ namespace Vivid
         public Action<IBoostSystem> On;
         /// <summary>Used when it was already on before the app touched it: Windows' own default.</summary>
         public Action<IBoostSystem> Off;
+        /// <summary>Null: it's there on every PC.</summary>
+        public Func<IBoostSystem, bool> There;
     }
 
     /// <summary>
@@ -95,9 +105,9 @@ namespace Vivid
 
         // ---------------- settings that stay on ----------------
 
-        struct Reg { public string Key, Name; public int On, Default; }
+        internal struct Reg { public string Key, Name; public int On, Default; }
 
-        static Tweak FromRegistry(string id, string title, string desc, bool recommended, Action<IBoostSystem> after, params Reg[] values) => new Tweak
+        internal static Tweak FromRegistry(string id, string title, string desc, bool recommended, Action<IBoostSystem> after, params Reg[] values) => new Tweak
         {
             Id = id, Title = title, Desc = desc, Recommended = recommended,
             Get = sys => values.All(v => (sys.Read(v.Key, v.Name) ?? v.Default) == v.On),
@@ -113,12 +123,12 @@ namespace Vivid
             Off = sys => { foreach (var v in values) sys.Write(v.Key, v.Name, v.Default == v.On ? 1 - v.On : v.Default); after?.Invoke(sys); },
         };
 
-        static Tweak Grouped(int group, Tweak t) { t.Group = group; return t; }
+        internal static Tweak Grouped(int group, Tweak t) { t.Group = group; return t; }
         /// <summary>The ones this Windows knows.</summary>
         public IEnumerable<Tweak> Usable => Tweaks.Where(t => t.From <= build);
         readonly int build;
 
-        const string Offers = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", Cards = @"Software\Microsoft\DirectX\UserGpuPreferences", AllGames = "DirectXUserGlobalSettings";
+        internal const string Offers = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", Cards = @"Software\Microsoft\DirectX\UserGpuPreferences", AllGames = "DirectXUserGlobalSettings";
         static Reg Offer(string name) => new Reg { Key = Offers, Name = name, On = 0, Default = 1 };
 
         /// <summary>"A=1;B=0;" with one of them set; the others stay as they are.</summary>
@@ -220,17 +230,29 @@ namespace Vivid
             return ok;
         }
 
+        /// <summary>The settings for mouse, keyboard, headset and screen. They have their own page and their own undo.</summary>
+        public IEnumerable<Tweak> UsableGear => GearTweaks.All.Where(t => { try { return t.From <= build && (t.There == null || t.There(Sys)); } catch { return false; } });
+        public bool GearAll() { bool ok = true; foreach (var t in UsableGear.ToList()) if (t.Recommended) ok &= Set(t, true); saveNow(); return ok; }
+        static bool IsGear(string id) => GearTweaks.All.Any(t => t.Id == id);
+        public bool CanUndoGear => settings.BoostSaved.Keys.Any(IsGear);
+        public bool UndoGear() => PutBack(IsGear);
+
         public int Total => Usable.Count(t => t.Recommended) + (PowerBlocked == null ? 1 : 0);
         public int Done => Usable.Count(t => t.Recommended && IsOn(t)) + (PowerBlocked == null && settings.BoostPower ? 1 : 0);
 
-        public bool CanUndo => settings.BoostSaved.Count > 0 || settings.BoostPower;
+        public bool CanUndo => settings.BoostSaved.Keys.Any(k => !IsGear(k)) || settings.BoostPower;
 
         /// <summary>Puts back everything the app changed, and only that.</summary>
         public bool UndoAll()
         {
             settings.BoostPower = false;
             RestorePower();
-            foreach (var kv in settings.BoostSaved.ToList())
+            return PutBack(k => !IsGear(k));
+        }
+
+        bool PutBack(Func<string, bool> which)
+        {
+            foreach (var kv in settings.BoostSaved.Where(x => which(x.Key)).ToList())
             {
                 try
                 {
@@ -239,13 +261,13 @@ namespace Vivid
                         // a monitor that isn't plugged in right now keeps its entry
                         if (int.TryParse(kv.Value, out int hz) && !Sys.SetHz(kv.Key.Substring(3), hz, true)) continue;
                     }
-                    else Tweaks.FirstOrDefault(t => t.Id == kv.Key)?.Restore(Sys, kv.Value);
+                    else Tweaks.Concat(GearTweaks.All).FirstOrDefault(t => t.Id == kv.Key)?.Restore(Sys, kv.Value);
                     settings.BoostSaved.Remove(kv.Key);
                 }
                 catch (Exception ex) { Program.Log(ex, quiet: true); }
             }
             saveNow();
-            return settings.BoostSaved.Count == 0;
+            return !settings.BoostSaved.Keys.Any(which);
         }
 
         // ---------------- full power while a game is in front ----------------
@@ -429,6 +451,7 @@ namespace Vivid
         public int Build { get; set; } = 22631;
         public void AppearanceChanged() { }
         public int[] Mouse { get; set; } = { 6, 10, 1 };
+        public int PointerSpeed { get; set; } = 10; public int[] KeyRepeat { get; set; } = { 1, 31 }; public int[] AskKeys { get; set; } = { 1, 1, 1 }; public int UsbSleep { get; set; } = 1;
         public Guid PowerPlan { get; set; } = Booster.Balanced;
         public bool HasPlan(Guid plan) => Plans.Contains(plan);
         public bool OnBattery { get; set; }

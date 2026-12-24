@@ -143,7 +143,7 @@ namespace Vivid
                 own = window; Text = AppInfo.Name; ShowInTaskbar = window; StartPosition = FormStartPosition.Manual; FormBorderStyle = window ? FormBorderStyle.Sizable : FormBorderStyle.None; BackColor = Theme.Bg; MinimumSize = window ? new Size(360, 260) : Size.Empty; try { Icon = Program.AppIcon; } catch { }
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
             }
-            protected override bool ShowWithoutActivation => true;
+            protected override bool ShowWithoutActivation => true; protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); OffCamera.Track(this, OffCamera.Kind.Dash); }
             protected override CreateParams CreateParams { get { var p = base.CreateParams; if (!own) p.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE; return p; } }
             protected override void WndProc(ref Message m) { if (m.Msg == 0x21 && !own) { m.Result = new IntPtr(3); return; } base.WndProc(ref m); }
             protected override void OnPaint(PaintEventArgs e) { if (Pic != null) { e.Graphics.CompositingMode = CompositingMode.SourceCopy; e.Graphics.DrawImage(Pic, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel); } else e.Graphics.Clear(Theme.Bg); }

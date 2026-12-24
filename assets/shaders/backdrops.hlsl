@@ -740,3 +740,48 @@ float4 PS_Aim(V i) : SV_Target
     float4 m = AimPaste(AimCard, AimCardAt, px); c = c * (1 - m.a * AimBox.w) + m.rgb * AimBox.w; m = AimPaste(AimHud, AimHudAt, px); c = c * (1 - m.a) + m.rgb; m = AimPaste(AimCross, AimCrossAt, px); c = c * (1 - m.a) + m.rgb;
     return float4(saturate(c), 1);
 }
+
+// ================================================================== the monitor test
+
+cbuffer GearTest : register(b1)
+{
+    float4 TestView;   // window size, which test, how far things have moved in dots
+    float4 TestColor;
+    float4 TestHudAt;
+    float4 TestMore;   // how much of the label shows, size of a dot on this desktop, -, -
+};
+Texture2D TestHud : register(t0);
+
+float TestShape(float2 q, float u)
+{
+    float2 a = abs(q - float2(70, 0) * u) - float2(58, 26) * u; float body = max(a.x, a.y);            // a plain block
+    float tail = max(abs(q.x + 62 * u) - 34 * u, abs(q.y) - 26 * u); tail = max(tail, -(fmod(abs(q.x) + 200 * u, 12 * u) - 6 * u) - 0); // and stripes behind it
+    return min(body, tail);
+}
+float4 PS_Test(V i) : SV_Target
+{
+    float2 size = TestView.xy, px = floor(i.uv * size); float u = TestMore.y; int mode = (int)(TestView.z + .5); float3 c = 0;
+    if (mode == 0) c = TestColor.rgb;
+    else if (mode == 1)
+    {
+        float bands = 3, band = floor(px.y / size.y * bands); c = band < .5 ? .03 : band < 1.5 ? .36 : .82; float every = 560 * u, x = px.x - TestView.w * (band < .5 ? 1 : band < 1.5 ? 1 : 1) + every * 64; float2 q = float2(fmod(x, every) - every * .5, px.y - (band + .5) * size.y / bands);
+        float3 ink = band < .5 ? .75 : band < 1.5 ? float3(1, 1, 1) : .06; if (TestShape(q, u) < 0) c = ink; q.y += 78 * u; if (abs(q.y) < 14 * u && abs(q.x) < 120 * u) c = band < 1.5 ? float3(.95, .25, .2) : float3(.1, .2, .75); // a color, because some fade slower
+        float l = fmod(px.y, size.y / bands); if (l < 1) c = .5;
+    }
+    else if (mode == 2)
+    {
+        float2 cell = floor(px / size * float2(4, 1)); float x = fmod(px.x, 2), y = fmod(px.y, 2);
+        c = cell.x < .5 ? fmod(x + y, 2) : cell.x < 1.5 ? x : cell.x < 2.5 ? y : step(.5, frac(length(px - float2(size.x * .875, size.y * .5)) * .25)); if (abs(fmod(px.x + size.x * .125, size.x * .25) - size.x * .125) < 1) c = float3(1, 0, 0);
+    }
+    else if (mode == 3)
+    {
+        bool top = px.y < size.y * .5; float n = 20, k = floor(px.x / size.x * n); float2 q = float2(frac(px.x / size.x * n), frac(px.y / size.y * 2)); bool in_ = q.x > .15 && q.x < .85 && q.y > .32 && q.y < .68; c = top ? (in_ ? (k + 1) / 255 : 0) : (in_ ? 1 - (n - k) / 255 : 1);
+    }
+    else if (mode == 4)
+    {
+        float r = floor(px.y / size.y * 4), v = px.x / (size.x - 1); c = r < .5 ? v : r < 1.5 ? float3(v, 0, 0) : r < 2.5 ? float3(0, v, 0) : float3(0, 0, v);
+    }
+    else c = TestColor.rgb;
+    float2 h = (px - TestHudAt.xy) / max(TestHudAt.zw, 1); if (all(h > 0) && all(h < 1)) { float4 m = TestHud.SampleLevel(Lin, h, 0) * TestMore.x; c = c * (1 - m.a) + m.rgb; }
+    return float4(c, 1);
+}

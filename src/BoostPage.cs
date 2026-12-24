@@ -444,7 +444,7 @@ namespace Vivid
             });
         }
 
-        static void OpenSettings(string page)
+        internal static void OpenSettings(string page)
         {
             try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true }); }
             catch { Ui.Form.ShowToast("Couldn't open Windows settings"); }
