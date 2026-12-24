@@ -751,6 +751,7 @@ namespace Vivid
             sections.Add(scroll.Add(help));
 
             var safe = new Section("Safety", "Backups", Icons.Folder, Theme.Blue); var b = s.Safety;
+            safe.AddRow(new ControlRow("What you changed", () => "Put any setting back, also one from last week. Ctrl+Z takes back the last one.", new Button { Text = "Show", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new ChangesDialog()) }, 124, 38));
             safe.AddRow(new ControlRow("Back up now", () => "Settings, filters, crosshairs, keys, game setups, history, scores and your pictures in one file. Clips and background videos aren't in it.", new Button { Text = "Save file…", Style = BtnStyle.Primary, OnClick = BackUp }, 124, 38));
             safe.AddRow(new ControlRow("Go back to a backup", () => "Shows what's in it first. How it is now is kept too.", new Button { Text = "Choose…", Style = BtnStyle.Secondary, OnClick = PickBackup }, 124, 38));
             safe.AddRow(new ControlRow("Every week by itself", () => { var mine = Backup.Mine(); return mine.Count == 0 ? "Keeps the last " + Backup.Keep + " on this PC." : "The newest is from " + System.IO.File.GetLastWriteTime(mine[0]).ToString("MMMM d", System.Globalization.CultureInfo.InvariantCulture) + ". The last " + Backup.Keep + " are kept."; }, new Toggle { Get = () => b.Weekly, Set = v => { b.Weekly = v; Ctl.SaveSoon(); if (v) Backup.IfDue(Ctl); Ui.Invalidate(); } }, 44, 24));

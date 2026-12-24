@@ -221,12 +221,15 @@ namespace Vivid
             }
             else if (todo.At > 0) { var look = Card(0, "This PC", "Nothing to improve", Icons.Check, Theme.Green); look.AddRow(new ControlRow("Everything looks good", () => "Windows, your drives, your screen and your gear are set up well for games.", new Button { Text = "Look closer", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Boost) }, 116, 36)); }
 
+            var rt = Ctl.Settings.Routines.List.Where(x => x.Plays || x.Apps.Count > 0).Take(4).ToList(); if (rt.Count > 0 && Ctl.Runs.Running.Length == 0) { var card = Card(1, "Routines", "Start your evening", Icons.Play, Theme.Accent); foreach (var x in rt) { var r = x; card.AddRow(new ControlRow(r.Name, () => r.Sum(), new Button { TextFn = () => Ctl.Routines.Doing == r.Id ? "Starting…" : "Start", Style = BtnStyle.Primary, EnabledWhen = () => !Ctl.Routines.Busy, OnClick = () => Ctl.Routines.Run(r) }, 96, 36)); } }
+            if (Ctl.Settings.Notes.OnHome) { var fresh = (GameNews.All ?? new List<NewsItem>()).Where(n => n.Patch && (DateTime.Now - n.When).TotalDays < 10).Take(3).ToList(); if (fresh.Count > 0) { var card = Card(1, "Patch notes", "Updates for your games", Icons.Bell, Theme.Blue); foreach (var n in fresh) { var x = n; card.AddRow(new ControlRow(x.Title.Length > 46 ? x.Title.Substring(0, 45).TrimEnd() + "…" : x.Title, () => x.Game + ", " + HistoryPage.Day(x.When).Split(',')[0] + (GameNews.New(x) ? ". New since you last played." : "."), new Button { Text = "Read", Style = BtnStyle.Secondary, OnClick = () => NewsPage.Open(x) }, 80, 34)); } } }
             if (Ctl.Settings.Welcomed && Ctl.Settings.News != Seven)
             {
-                var news = Card(1, "New in 7", "Good to know", Icons.Star, Theme.Accent);
-                news.AddRow(new ControlRow("Just start typing", () => "Any letter searches the whole app. F1 shows every other key.", new Button { Text = "Keys", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new ShortcutsDialog()) }, 96, 36));
-                news.AddRow(new ControlRow("Keep your favorites at the top", () => "Right-click a page in the side bar.", new Label(), 1, 1));
-                news.AddRow(new ControlRow("Go back", () => "With the arrow next to the search bar, Alt+← or your mouse's side button.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
+                var news = Card(1, "New in " + Seven, "Good to know", Icons.Star, Theme.Accent); Button Go(string t, Action a) => new Button { Text = t, Style = BtnStyle.Secondary, OnClick = a };
+                news.AddRow(new ControlRow("Undo anything", () => "Ctrl+Z takes back your last change. The list goes back weeks.", Go("Show", () => Ui.Form.OpenDialog(new ChangesDialog())), 96, 36));
+                news.AddRow(new ControlRow("Crash doctor", () => "Why a game closed on you, and what to try.", Go("Open", () => Ui.Form.ShowPage(PageId.Crash)), 96, 36));
+                news.AddRow(new ControlRow("Routines", () => "Your apps, headset, volumes and game in one click.", Go("Open", () => Ui.Form.ShowPage(PageId.Routine)), 96, 36));
+                news.AddRow(new ControlRow("And more", () => "Patch notes, a mic check on the Sound page, and Prove it on the History page.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
             }
             if (newest.Count > 0) { var cl = Card(1, "Clips", "Your newest", Icons.Film, Theme.Red); cl.AddRow(new ClipStrip(newest.Take(2).ToList())); cl.AddRow(new ControlRow("All your clips", () => "Trim them, or put a few together with music.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Clips) }, 96, 36)); }
 
@@ -267,17 +270,17 @@ namespace Vivid
             base.Paint(g);
         }
         string shape = ""; bool more, away = true; static List<ClipFile> newest = new List<ClipFile>(); static int clipJob;
-        const string Seven = "7"; public static void DemoClips(List<ClipFile> l) => newest = l;
+        const string Seven = "7.1"; public static void DemoClips(List<ClipFile> l) => newest = l;
         /// <summary>The page is in front again: see what's new, away from the window's thread.</summary>
         void Arrive()
         {
             void Again() { if (Ui.Form != null && !Ui.Form.IsDisposed && Ui.Form.Current == PageId.Home) Rebuild(); }
-            LibraryPage.Read(Again); Todo.Look(Ctl, Again); int my = ++clipJob; string dir = Ctl.Settings.Clips.Place;
+            LibraryPage.Read(() => { Again(); if (Ctl.Settings.Notes.OnHome && !Ctl.GameInFront) GameNews.Look(LibraryPage.Games, Again); }); Todo.Look(Ctl, Again); int my = ++clipJob; string dir = Ctl.Settings.Clips.Place;
             BoostPage.Work(() => { List<ClipFile> l; try { l = ClipFile.In(dir, 2, out _); } catch { l = new List<ClipFile>(); } return () => { string K(List<ClipFile> x) => string.Join("|", x.Select(f => f.Path + (f.Picture != null))); if (my != clipJob || K(l) == K(newest)) { foreach (var f in l) f.Picture?.Dispose(); return; } foreach (var f in newest) f.Picture?.Dispose(); newest = l; Again(); }; });
         }
         public override void Refreshed()
         {
-            string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running + Ctl.History.All.Count;
+            string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running + Ctl.History.All.Count + string.Join(",", Ctl.Settings.Routines.List.Select(x => x.Name + x.Sum()));
             if (s != shape) { shape = s; Rebuild(); }
         }
         public override void Left() { timer.Stop(); if (away) return; away = true; Covers.Unload(); }
@@ -714,7 +717,7 @@ namespace Vivid
 
             var dev = Card(1, "Devices", "Headset and microphone", Icons.Mic, Theme.Amber);
             Button Which(bool m) => Picker(() => { string id = m ? inId : outId; return (m ? ins : outs).FirstOrDefault(d => d.Id == id)?.Name ?? "None"; }, () => (m ? ins : outs).Select(d => (d.Name, d.Id == (m ? inId : outId), (Action)(() => { if (!sys.UseDevice(d.Id)) Ui.Form.ShowToast("Windows didn't switch"); apps = null; Load(); Rebuild(); }))));
-            dev.AddRow(new ControlRow("Sound comes from", null, Which(false), 220, 38)); dev.AddRow(new ControlRow("Microphone", null, Which(true), 220, 38));
+            dev.AddRow(new ControlRow("Sound comes from", null, Which(false), 220, 38)); dev.AddRow(new ControlRow("Microphone", null, Which(true), 220, 38)); if (hasMic) dev.AddRow(new ControlRow("Mic check", () => "Hear yourself the way your friends do.", new Button { Text = "Check", Icon = Icons.Mic, IconSize = 15, Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new MicDialog()) }, 104, 38));
             dev.FooterNote = () => "For the whole PC. A game can have its own on the Games page.";
 
             var mixes = Card(1, "Mixes", "Saved volumes", Icons.Sliders, Theme.Green);

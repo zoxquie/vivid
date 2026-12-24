@@ -99,6 +99,10 @@ Games|0||Competitive or story setup>Start with|competitive story preset
 Games|0||Stats overlay for one game>Stats overlay|fps per game
 Games|0||Quiet other apps in one game>Turn other apps down|
 Games|0||Refresh rate for one game>Refresh rate|
+Crash|0|Options|Tell me right away|crash message notify
+History|0|Prove it|Test a setting>Sessions|prove a/b ab test compare benchmark does it help fps
+News|0|Your games|Only updates|patch notes filter sales events
+News|0|Your games|Newest ones on Home|patch notes home
 History|0|Options|Delete everything|clear history remove
 History|0|Options|Your week|recap weekly card share hours stats
 History|0|Options|Note my sessions|record playtime track
@@ -248,6 +252,9 @@ Auto|0||Filters only in game|desktop normal colors";
 
         /// <summary>The pages themselves, with what people might call them.</summary>
         public const string Pages = @"
+Crash|crash crashed why closed error freeze froze blue screen restart bsod event log fix
+Routine|launch open apps together one click macro start evening discord spotify headset
+News|patch notes updates news changelog steam what changed season
 Home|start overview game ready dashboard
 Filters|color filter vibrance brightness saturation nvidia freestyle screen preset profile
 Crosshair|reticle dot aim designer custom crosshair sight

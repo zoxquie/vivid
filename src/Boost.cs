@@ -197,6 +197,8 @@ namespace Vivid
         public bool IsOn(Tweak t) { try { return t.Get(Sys); } catch { return false; } }
 
         /// <summary>False when Windows didn't take the change (a work PC's rules, for example).</summary>
+        /// <summary>A switch was really flipped.</summary>
+        public Action<Tweak, bool> Turned;
         public bool Set(Tweak t, bool on)
         {
             try
@@ -217,7 +219,7 @@ namespace Vivid
                 }
             }
             catch (Exception ex) { Program.Log(ex, quiet: true); }
-            return IsOn(t) == on;
+            bool ok = IsOn(t) == on; if (ok) Turned?.Invoke(t, on); return ok;
         }
 
         /// <summary>The one-click button: everything recommended, plus full power while you play.</summary>
@@ -261,7 +263,7 @@ namespace Vivid
                         // a monitor that isn't plugged in right now keeps its entry
                         if (int.TryParse(kv.Value, out int hz) && !Sys.SetHz(kv.Key.Substring(3), hz, true)) continue;
                     }
-                    else Tweaks.Concat(GearTweaks.All).FirstOrDefault(t => t.Id == kv.Key)?.Restore(Sys, kv.Value);
+                    else { var t = Tweaks.Concat(GearTweaks.All).FirstOrDefault(x => x.Id == kv.Key); if (t != null) { bool on = IsOn(t); t.Restore(Sys, kv.Value); if (on) Turned?.Invoke(t, false); } }
                     settings.BoostSaved.Remove(kv.Key);
                 }
                 catch (Exception ex) { Program.Log(ex, quiet: true); }

@@ -52,6 +52,8 @@ namespace Vivid
         public static void Live(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) using (var b = new SolidBrush(c)) { g.FillEllipse(b, Circle(r, 12, 12, 2.2f)); foreach (float d in new[] { 5.2f, 9 }) { var o = Circle(r, 12, 12, d); g.DrawArc(p, o, -50, 100); g.DrawArc(p, o, 130, 100); } } }
         public static void Dot(Graphics g, RectangleF r, Color c) { using (var b = new SolidBrush(Theme.Red)) g.FillEllipse(b, Circle(r, 12, 12, 8)); }
 
+        /// <summary>A first-aid kit.</summary>
+        public static void Kit(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { var a = P(r, 3, 7.4f); using (var path = Theme.Round(new RectangleF(a.X, a.Y, 18 * U(r), 12.6f * U(r)), 2.4f * U(r))) g.DrawPath(p, path); Poly(g, p, r, 8.6f, 7.4f, 8.6f, 4, 15.4f, 4, 15.4f, 7.4f); Line(g, p, r, 12, 10.6f, 12, 16.8f); Line(g, p, r, 8.9f, 13.7f, 15.1f, 13.7f); } }
         public static void Back(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 11, 5.5f, 4.5f, 12, 11, 18.5f); Line(g, p, r, 5, 12, 19.5f, 12); } }
         /// <summary>Sheets on top of each other: what lies over the game.</summary>
         public static void Layers(Graphics g, RectangleF r, Color c) { using (var p = MakePen(r, c)) { Poly(g, p, r, 12, 3.5f, 21, 8.3f, 12, 13.1f, 3, 8.3f, 12, 3.5f); Poly(g, p, r, 3, 12.4f, 12, 17.2f, 21, 12.4f); Poly(g, p, r, 3, 16.4f, 12, 21.2f, 21, 16.4f); } }

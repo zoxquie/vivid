@@ -35,6 +35,8 @@ namespace Vivid
             foreach (var t in Booster.Tweaks) { var h = H(t.Title, "Boost", "windows tweak optimize " + t.Desc, "Setting", Icons.Gauge); h.Row = t.Title; h.Page = PageId.Boost; l.Add(h); }
             foreach (var t in GearTweaks.All) { var h = H(t.Title, "Gear", "windows tweak optimize " + t.Desc, "Setting", Icons.Mouse); h.Row = t.Title; h.Page = PageId.Gear; l.Add(h); }
             { var h = H("Copy a look", "Filters", "match colors picture image movie filter from photo screenshot", "Action", Icons.Camera); h.Go = () => { Ui.Form.ShowPage(PageId.Filters); Ui.Form.OpenDialog(new CopyLookDialog()); }; l.Add(h); }
+            { var h = H("Mic check", "Sound", "microphone test hear myself voice record quiet loud noise friends", "Action", Icons.Mic); h.Go = () => { Ui.Form.ShowPage(PageId.Sound); Ui.Form.OpenDialog(new MicDialog()); }; l.Add(h); }
+            { var h = H("What you changed", "Undo, also from last week", "undo history revert restore changes ctrl z", "Action", Icons.Reset); h.Go = () => Ui.Form.OpenDialog(new ChangesDialog()); l.Add(h); }
             return l;
         }
         static IEnumerable<string> Lines(string s) => s.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0);
@@ -47,6 +49,7 @@ namespace Vivid
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var g in c.Settings.Games) { var n = g; seen.Add(n); var h = H(GameWatch.Pretty(n), "Game  ·  its setup", "game setup " + n, "Game", Icons.Pad, 6); h.Go = () => { GamesPage.Open(n); Ui.Form.ShowPage(PageId.Games); }; l.Add(h); }
             foreach (var g in Library.Everything ?? new List<FoundGame>()) { var x = g; var h = H("Play " + g.Name, "Game  ·  starts it", "launch start open " + g.Store, "Game", Icons.Play, g.Program.Length > 0 && seen.Contains(g.Program) ? 1 : 3); h.Go = () => LibraryPage.Start(x); l.Add(h); }
+            foreach (var r in c.Settings.Routines.List) { var x = r; var h = H("Start " + r.Name, "Routine  ·  " + r.Sum(), "routine launch open begin", "Action", Icons.Play, 6); h.Go = () => c.Routines.Run(x); l.Add(h); }
             foreach (var a in KeyActions.All.Where(a => a.Target == BindTarget.None && a.Id != "menu")) { var x = a; var h = H(a.Name, "Do it now  ·  " + a.Group, a.Group + " " + (a.Hint ?? ""), "Action", a.Icon, -4); h.Go = () => x.Do(c, new KeyBind { Action = x.Id }); l.Add(h); }
             return l;
         }

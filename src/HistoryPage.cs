@@ -192,7 +192,7 @@ namespace Vivid
             {
                 var none = Card(0, "Sessions", "Nothing here yet", Icons.Clock, Theme.Accent);
                 none.AddRow(new ControlRow("Play something", () => "Any game on your Games page that runs for 2 minutes or more shows up here when you close it.", new Button { Text = "Games", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
-                Options(Card(1, "Options", "Recording", Icons.Gear, Theme.Blue)); return;
+                Prove.Fill(Ctl, Card(1, "Prove it", "Does a setting really help?", Icons.Pulse, Theme.Green), Rebuild, Picker); Options(Card(1, "Options", "Recording", Icons.Gear, Theme.Blue)); return;
             }
 
             var main = Card(0, GameWatch.Pretty(sel.Game) + ", " + History.Time(sel.Seconds), Day(sel), Icons.Pulse, Theme.Accent);
@@ -234,6 +234,7 @@ namespace Vivid
                 right.AddRow(new SessionRow { X = x, On = () => sel == x, Base = () => cmp == x, Pick = () => { if (sel == x) return; Ui.Form.Blend(); sel = x; Rebuild(); }, More = at => Menu(x, at) });
             }
             if (list.Count > show) right.AddRow(new ControlRow((list.Count - show) + " older", null, new Button { Text = "Show more", Style = BtnStyle.Ghost, OnClick = () => { show += 12; Rebuild(); } }, 110, 34));
+            var tp = Ctl.Settings.Prove; Prove.Fill(Ctl, Card(1, "Prove it", tp.Now != null ? "Test running" : tp.Past.Count > 0 ? "What really helps" : "Does a setting really help?", Icons.Pulse, Theme.Green), Rebuild, Picker);
             Options(Card(1, "Options", "Recording", Icons.Gear, Theme.Blue));
         }
 

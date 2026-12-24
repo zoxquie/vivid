@@ -105,9 +105,19 @@ namespace Vivid
                 case Keys.Control | Keys.Tab: NextPage(1); return true;
                 case Keys.Control | Keys.Shift | Keys.Tab: NextPage(-1); return true;
                 case Keys.Control | Keys.Oemcomma: ShowPage(PageId.Settings, stay: true); return true;
+                case Keys.Control | Keys.Z: UndoOne(-1); return true;
+                case Keys.Control | Keys.Y: case Keys.Control | Keys.Shift | Keys.Z: UndoOne(1); return true;
                 case Keys.F1: OpenDialog(new ShortcutsDialog()); return true;
             }
             return false;
+        }
+
+        /// <summary>Takes back the last thing you changed, or does it again. Edits that are only in the preview go first.</summary>
+        public void UndoOne(int by)
+        {
+            if (CurrentPage is CrosshairPage c && c.UndoHere(by)) return; if (by < 0 && Ctl.PendingChanges) { Ctl.Discard(); ShowToast("Edits dropped"); return; }
+            Ctl.SaveNow(); var s = by < 0 ? Ctl.Undo.Next : Ctl.Undo.Again; if (s == null) { ShowToast(by < 0 ? "Nothing to put back" : "Nothing to do again"); return; }
+            bool ok = Ctl.Undo.Turn(s); ShowToast(!ok ? "Couldn't put all of it back" : (by < 0 ? "Put back: " : "Done again: ") + Ctl.Undo.Title(s));
         }
 
         /// <summary>Just start typing and it's a search.</summary>
@@ -130,7 +140,7 @@ namespace Vivid
     {
         static readonly (string keys, string what)[] All =
         {
-            ("Any letter|Ctrl K", "Search everything"), ("Alt ←|Alt →", "Back and forward, or your mouse's side buttons"), ("Ctrl Tab", "The next page"), ("Ctrl ,", "Settings"),
+            ("Any letter|Ctrl K", "Search everything"), ("Alt ←|Alt →", "Back and forward, or your mouse's side buttons"), ("Ctrl Z|Ctrl Y", "Put back the last change, and do it again"), ("Ctrl Tab", "The next page"), ("Ctrl ,", "Settings"),
             ("Tab", "The next thing you can press"), ("Enter|Space", "Press it"), ("←|→", "Change a slider or a choice"), ("PgUp|PgDn", "Scroll"), ("Esc", "Close what's open"), ("F1", "This list"),
         };
         readonly Button ok; public ShortcutsDialog() { W = 560; Hh = 150 + All.Length * 36; Loose = true; ok = new Button { Text = "Done", Style = BtnStyle.Primary, OnClick = () => Ui.Form.CloseDialog() }; }

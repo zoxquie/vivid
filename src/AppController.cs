@@ -30,6 +30,8 @@ namespace Vivid
         public Streamer Stream { get; }
         public Recorder Recorder { get; } = new Recorder();
         public History History { get; } = new History();
+        public UndoLog Undo { get; }
+        public Routines Routines { get; }
 
         public ClipKeeper Clips { get; }
         public BassBoost Bass { get; }
@@ -62,16 +64,17 @@ namespace Vivid
 
         public AppController(AppSettings s)
         {
-            Settings = s; Library.Name(s.Setups);
+            Settings = s; Library.Name(s.Setups); Undo = new UndoLog(this);
             applyTimer = new Timer { Interval = 16 };
             applyTimer.Tick += (o, e) => { applyTimer.Stop(); if (applyPending) ApplyNow(); };
             saveTimer = new Timer { Interval = 600 };
-            saveTimer.Tick += (o, e) => { saveTimer.Stop(); Storage.Save(Settings); };
+            saveTimer.Tick += (o, e) => { saveTimer.Stop(); Undo.Look(); Storage.Save(Settings); };
             watchdogTimer = new Timer { Interval = 2000 };
             watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); Cross.KeepOnTop(); Stats.KeepOnTop(); if (!WatchdogNeeded) watchdogTimer.Stop(); };
             nightTimer = new Timer { Interval = 2000 };
             nightTimer.Tick += (o, e) => ReadScreen();
             Boost = new Booster(s, Native.IsWindows ? new WindowsBoostSystem() : (IBoostSystem)new PretendSystem(), SaveNow);
+            Boost.Turned = (t, on) => Undo.Tweaked(t.Id, on);
             Cross = new Crosshairs(this);
             Screens = new ScreenSwitcher(s, Native.IsWindows ? new WindowsScreens() : (IScreens)new PretendScreens(), SaveNow);
             Runs = new GameRuns(this);
@@ -83,7 +86,7 @@ namespace Vivid
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
             Extras = new Extras(this);
             Second = new SecondScreen(this);
-            Pins = new Pins(this); Stream = new Streamer(this);
+            Routines = new Routines(this, Native.IsWindows ? new WindowsRoutine() : (IRoutineSystem)new PretendRoutine()); Pins = new Pins(this); Stream = new Streamer(this);
             Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
             Changed += () => { if (started && !watchdogTimer.Enabled && WatchdogNeeded) watchdogTimer.Start(); };
             powerTimer = new Timer { Interval = 20000 };
@@ -207,11 +210,14 @@ namespace Vivid
         /// <summary>A game started or closed.</summary>
         void OnRunChanged()
         {
+            string was = ran; var since = ranSince; if (Runs.Running != was) { ran = Runs.Running; ranSince = DateTime.Now; }
             gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
             SyncRecorder();
             SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Second.Sync(); Focus.Sync(); Extras.Sync(); Bass.Sync();
             ApplyNow(FadeMs);
+            if (was.Length > 0 && was != ran) { Routines.Ended(was); CrashDoctor.After(this, was, since); }
         }
+        string ran = ""; DateTime ranSince;
 
         /// <summary>A game's setup was edited on the Games page.</summary>
         public void SetupEdited(GameSetup g) { Runs.SetupEdited(g); gameLook = true; AutoChanged(); Stats.Sync(); Focus.Sync(); Bass.Sync(); }
@@ -234,7 +240,7 @@ namespace Vivid
             if (Recorder.Now != null && !string.Equals(Recorder.Now.Game, g, StringComparison.OrdinalIgnoreCase))
             {
                 var done = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds);
-                if (done != null) { History.Add(done); HistoryChanged?.Invoke(); Recap(done); }
+                if (done != null) { History.Add(done); Prove.Played(this, done); HistoryChanged?.Invoke(); Recap(done); }
             }
             if (g.Length == 0 || Recorder.Now != null) return;
             recordedFrom = DateTime.Now; noted = false;
@@ -393,7 +399,7 @@ namespace Vivid
             Games.Changed += OnFrontChanged;
             Runs.Changed += OnRunChanged;
             Runs.FrontChanged();
-            Pins.Start(); Stream.Start();
+            Pins.Start(); Stream.Start(); if (Settings.Routines.Owed != null && Runs.Running.Length == 0) Routines.PutBack(); // left over from last time
             Stats.Sync();
             Clips.Sync();
             Focus.Sync(); // also puts back what a crash left behind
@@ -402,6 +408,7 @@ namespace Vivid
             SyncPower();
             ui?.Post(_ => Cross.Sync(), null); // once the app is up and running
             ApplyNow();
+            Undo.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
             SystemEvents.SessionSwitch += OnSessionSwitch;
         }
@@ -939,19 +946,30 @@ namespace Vivid
             Changed?.Invoke();
         }
 
+        /// <summary>Settings were put back to what they were: everything that follows them looks again.</summary>
+        internal void Restored(ICollection<string> what)
+        {
+            var s = Settings; s.Sanitize(); draft = null; bool Any(string start) => what.Any(w => w.StartsWith(start, StringComparison.Ordinal)); void Try(Action a) { try { a(); } catch (Exception ex) { Program.Log(ex, quiet: true); } }
+            if (what.Contains("StartWithWindows")) Try(() => SetStartWithWindows(s.StartWithWindows)); if (Any("ColorVision")) ColorMath.SetAssist(s.ColorVision, s.ColorVisionStrength / 100.0); if (Any("Setups") || Any("Games")) Library.Name(s.Setups);
+            Try(RegisterHotkeys); Try(Runs.FrontChanged); Try(SyncNight); Try(SyncPower); Try(Cross.Sync); Try(Stats.Sync); Try(Pads.Sync); Try(Clips.Sync); Try(Second.Sync); Try(Focus.Sync); Try(Extras.Sync); Try(Bass.Edited); Try(Stream.Sync); if (Sound.Quiet) Try(Sound.Relevel);
+            Try(() => ApplyNow(FadeMs)); StructureChanged?.Invoke(); WasRestored?.Invoke(Any("Look.")); Changed?.Invoke();
+        }
+        /// <summary>For the window. True: colors, sizes or the background are among it.</summary>
+        public event Action<bool> WasRestored;
+
         public void RaiseToast(string s) => Toast?.Invoke(s);
         public void RaiseChanged() => Changed?.Invoke();
 
         public void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }
 
-        public void SaveNow() { saveTimer.Stop(); Storage.Save(Settings); }
+        public void SaveNow() { saveTimer.Stop(); if (started) Undo.Look(); Storage.Save(Settings); }
 
         public void Dispose()
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
+            Routines.Dispose(); Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

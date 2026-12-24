@@ -419,7 +419,7 @@ namespace Vivid
             Shot("update-ready", () => form.ShowPage(PageId.Filters));
             typeof(Updater).GetProperty("Status").GetSetMethod(true).Invoke(null, new object[] { Updater.State.Idle });
             Shot("settings", () => form.ShowPage(PageId.Settings));
-            Shot("dialog", () => { form.ShowPage(PageId.Filters); form.Confirm("Delete profile", "Delete \"Rust day\"? This can't be undone.", "Delete", () => { }, true); });
+            Shot("dialog", () => { form.ShowPage(PageId.Filters); form.Confirm("Delete profile", "Delete \"Rust day\"? Ctrl+Z brings it back.", "Delete", () => { }, true); });
             form.CloseDialog();
             Shot("small", () =>
             {

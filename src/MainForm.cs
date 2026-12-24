@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second, Gear, Pin, Stream }
+    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second, Gear, Pin, Stream, Crash, Routine, News }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -100,6 +100,7 @@ namespace Vivid
                 DoLayout(); Invalidate();
                 if (Updater.Status == Updater.State.Ready) ShowToast(AppInfo.Name + " " + Updater.ReadyVersion + " is ready. Restart to use it.");
             };
+            Ctl.WasRestored += look => { if (IsDisposed) return; if (look) LookChanged(); else RebuildAll(); };
             Ctl.StructureChanged += () => { if (!IsDisposed) { foreach (var p in pages.Values) p.Build(); if (pages.Count > 0) DoLayout(); Invalidate(); } };
             Ctl.Toast += ShowToast;
             Ctl.Screens.Leaving += () => { if (WindowState == FormWindowState.Normal && before.IsEmpty) before = Bounds; };
@@ -455,6 +456,9 @@ namespace Vivid
                 case PageId.Second: return new SecondPage();
                 case PageId.Gear: return new GearPage();
                 case PageId.Pin: return new PinPage();
+                case PageId.Crash: return new CrashPage();
+                case PageId.Routine: return new RoutinePage();
+                case PageId.News: return new NewsPage();
                 case PageId.Stream: return new StreamPage();
                 case PageId.Auto: return new AutoPage();
                 case PageId.Boost: return new BoostPage();
@@ -1056,7 +1060,7 @@ namespace Vivid
             if (!p.BuiltIn)
             {
                 m.Items.Add(new ToolStripSeparator());
-                var del = m.Items.Add("Delete", null, (s, e) => Confirm("Delete profile", $"Delete \"{p.Name}\"? This can't be undone.", "Delete", () => Ctl.Delete(p), danger: true));
+                var del = m.Items.Add("Delete", null, (s, e) => Confirm("Delete profile", $"Delete \"{p.Name}\"? Ctrl+Z brings it back.", "Delete", () => Ctl.Delete(p), danger: true));
                 del.ForeColor = Theme.Red;
             }
             ShowMenu(m, at);
@@ -1285,6 +1289,7 @@ namespace Vivid
                 ((ToolStripDropDownMenu)prof.DropDown).ShowImageMargin = false;
                 ((ToolStripDropDownMenu)prof.DropDown).ShowCheckMargin = true;
                 m.Items.Add(prof);
+                foreach (var r0 in Ctl.Settings.Routines.List.Where(x => x.Plays || x.Apps.Count > 0)) { var r = r0; m.Items.Add(new ToolStripMenuItem("Start " + r.Name, null, (a, b) => Ctl.Routines.Run(r)) { Enabled = !Ctl.Routines.Busy }); }
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add("What's new", null, (a, b) => Program.OpenSite());
                 m.Items.Add("Quit", null, (a, b) => ExitApp());

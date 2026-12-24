@@ -329,7 +329,7 @@ namespace Vivid
                 using (var b = Theme.Gradient(tile, Theme.WithAlpha(Tint, 170), Theme.WithAlpha(Tint, 40), 90f)) Theme.StrokeRound(g, tile, 12 * S, b, Math.Max(1, S));
                 Icon?.Invoke(g, RectangleF.Inflate(tile, -11 * S, -11 * S), Theme.Mix(Tint, Color.White, 0.15f));
                 Theme.Txt(g, (Caption ?? "").ToUpperInvariant(), Theme.F(10.5f, semibold: true), Theme.WithAlpha(Tint, 200), new RectangleF(tile.Right + 14 * S, tile.Y + 1 * S, r.Width / 2, 16 * S));
-                Theme.Txt(g, Title, Theme.F(17, semibold: true), Theme.Text, new RectangleF(tile.Right + 14 * S, tile.Y + 15 * S, r.Width / 2, 26 * S));
+                Theme.Txt(g, Title, Theme.F(17, semibold: true), Theme.Text, new RectangleF(tile.Right + 14 * S, tile.Y + 15 * S, r.Right - tile.Right - (ResetLink != null ? 120 : 28) * S, 26 * S));
             }
             bool first = true;
             foreach (var row in Rows)

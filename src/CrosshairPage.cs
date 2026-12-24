@@ -236,7 +236,7 @@ namespace Vivid
                 var del = m.Items.Add(made ? "Delete" : "Remove", null, (s, e) =>
                 {
                     if (!made) { Cross.Delete(it.Saved); return; }
-                    Ui.Form.Confirm("Delete crosshair", "Delete \"" + it.Name + "\"? This can't be undone.", "Delete", () => Cross.Delete(it.Saved), danger: true);
+                    Ui.Form.Confirm("Delete crosshair", "Delete \"" + it.Name + "\"? Ctrl+Z brings it back.", "Delete", () => Cross.Delete(it.Saved), danger: true);
                 });
                 del.ForeColor = Theme.Red;
             }
@@ -320,6 +320,8 @@ namespace Vivid
 
         void KeepDraft() { Set.Draft = d.Pack(); Set.DraftName = dName; Set.DraftOf = dOf; if (Ui.Form != null) Ctl.SaveSoon(); }
 
+        /// <summary>Ctrl+Z while the designer is open belongs to the drawing. False when it isn't open.</summary>
+        public bool UndoHere(int by) { if (view != View.Design) return false; Undo(by); return true; }
         void Undo(int by)
         {
             Commit();

@@ -18,7 +18,7 @@ namespace Vivid
         public void Sanitize() { Target = Target ?? ""; Amount = Math.Max(1, Math.Min(50, Amount)); Key = Key ?? new Hotkey(); }
     }
 
-    public enum BindTarget { None, App, Mix, Size, Filter, Timer }
+    public enum BindTarget { None, App, Mix, Size, Filter, Timer, Routine }
 
     public sealed class KeyAction
     {
@@ -112,6 +112,7 @@ namespace Vivid
             A("Clips", "clip.shot", "Take a picture", Icons.Camera, (c, b) => c.Clips.Shot(), hint: "The game at full size, as a PNG."),
             A("Clips", "clip.minute", "Save the last minute", Icons.Film, (c, b) => c.Clips.Save(60)),
             A("Clips", "clip.short", "Save the last 15 seconds", Icons.Film, (c, b) => c.Clips.Save(15)),
+            A("PC", "routine", "Start a routine", Icons.Play, (c, b) => { var r = c.Settings.Routines.List.FirstOrDefault(x => x.Id == b.Target); if (r != null) c.Routines.Run(r); }, false, BindTarget.Routine),
             A("PC", "ready", "Game ready", Icons.Bolt, (c, b) => { c.GameReady(); c.ShowOsd("Ready to play", "", Theme.Green); }, hint: "Filter, crosshair and boost."),
             A("PC", "focus", "Focus mode on / off", Icons.Shield, (c, b) => { var f = c.Settings.Focus; f.On = !f.On; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.On ? "Focus mode on" : "Focus mode off", "", f.On ? Theme.Green : Theme.TextMuted); }, hint: "Windows key, pop-ups and notifications."),
             A("PC", "dim", "Dim the other screens", Icons.Monitor, (c, b) => { var f = c.Settings.Focus; f.Dim = f.Dim > 0 ? 0 : 80; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.Dim > 0 ? "Other screens dimmed" : "Other screens back", "", f.Dim > 0 ? Theme.Green : Theme.TextMuted); }, hint: "Only while a game is in front."),
@@ -139,6 +140,7 @@ namespace Vivid
                 case BindTarget.App: return a.Id == "app.mute" ? "Mute " + WindowsSound.TitleOf(b.Target) : WindowsSound.TitleOf(b.Target) + " " + a.Name.ToLowerInvariant();
                 case BindTarget.Mix: return "Mix: " + (c.Settings.Sound.Mixes.FirstOrDefault(m => m.Id == b.Target)?.Name ?? "deleted");
                 case BindTarget.Size: return "Resolution " + b.Target.Replace("x", " × ");
+                case BindTarget.Routine: return "Start " + (c.Settings.Routines.List.FirstOrDefault(r => r.Id == b.Target)?.Name ?? "a deleted routine");
                 case BindTarget.Timer: return "Timer: " + (c.Settings.Extras.Timers.FirstOrDefault(t => t.Id == b.Target)?.Name ?? "deleted");
                 case BindTarget.Filter: return "Filter: " + (c.Find(b.Target)?.Name ?? "deleted");
                 default: return a.Name;
@@ -206,7 +208,7 @@ namespace Vivid
                 else foreach (var a in group)
                 {
                     if (a.Target == BindTarget.None) { top.DropDownItems.Add(Leaf(a.Name, a.Id, "")); continue; }
-                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : a.Target == BindTarget.Timer ? c.Settings.Extras.Timers.Select(t => (t.Name, t.Id)) : ResolutionPage.ModesOf(c).Take(70).Select(x => (x.Name + "   " + x.Shape + (x.Custom ? "   custom" : ""), x.W + "x" + x.H));
+                    var list = a.Target == BindTarget.Mix ? c.Settings.Sound.Mixes.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Filter ? c.AllProfiles().Select(p => (p.Name, p.Id)) : a.Target == BindTarget.Routine ? c.Settings.Routines.List.Select(x => (x.Name, x.Id)) : a.Target == BindTarget.Timer ? c.Settings.Extras.Timers.Select(t => (t.Name, t.Id)) : ResolutionPage.ModesOf(c).Take(70).Select(x => (x.Name + "   " + x.Shape + (x.Custom ? "   custom" : ""), x.W + "x" + x.H));
                     if (a.Target == BindTarget.Mix) { foreach (var (n, id) in list) top.DropDownItems.Add(Leaf(n, a.Id, id)); if (top.DropDownItems.Count == 0) top.DropDownItems.Add(new ToolStripMenuItem("Save a mix on the Sound page first") { Enabled = false }); continue; }
                     var sub = Sub(a.Name); sub.ForeColor = m.ForeColor; foreach (var (n, id) in list) sub.DropDownItems.Add(Leaf(n, a.Id, id)); if (sub.DropDownItems.Count > 0) top.DropDownItems.Add(sub);
                 }

@@ -60,6 +60,7 @@ namespace Vivid
             catch (EntryPointNotFoundException) { return null; }
         }
         internal static IDevice Speakers() => Source.Default(false);
+        internal static IDevice Microphone() => Source.Default(true);
         /// <summary>The first process of a program: the others hang below it. 0 when it isn't running.</summary>
         internal static int FirstOf(string program)
         {
