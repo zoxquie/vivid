@@ -78,7 +78,7 @@ namespace Vivid
             SyncMoving();
         }
 
-        DateTime touched = DateTime.UtcNow, pageTick, powerAt; bool battery;
+        DateTime touched = DateTime.UtcNow, powerAt; bool battery; readonly System.Collections.Generic.Dictionary<string, DateTime> reads = new System.Collections.Generic.Dictionary<string, DateTime>();
         /// <summary>Seconds since you last did something in this window.</summary>
         double Idle => (DateTime.UtcNow - touched).TotalSeconds;
         void Touched() { touched = DateTime.UtcNow; if (uiTimer.Interval != 15 && uiTimer.Enabled) uiTimer.Interval = 15; }
@@ -93,10 +93,10 @@ namespace Vivid
         }
         public bool OnBattery => battery;
         /// <summary>A page that reads something every second asks here first: behind a game or another window it doesn't need to that often.</summary>
-        public bool Rest()
+        public bool Rest([System.Runtime.CompilerServices.CallerFilePath] string who = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
         {
             double every = Use == 2 ? 0 : Ctl.GameInFront ? 6 : ActiveForm != this ? 3 : Use == 0 ? 2.9 : 0; if (every == 0) return false;
-            if ((DateTime.UtcNow - pageTick).TotalSeconds < every) return true; pageTick = DateTime.UtcNow; return false;
+            string key = who + line; if (reads.TryGetValue(key, out var at) && (DateTime.UtcNow - at).TotalSeconds < every) return true; reads[key] = DateTime.UtcNow; return false; // each reader has its own turn
         }
 
         /// <summary>The background only moves while you're looking at this window.</summary>

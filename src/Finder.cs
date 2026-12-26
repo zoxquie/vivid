@@ -37,6 +37,7 @@ namespace Vivid
             { var h = H("Copy a look", "Filters", "match colors picture image movie filter from photo screenshot", "Action", Icons.Camera); h.Go = () => { Ui.Form.ShowPage(PageId.Filters); Ui.Form.OpenDialog(new CopyLookDialog()); }; l.Add(h); }
             { var h = H("Mic check", "Sound", "microphone test hear myself voice record quiet loud noise friends", "Action", Icons.Mic); h.Go = () => { Ui.Form.ShowPage(PageId.Sound); Ui.Form.OpenDialog(new MicDialog()); }; l.Add(h); }
             { var h = H("What should I play?", "Picks a game for you", "random choose pick bored suggestion backlog library roulette", "Action", Icons.Dice); h.Go = () => LibraryPage.Suggest(); l.Add(h); }
+            { var h = H("What's on and what's off", "Every switch in one list", "all switches overview status disabled enabled off not working why toggle features doesnt work", "Action", Icons.Power); h.Go = () => Ui.Form.OpenDialog(new SwitchesDialog()); l.Add(h); }
             { var h = H("What you changed", "Undo, also from last week", "undo history revert restore changes ctrl z", "Action", Icons.Reset); h.Go = () => Ui.Form.OpenDialog(new ChangesDialog()); l.Add(h); }
             return l;
         }
@@ -46,10 +47,10 @@ namespace Vivid
         public static List<Hit> Yours(AppController c)
         {
             var l = new List<Hit>();
-            foreach (var p in c.AllProfiles().Where(p => p.Id != Presets.CustomId)) { var x = p; var h = H(p.Name, "Filter  ·  put it on", "filter use apply color", "Filter", Icons.Sliders, 4); h.Go = () => { c.Select(x, fromHotkey: true); if (!c.Settings.FiltersOn) c.SetFiltersOn(true); }; l.Add(h); }
+            foreach (var p in c.AllProfiles().Where(p => p.Id != Presets.CustomId)) { var x = p; var h = H(p.Name, "Filter  ·  put it on", "filter use apply color", "Filter", Icons.Sliders, 4); h.Go = () => c.Select(x, fromHotkey: true); l.Add(h); }
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var g in c.Settings.Games) { var n = g; seen.Add(n); var h = H(GameWatch.Pretty(n), "Game  ·  its setup", "game setup " + n, "Game", Icons.Pad, 6); h.Go = () => { GamesPage.Open(n); Ui.Form.ShowPage(PageId.Games); }; l.Add(h); }
-            foreach (var g in Library.Everything ?? new List<FoundGame>()) { var x = g; var h = H("Play " + g.Name, "Game  ·  starts it", "launch start open " + g.Store, "Game", Icons.Play, g.Program.Length > 0 && seen.Contains(g.Program) ? 1 : 3); h.Go = () => LibraryPage.Start(x); l.Add(h); }
+            foreach (var g in Library.WithYours(Library.Everything ?? new List<FoundGame>(), c.Settings).Where(g => g.Store != Library.Yours || System.IO.File.Exists(g.Path))) { var x = g; var h = H("Play " + g.Name, "Game  ·  starts it", "launch start open " + g.Store, "Game", Icons.Play, g.Program.Length > 0 && seen.Contains(g.Program) ? 1 : 3); h.Go = () => LibraryPage.Start(x); l.Add(h); }
             foreach (var r in c.Settings.Routines.List) { var x = r; var h = H("Start " + r.Name, "Routine  ·  " + r.Sum(), "routine launch open begin", "Action", Icons.Play, 6); h.Go = () => c.Routines.Run(x); l.Add(h); }
             foreach (var a in KeyActions.All.Where(a => a.Target == BindTarget.None && a.Id != "menu")) { var x = a; var h = H(a.Name, "Do it now  ·  " + a.Group, a.Group + " " + (a.Hint ?? ""), "Action", a.Icon, -4); h.Go = () => x.Do(c, new KeyBind { Action = x.Id }); l.Add(h); }
             return l;
@@ -59,9 +60,13 @@ namespace Vivid
         public static List<Hit> Search(IEnumerable<Hit> all, string text, int most = 9)
         {
             var q = Split(text); if (q.Length == 0) return new List<Hit>(); var list = all.ToList(); string whole = string.Join(" ", q);
-            var r = list.Select(h => (h, s: Score(h, q, whole, false))).Where(x => x.s > 0).ToList(); if (r.Count == 0 && q.Any(w => w.Length > 3)) r = list.Select(h => (h, s: Score(h, q, whole, true))).Where(x => x.s > 0).ToList(); // nothing: maybe a typo
+            var r = list.Select(h => (h, s: Score(h, q, whole, false))).Where(x => x.s > 0).ToList();
+            // "bass not working": what it's about, and the two places that say why
+            var about = q.Where(w => !Woes.Contains(w)).ToArray(); if (r.Count == 0 && about.Length > 0 && about.Length < q.Length) { var found = Search(list, string.Join(" ", about), most - 2); if (found.Count > 0) return found.Concat(list.Where(h => h.words.Contains("doesnt") || h.words.Contains("diagnose"))).Distinct().ToList(); }
+            if (r.Count == 0 && q.Any(w => w.Length > 3)) r = list.Select(h => (h, s: Score(h, q, whole, true))).Where(x => x.s > 0).ToList(); // nothing: maybe a typo
             return r.OrderByDescending(x => x.s).ThenBy(x => x.h.Name.Length).Select(x => x.h).GroupBy(h => h.Name + "|" + h.Where).Select(g => g.First()).Take(most).ToList();
         }
+        static readonly HashSet<string> Woes = new HashSet<string> { "not", "no", "working", "works", "work", "doesnt", "doesn", "dont", "didnt", "broken", "wont", "cant", "isnt", "bug", "bugged", "buggy", "problem", "issue", "error", "why", "fix", "help", "is", "the", "my", "t", "does", "do" };
         static double Score(Hit h, string[] q, string whole, bool loose)
         {
             double sum = 0; foreach (var w in q) { double s = Math.Max(Best(h.name, w, loose) * 1.0, Math.Max(Best(h.words, w, loose) * .55, Best(h.where, w, loose) * .35)); if (s <= 0) return 0; sum += s; }

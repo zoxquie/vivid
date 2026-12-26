@@ -80,11 +80,12 @@ namespace Vivid
         public void Open(string id, string path) { if (!File.Exists(path)) return; var l = Launcher.Of(id); using (Process.Start(new ProcessStartInfo(path, l.Quiet) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = Path.GetDirectoryName(path) })) { } }
         public void PowerOff(bool sleep) { if (sleep) Application.SetSuspendState(PowerState.Suspend, false, false); else using (Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 3") { UseShellExecute = false, CreateNoWindow = true })) { } }
 
-        static List<string> libs; static DateTime libsAt; static string folder;
+        static List<string> libs; static DateTime libsAt; static string folder; /// <summary>Steam's notes, read again only when they changed.</summary>
+        static readonly Dictionary<string, (long mark, DownloadItem item)> notes = new Dictionary<string, (long, DownloadItem)>();
         public List<DownloadItem> Items()
         {
             var r = new List<DownloadItem>(); if (libs == null || (DateTime.UtcNow - libsAt).TotalMinutes > 5) { libsAt = DateTime.UtcNow; libs = new List<string>(); string steam = Library.SteamPlace(); if (steam.Length > 0) { libs.Add(steam); try { foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(steam, "steamapps", "libraryfolders.vdf")), "\"path\"\\s*\"([^\"]*)\"")) libs.Add(m.Groups[1].Value.Replace("\\\\", "\\")); } catch { } } libs = libs.Select(l => l.TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
-            foreach (var l in libs) { FileInfo[] files; try { files = new DirectoryInfo(Path.Combine(l, "steamapps")).GetFiles("appmanifest_*.acf"); } catch { continue; } foreach (var f in files) { try { if (f.Length > 200000) continue; var i = Downloads.Steam(File.ReadAllText(f.FullName)); if (i != null) r.Add(i); } catch { } } }
+            foreach (var l in libs) { FileInfo[] files; try { files = new DirectoryInfo(Path.Combine(l, "steamapps")).GetFiles("appmanifest_*.acf"); } catch { continue; } foreach (var f in files) { try { if (f.Length > 200000) continue; long mark = f.LastWriteTimeUtc.Ticks ^ f.Length; if (!notes.TryGetValue(f.FullName, out var was) || was.mark != mark) notes[f.FullName] = was = (mark, Downloads.Steam(File.ReadAllText(f.FullName))); if (was.item != null) r.Add(was.item); } catch { } } }
             if (folder == null) { folder = ""; try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders")) folder = Environment.ExpandEnvironmentVariables(k?.GetValue("{374DE290-123F-4565-9164-39C4925E467B}") as string ?? @"%USERPROFILE%\Downloads"); } catch { } }
             try { if (folder.Length > 0) foreach (var f in new DirectoryInfo(folder).GetFiles()) if (Regex.IsMatch(f.Extension, @"^\.(crdownload|part|opdownload|partial)$", RegexOptions.IgnoreCase)) { f.Refresh(); long n = f.Length; try { using (var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) n = s.Length; } catch { } string name = Path.GetFileNameWithoutExtension(f.Name); r.Add(new DownloadItem { From = "Browser", Name = name.StartsWith("Unconfirmed", StringComparison.Ordinal) ? "A file" : name, Got = n }); } } catch { }
             return r;
@@ -116,8 +117,8 @@ namespace Vivid
         public void Sync() { if (Needed) { if (!timer.Enabled && Native.IsWindows) { timer.Start(); Look(); } } else { timer.Stop(); before = null; hot.Clear(); } }
         void Look()
         {
-            if (!Needed) { Sync(); return; } if (Interlocked.Exchange(ref looking, 1) == 1) return;
-            ThreadPool.QueueUserWorkItem(_ => { Dictionary<string, long> w = null; List<DownloadItem> l = null; try { w = Sys.Written(); l = Sys.Items(); } catch (Exception ex) { Program.Log(ex, quiet: true); } looking = 0; if (w != null && l != null) ctl.Later(() => Took(w, l, DateTime.UtcNow)); });
+            if (!Needed) { Sync(); return; } if (Interlocked.Exchange(ref looking, 1) == 1) return; bool names = Watched || S.Then > 0; // while you play, only who's busy counts: nothing is read from the drive
+            ThreadPool.QueueUserWorkItem(_ => { Dictionary<string, long> w = null; List<DownloadItem> l = null; try { w = Sys.Written(); l = names ? Sys.Items() : new List<DownloadItem>(); } catch (Exception ex) { Program.Log(ex, quiet: true); } looking = 0; if (w != null && l != null) ctl.Later(() => Took(w, l, DateTime.UtcNow)); });
         }
 
         internal void Took(Dictionary<string, long> w, List<DownloadItem> items, DateTime now)

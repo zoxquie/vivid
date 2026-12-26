@@ -82,9 +82,9 @@ namespace Vivid
             return r != null && r.Title.Length == 0 ? null : r;
         }
 
-        bool broken;
-        /// <summary>Asks now, on this thread. For threads in the background.</summary>
-        public void Ask() { if (broken || !Native.IsWindows && Pretend == null) return; try { Now = Read(); } catch (Exception ex) { broken = !(ex is System.Runtime.InteropServices.COMException c && (uint)c.HResult == 0x800706BA); Now = null; Program.Log(ex, quiet: true); } }
+        int failed; bool broken => failed >= 5;
+        /// <summary>Asks now, on this thread. For threads in the background. After a few tries in a row that went wrong it's left alone: an older Windows doesn't have it.</summary>
+        public void Ask() { if (broken || !Native.IsWindows && Pretend == null) return; try { Now = Read(); failed = 0; } catch (Exception ex) { failed++; Now = null; Program.Log(ex, quiet: true); } }
         public void Refresh(Action then = null)
         {
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return; var ui = SynchronizationContext.Current;
@@ -167,6 +167,9 @@ namespace Vivid
         public string TickNext() { var l = S.Lines.FirstOrDefault(x => !x.Done); if (l == null) return null; l.Done = true; ctl.SaveSoon(); Sync(); return l.Text; }
 
         // ---------------- drawing ----------------
+
+        public bool Visible => wins.Values.Any(w => !w.IsDisposed && w.Visible);
+        public void KeepOnTop() { foreach (var w in wins.Values) if (!w.IsDisposed) w.KeepOnTop(); }
 
         void Draw(DateTime now)
         {
@@ -265,7 +268,7 @@ namespace Vivid
             protected override bool CacheSnap => true; protected override float CachePad => 2 * S;
             protected override void PaintSelf(Graphics g)
             {
-                var r = Bounds; Theme.FillRound(g, r, 20 * S, Theme.Surface); var st = g.Save(); using (var clip = Theme.Round(r, 20 * S)) g.SetClip(clip, CombineMode.Intersect); Scene.DrawCover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r); using (var b = new SolidBrush(Theme.Black(60))) g.FillRectangle(b, r);
+                var r = Bounds; Scene.Cover(g, Scene.PreviewPicture(Ctl.OnScreen, Presets.All[0]), r, 20 * S, 60); var st = g.Save(); using (var clip = Theme.Round(r, 20 * S)) g.SetClip(clip, CombineMode.Intersect);
                 float x = r.X + 26 * S; var ids = new[] { "notes", "timers", "music" }; var pics = ids.Select(i => Extras.Sample(T, i, Extras.SizeOf(T, i))).ToList(); float total = pics.Sum(p => p.Width) + 26 * S * 4, k = Math.Min(1, r.Width / total), gap = (r.Width - pics.Sum(p => p.Width) * k) / 4; x = r.X + gap;
                 for (int i = 0; i < 3; i++) using (var p = pics[i]) { bool on = i == 0 ? T.Notes : i == 1 || T.Music; var o = new RectangleF(x, r.Y + (r.Height - p.Height * k) / 2, p.Width * k, p.Height * k); if (on) g.DrawImage(p, o); else using (var a = new ImageAttributes()) { a.SetColorMatrix(new ColorMatrix { Matrix33 = .35f }); g.DrawImage(p, Rectangle.Round(o), 0, 0, p.Width, p.Height, GraphicsUnit.Pixel, a); } x += p.Width * k + gap; }
                 g.Restore(st); Theme.StrokeRound(g, r, 20 * S, Theme.Border, Math.Max(1, S));

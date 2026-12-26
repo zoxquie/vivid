@@ -104,7 +104,7 @@ namespace Vivid
             var top = new BassTop(); SetTop(top, w => 212 * S, top.Layout); bool apo = Ctl.Bass.ByApo;
             var b = Card(1, "Bass boost", "How it sounds", Icons.Pulse, Theme.Accent);
             b.AddRow(new SliderRow("How much", BassSettings.Least, BassSettings.Most, 8, .5, () => B.Gain, v => { B.Gain = v; BassEdited(); }, Db, SliderLook.Accent));
-            b.AddRow(new SliderRow("Reaches up to", BassSettings.Low, BassSettings.High, 100, 5, () => B.Freq, v => { B.Freq = (int)v; BassEdited(); }, v => Math.Round(v) + " Hz", SliderLook.Accent));
+            b.AddRow(new SliderRow("Reaches up to", BassSettings.Low, BassSettings.High, 100, 5, () => B.Freq, v => { B.Freq = (int)v; BassEdited(); }, v => Math.Round(v) + " Hz", SliderLook.Accent, noteFn: () => B.Freq < 80 ? "Small headsets can't play this" : B.Freq > 160 ? "Voices get fuller too" : ""));
             void For(BassFor f, string app = "") { B.For = f; B.App = app; Ctl.Bass.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }
             if (!apo) b.AddRow(new ControlRow("Bass for", null, Picker(() => B.For == BassFor.Everything ? "Everything" : B.For == BassFor.Game ? "Only my game" : "Only " + WindowsSound.TitleOf(B.App), () => new (string, bool, Action)[] { ("Everything", B.For == BassFor.Everything, () => For(BassFor.Everything)), ("Only my game", B.For == BassFor.Game, () => For(BassFor.Game)), ("-", false, null) }
                 .Concat((apps ?? new List<SoundApp>()).Where(a => !a.System).Select(a => ("Only " + a.Title, B.For == BassFor.App && B.App == a.Program, (Action)(() => For(BassFor.App, a.Program)))))), 190, 38));

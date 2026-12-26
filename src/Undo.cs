@@ -60,6 +60,7 @@ NextProfileKey|Keybinds|Next filter|key
 ShowWindowKey|Keybinds|Show / hide Batware|key
 Binds|Keybinds|Your keybinds|-
 Games|Games|Your games|list
+NotGames|Games|Your games|-
 Setups|Games|Game setups|list
 AddGames|Games|Add new games by themselves
 Layout|Overlays|Overlay layout|-
@@ -181,7 +182,7 @@ Downloads.Tell|Downloads|Tell me what waits
 Routines.List|Routines|Your routines|list
 ";
         /// <summary>What the app notes by itself, or has to know to put something back. Never yours to undo.</summary>
-        static readonly HashSet<string> Not = new HashSet<string> { "Version", "Recovery", "ScreenChanged", "PowerBefore", "BoostSaved", "TrayHintShown", "Welcomed", "News", "Todo.Items", "Todo.At", "Todo.Skip", "Safety.Last", "Aim.Scores", "Aim.Used", "Gear.Rates", "Gear.Doubles", "Pins.Owed", "Focus.ToastsBefore", "Focus.SpeakerBefore", "Focus.SpeakerSet", "Focus.MicBefore", "Focus.MicSet", "Focus.HdrBefore",
+        static readonly HashSet<string> Not = new HashSet<string> { "Version", "Recovery", "ScreenChanged", "PowerBefore", "BoostSaved", "TrayHintShown", "Welcomed", "News", "Window", "Todo.Items", "Todo.At", "Todo.Skip", "Safety.Last", "Aim.Scores", "Aim.Used", "Gear.Rates", "Gear.Doubles", "Pins.Owed", "Focus.ToastsBefore", "Focus.QuietBefore", "Focus.SpeakerBefore", "Focus.SpeakerSet", "Focus.MicBefore", "Focus.MicSet", "Focus.HdrBefore",
             "Look.Shuffled", "Look.MessagesLow", "Look.Picture", "Look.PictureDim", "Look.Folded", "Crosshair.Picked", "Crosshair.Imported", "Crosshair.Draft", "Crosshair.DraftName", "Crosshair.DraftOf", "Crosshair.Monitor", "Sound.Saved", "Sound.Even", "Downloads.Owed", "Downloads.Then", "Drives.Told", "Drives.Looked", "Translate.Spot", "Translate.Used", "Sound.Used", "Stats.Used", "Clips.Used", "Extras.TimersUsed", "Second.Known", "Second.Window", "Screen.Good", "Clean.Flipped", "Clean.Freed", "Clean.Last",
             "Prove.Now", "Prove.Past", "Routines.Owed", "Crash.Seen", "Notes.Seen" };
         sealed class Entry { public string Page, Name, How; }

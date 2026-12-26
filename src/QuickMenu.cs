@@ -79,7 +79,7 @@ namespace Vivid
             var q = c.Settings.Quick; var l = new List<Item>();
             if (q.Shows("Filter")) l.Add(new Item { Name = "Filter", Icon = Icons.Sliders, Value = () => c.FilterShowing ? c.OnScreen.Name : "Off", On = () => c.FilterShowing, Change = d => StepFilter(c, d) });
             if (q.Shows("Crosshair")) l.Add(new Item { Name = "Crosshair", Icon = Icons.Crosshair, Value = () => CrosshairName(c), On = () => c.Cross.OnScreen, Change = d => StepCrosshair(c, d) });
-            if (q.Shows("Stats")) l.Add(new Item { Name = "Stats overlay", Icon = Icons.Pulse, Value = () => StatsOn(c) ? "On" : "Off", On = () => StatsOn(c), Change = d => c.SetStats(!StatsOn(c)) });
+            if (q.Shows("Stats")) l.Add(new Item { Name = "Stats overlay", Icon = Icons.Pulse, Value = () => c.StatsSwitch ? "On" : "Off", On = () => c.StatsSwitch, Change = d => c.SetStats(!c.StatsSwitch) });
             if (q.Shows("Screen") && (c.Settings.Screen.Picked || c.Screens.Yours != null)) l.Add(new Item { Name = "Resolution", Icon = Icons.Stretch, Value = () => c.Screens.Busy ? "Switching" : c.Screens.Wanted != null ? c.Screens.Wanted.Name : "Normal", On = () => c.Screens.Wanted != null, Change = d => c.ToggleStretch() });
             if (q.Shows("Quiet")) l.Add(new Item { Name = "Quiet others", Icon = Icons.Mute, Value = () => c.QuietNow ? "On" : "Off", On = () => c.QuietNow, Change = d => c.SetQuiet(!c.QuietNow) });
             var song = c.Extras?.Music.Now;
@@ -98,23 +98,34 @@ namespace Vivid
         static string Pct(double v) => Math.Round(v * 100) + "%";
         /// <summary>5% steps, landing on round numbers.</summary>
         public static double Snap(double v, int d) => Math.Max(0, Math.Min(1, (d > 0 ? Math.Floor(v * 20 + 1.001) : Math.Ceiling(v * 20 - 1.001)) / 20));
-        static bool StatsOn(AppController c) => c.Runs.Stats != GameChoice.Keep ? c.Runs.Stats == GameChoice.On : c.Settings.Stats.On;
-        static string CrosshairName(AppController c) { if (!c.Cross.OnScreen) return "Off"; string g = c.Runs.Crosshair; return g.Length > 0 ? c.Cross.NameById(g) : c.Settings.Crosshair.Name; }
+        static string CrosshairName(AppController c) => c.Cross.OnScreen ? c.Cross.ShownName : "Off";
+
+        /// <summary>Off, one after another, and off again (0). From "off" the first step brings back the one you had, unless you just stepped onto "off".</summary>
+        static int Next(string what, int now, int mine, int count, int d)
+        {
+            int n = count + 1; if (now == 0 && mine > 0 && edge != what) { edge = ""; return mine; }
+            int i = ((now + d) % n + n) % n; edge = i == 0 ? what : ""; return i;
+        }
+        static string edge = ""; static (string id, string name, Sight sight) had;
+        /// <summary>The menu opens: what you have now is what "off" goes back to.</summary>
+        internal static void Fresh() { edge = ""; had = default; }
 
         public static void StepFilter(AppController c, int d)
         {
             // Off, then every filter
             var l = c.AllProfiles().Where(p => p.Id != Presets.CustomId || !c.ValuesOf(p).IsNeutral).ToList();
-            int i = c.FilterShowing ? l.FindIndex(p => p.Id == c.OnScreen.Id) + 1 : 0, n = l.Count + 1; i = ((i + d) % n + n) % n;
+            string mine = c.Runs.OwnFilter && c.Runs.FilterPick.Length > 0 ? c.Runs.FilterPick : c.Runs.OwnFilter && c.Runs.Setup.Filter != "off" ? c.Runs.Setup.Filter : c.Settings.SelectedProfileId;
+            int i = Next("filter", c.FilterShowing ? l.FindIndex(p => p.Id == c.OnScreen.Id) + 1 : 0, l.FindIndex(p => p.Id == mine) + 1, l.Count, d);
             if (i == 0) { c.SetFiltersOn(false); return; }
             c.Select(l[i - 1], fromHotkey: true);
-            if (!c.Settings.FiltersOn) c.SetFiltersOn(true);
         }
 
         public static void StepCrosshair(AppController c, int d)
         {
-            var l = c.Cross.Lineup(); string id = c.Runs.Crosshair.Length > 0 ? c.Runs.Crosshair : c.Settings.Crosshair.From;
-            int i = c.Cross.OnScreen ? Math.Max(0, l.FindIndex(x => x.id == id)) + 1 : 0, n = l.Count + 1; i = ((i + d) % n + n) % n;
+            var l = c.Cross.Lineup(); string id = c.Runs.Crosshair.Length > 0 && c.Runs.Crosshair != "mine" && c.Runs.Crosshair != "off" ? c.Runs.Crosshair : c.Settings.Crosshair.From;
+            // the one you came with stays in the row, also when it isn't one of "My crosshairs"
+            if (had.sight == null && c.Cross.ById(id) is Sight now) had = (id, c.Cross.NameById(id), now); if (had.sight != null && l.All(x => x.id != had.id)) l.Insert(0, had);
+            int i = Next("crosshair", c.Cross.OnScreen ? Math.Max(0, l.FindIndex(x => x.id == id)) + 1 : 0, l.FindIndex(x => x.id == id) + 1, l.Count, d);
             if (i == 0) c.Cross.SetOn(false); else c.Cross.Use(l[i - 1].sight, l[i - 1].name, l[i - 1].id);
         }
 
@@ -127,7 +138,7 @@ namespace Vivid
 
         void Show()
         {
-            if (!Native.IsWindows) return;
+            if (!Native.IsWindows) return; Fresh();
             Fill(null, null);
             if (at >= items.Count) at = 0;
             ReadSound();
@@ -197,7 +208,7 @@ namespace Vivid
                 using (var b = Render(ctl, S, items, barY, pulse, ctl.Stats.Last, pad))
                 {
                     IntPtr w = ctl.Games.FrontWindow; var scr = (w != IntPtr.Zero ? Screen.FromHandle(w) : Screen.PrimaryScreen).Bounds; float u = U; int slide = (int)((1 - shown) * 34 * u);
-var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Width / 2 < scr.X + scr.Width * .4 ? -1 : to.X + to.Width / 2 > scr.X + scr.Width * .6 ? 1 : 0, x = to.X + side * slide, y = to.Y + (side == 0 ? slide : 0);
+                    var to = OverlayEditor.Place(ctl, "menu", scr, b.Size); int side = to.X + to.Width / 2 < scr.X + scr.Width * .4 ? -1 : to.X + to.Width / 2 > scr.X + scr.Width * .6 ? 1 : 0, x = to.X + side * slide, y = to.Y + (side == 0 ? slide : 0);
                     if (win == null || win.IsDisposed) { win = new Panel(); win.Down = Down; win.Over = Over; win.Turn = d => { used = DateTime.UtcNow; Change(at, d); }; }
                     if (!win.Visible) { win.Bounds = new Rectangle(x, y, b.Width, b.Height); win.Show(); }
                     if (win.WindowState != FormWindowState.Normal || Native.IsIconic(win.Handle)) Native.ShowWindow(win.Handle, Native.SW_SHOWNOACTIVATE);

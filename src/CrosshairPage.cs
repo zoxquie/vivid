@@ -172,7 +172,7 @@ namespace Vivid
             preview = right.Add(new SightView { Get = () => Cross.Current });
             nameLabel = right.Add(new Label { TextFn = () => Set.Picked ? Set.Name : "No crosshair yet", Font = Theme.F(16, semibold: true) });
             stateLabel = right.Add(new Label { TextFn = State, Font = Theme.F(12.5f), ColorFn = () => Cross.OnScreen ? Theme.Accent : Theme.TextMuted });
-            showToggle = right.Add(new Toggle { Get = () => Set.On && Set.Picked, Set = v => Cross.SetOn(v), Hint = "Show the crosshair on your screen" });
+            showToggle = right.Add(new Toggle { Get = () => Ctl.CrosshairSwitch, Set = v => Cross.SetOn(v), Hint = "Show the crosshair on your screen" });
             editBtn = right.Add(new Button { Text = "Edit in designer", Icon = Icons.Pencil, IconSize = 14, Style = BtnStyle.Secondary, EnabledWhen = () => Set.Picked, OnClick = () => { var mine = Cross.Find(Set.From); Edit(Cross.Current, mine != null && mine.Made ? mine.Name : Set.Name, mine != null && mine.Made ? mine.Id : ""); } });
 
             secPlace = right.Add(new Section("Size and place", null, null, Theme.Accent) { Compact = true });
@@ -182,7 +182,7 @@ namespace Vivid
             secPlace.AddRow(new SliderRow("Up / down", -300, 300, 0, 1, () => -Set.Y, v => Cross.Set(s => s.Y = -(int)v), Px, SliderLook.Neutral, Theme.Accent) { Compact = true });
 
             secWhen = right.Add(new Section("When and where", null, null, Theme.Blue) { Compact = true });
-            secWhen.AddRow(new ControlRow("Only while you play", () => "Shows when " + Ctl.GameNames + " is in front. The list is on the Day & night page.", new Toggle { Get = () => Set.OnlyInGame, Set = v => Cross.Set(s => s.OnlyInGame = v) }, 44, 24));
+            secWhen.AddRow(new ControlRow("Only while you play", () => "Shows when " + Ctl.GameNames + " is in front. The list is on the Games page.", new Toggle { Get = () => Set.OnlyInGame, Set = v => Cross.Set(s => s.OnlyInGame = v) }, 44, 24));
             var screens = Screen.AllScreens;
             if (screens.Length > 1)
             {

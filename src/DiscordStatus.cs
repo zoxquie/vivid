@@ -92,6 +92,7 @@ namespace Vivid
         public volatile int State; public volatile string User = "", Trouble = ""; public Func<Stream> Open = Pipe; public int Pace = 15000;
         public DiscordStatus(AppController c) { ctl = c; timer.Tick += (s, e) => Look(); }
         DiscordSettings S => ctl.Settings.Discord;
+        public bool WantsFps => S.On && S.Fps && S.Id.Length > 0 && State == 2 && !S.Hide.Contains(ctl.Runs.Running, StringComparer.OrdinalIgnoreCase);
 
         static Stream Pipe()
         {
@@ -138,7 +139,7 @@ namespace Vivid
             }
             if (t != null) { try { t.Show(null, pid, 800); } catch { } t.Dispose(); }
         }
-        void Set(int state, string user, string trouble) { if (quit) return; State = state; User = user; Trouble = trouble; ctl.Later(() => { if (Ui.Form?.Current == PageId.Discord) Ui.Invalidate(); }); }
+        void Set(int state, string user, string trouble) { if (quit) return; bool turned = State != state; State = state; User = user; Trouble = trouble; ctl.Later(() => { if (turned && ctl.GameInFront) ctl.Stats.Sync(); if (Ui.Form?.Current == PageId.Discord) Ui.Invalidate(); }); }
         public void Dispose() { var t = thread; quit = true; thread = null; wake.Set(); timer.Dispose(); if (t != null) t.Join(1200); }
     }
 

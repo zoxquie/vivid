@@ -50,15 +50,16 @@ namespace Vivid
         public string Launch { get; set; } = "";
 
         [ScriptIgnore] public bool HasSize => Width > 0 && Height > 0;
-        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null && Speaker.Length == 0 && Mic.Length == 0 && Pointer == 0 && !NoAccel && Hdr == GameChoice.Keep;
+        [ScriptIgnore] public bool Empty => Filter.Length == 0 && Crosshair.Length == 0 && !HasSize && Power == GameChoice.Keep && Stats == GameChoice.Keep && !Quiet && Layout == null && Speaker.Length == 0 && Mic.Length == 0 && Pointer == 0 && !NoAccel && Hdr == GameChoice.Keep && Bass == GameChoice.Keep;
         public GameSetup Clone() => (GameSetup)MemberwiseClone();
 
         public void Sanitize()
         {
-            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Path ?? ""; Name = Library.Clean(Name); Launch = GameLauncher.SafeLaunch(Launch) ? Launch : ""; Speaker = Speaker ?? ""; SpeakerName = SpeakerName ?? ""; Mic = Mic ?? ""; MicName = MicName ?? ""; Pointer = Math.Max(0, Math.Min(20, Pointer)); if (!Enum.IsDefined(typeof(GameChoice), Hdr)) Hdr = GameChoice.Keep; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
+            Program = GameWatch.CleanName(Program); Filter = Filter ?? ""; Crosshair = Crosshair ?? ""; Path = Library.IsJava(Path) ? "" : Path ?? ""; Name = Library.Clean(Name); Launch = GameLauncher.SafeLaunch(Launch) ? Launch : ""; Speaker = Speaker ?? ""; SpeakerName = SpeakerName ?? ""; Mic = Mic ?? ""; MicName = MicName ?? ""; Pointer = Math.Max(0, Math.Min(20, Pointer)); if (!Enum.IsDefined(typeof(GameChoice), Hdr)) Hdr = GameChoice.Keep; Layout = Spot.Clean(Layout); Hz = Math.Max(0, Math.Min(1000, Hz));
             if (Width < 640 || Height < 480 || Width > 16384 || Height > 16384) Width = Height = 0;
             if (!Enum.IsDefined(typeof(GameChoice), Power)) Power = GameChoice.Keep;
             if (!Enum.IsDefined(typeof(GameChoice), Stats)) Stats = GameChoice.Keep;
+            if (!Enum.IsDefined(typeof(GameChoice), Bass)) Bass = GameChoice.Keep;
         }
     }
 
@@ -358,13 +359,19 @@ namespace Vivid
         public static string CommandFor(GameSetup g)
         {
             if (IsRust(g.Program)) return "steam://rungameid/" + RustId; if (SafeLaunch(g.Launch)) return g.Launch;
-            if (g.Path.Length == 0) return null;
+            if (g.Path.Length == 0 || Library.IsJava(g.Path)) return null; // Java by itself starts nothing
             string id = SteamIdFor(g.Path);
             return id != null ? "steam://rungameid/" + id : File.Exists(g.Path) ? g.Path : null;
         }
 
         /// <summary>A Steam game lives in …\steamapps\common\&lt;folder&gt;\; the manifest naming that folder has its number.</summary>
         public static string SteamIdFor(string exe)
+        {
+            // Home asks while it's drawn, so the answer is kept; "not there" only for a while
+            lock (ids) { if (ids.TryGetValue(exe, out var known) && (known.id != null || (DateTime.UtcNow - known.at).TotalSeconds < 30)) return known.id; string id = ReadSteamId(exe); ids[exe] = (id, DateTime.UtcNow); return id; }
+        }
+        static readonly Dictionary<string, (string id, DateTime at)> ids = new Dictionary<string, (string id, DateTime at)>(StringComparer.OrdinalIgnoreCase);
+        static string ReadSteamId(string exe)
         {
             try
             {
@@ -443,8 +450,11 @@ namespace Vivid
         IntPtr window;
         /// <summary>For tests: as if this game runs.</summary>
         internal void Pretend(string g) { Running = g; Since = DateTime.Now; }
-        /// <summary>You picked something yourself while playing: your pick wins until the game closes.</summary>
+        /// <summary>You picked something in the window while a game runs: your pick wins until the game closes.</summary>
         public bool FilterHeld, CrosshairHeld, StatsHeld;
+        /// <summary>What you changed with a key while a game with its own setup was in front. It's about that game only, so it's gone when the game closes and your desktop never hears of it.</summary>
+        public string FilterPick = "", CrosshairPick = ""; public bool FilterOff, CrosshairOff; public GameChoice StatsNow; public FilterValues Tuned;
+        void Forget() { FilterHeld = CrosshairHeld = StatsHeld = FilterOff = CrosshairOff = false; FilterPick = CrosshairPick = ""; StatsNow = GameChoice.Keep; Tuned = null; }
         /// <summary>Raised when a game starts or closes.</summary>
         public event Action Changed;
         /// <summary>Tests decide for themselves whether a game is still open.</summary>
@@ -467,11 +477,23 @@ namespace Vivid
         }
 
         bool InFront => Running.Length > 0 && string.Equals(ctl.Games.Front, Running, StringComparison.OrdinalIgnoreCase);
+        /// <summary>The game in front brings its own filter (or none on purpose), so keys are about that one.</summary>
+        public bool OwnFilter => Setup != null && !FilterHeld && InFront && Setup.Filter.Length > 0;
+        public bool OwnCrosshair => Setup != null && !CrosshairHeld && InFront && Setup.Crosshair.Length > 0;
+        public bool OwnStats => Setup != null && !StatsHeld && InFront && Setup.Stats != GameChoice.Keep && !Prove.Testing(ctl, "stats");
         /// <summary>The running game's own filter ("off" or an id) while it's in front, otherwise empty.</summary>
-        public string Filter => Setup != null && !FilterHeld && InFront ? Setup.Filter : "";
-        public string Crosshair => Setup != null && !CrosshairHeld && InFront ? Setup.Crosshair : "";
-        public GameChoice Stats => Setup != null && !StatsHeld && InFront ? Setup.Stats : GameChoice.Keep;
-        public GameChoice Power => Setup != null ? Setup.Power : GameChoice.Keep;
+        public string Filter
+        {
+            get
+            {
+                if (!OwnFilter) return ""; string f = FilterPick.Length > 0 ? FilterPick : Setup.Filter; if (!Prove.Testing(ctl, "filters")) return FilterOff ? "off" : f;
+                return !ctl.Settings.FiltersOn ? "off" : f == "off" ? ctl.Settings.SelectedProfileId : f;
+            }
+        }
+        /// <summary>The same for its crosshair. "mine": yours, switched on by key in a game that has none.</summary>
+        public string Crosshair => !OwnCrosshair ? "" : CrosshairOff ? "off" : CrosshairPick.Length > 0 ? CrosshairPick : Setup.Crosshair;
+        public GameChoice Stats => !OwnStats ? GameChoice.Keep : StatsNow != GameChoice.Keep ? StatsNow : Setup.Stats;
+        public GameChoice Power => Setup != null && !Prove.Testing(ctl, "power") ? Setup.Power : GameChoice.Keep;
 
         public void FrontChanged()
         {
@@ -485,9 +507,9 @@ namespace Vivid
         {
             bool switching = Running.Length > 0;
             Running = program; window = hwnd; Setup = SetupFor(program); Since = DateTime.Now;
-            FilterHeld = CrosshairHeld = StatsHeld = false;
+            Forget();
             waitTimer.Stop(); ctl.Screens.Overruled = false;
-            if (Setup.Path.Length == 0 && !GameLauncher.IsRust(program)) { string p = ctl.Games.FrontPath; if (p.Length > 0) { Setup.Path = p; ctl.SaveSoon(); } }
+            if (Setup.Path.Length == 0 && !GameLauncher.IsRust(program)) { string p = Library.IsJava(program) ? GameWatch.StartedBy(ctl.Games.FrontPid) : ctl.Games.FrontPath; if (p.Length > 0) { Setup.Path = p; ctl.SaveSoon(); } }
             Size(hwnd);
             if (Setup.Quiet) ctl.SetQuiet(true, auto: true); else if (switching) ctl.EndAutoQuiet();
             timer.Start();
@@ -515,7 +537,7 @@ namespace Vivid
         {
             timer.Stop();
             Running = ""; Setup = null; window = IntPtr.Zero;
-            FilterHeld = CrosshairHeld = StatsHeld = false;
+            Forget();
             deskTimer.Stop(); ctl.Screens.Overruled = false;
             ctl.Screens.SetGame(null, IntPtr.Zero);
             ctl.EndAutoQuiet();
@@ -526,7 +548,7 @@ namespace Vivid
         public void SetupEdited(GameSetup g)
         {
             if (Setup != g) return; ctl.Screens.Overruled = false;
-            FilterHeld = CrosshairHeld = StatsHeld = false;
+            Forget();
             Size(window);
             if (g.Quiet) ctl.SetQuiet(true, auto: true); else ctl.EndAutoQuiet();
         }

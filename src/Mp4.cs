@@ -49,6 +49,12 @@ namespace Vivid
         {
             public string Name = ""; public readonly List<long> Times = new List<long>(); public readonly List<int> Sizes = new List<int>(), Keys = new List<int>(); public readonly List<(long at, int n)> Chunks = new List<(long, int)>();
             public void Add(long time, int size, bool key) { if (key) Keys.Add(Times.Count); Times.Add(time); Sizes.Add(size); }
+            /// <summary>Only what lies before this place in the file.</summary>
+            public Info Upto(long end)
+            {
+                var r = new Info { Name = Name }; int i = 0; foreach (var (at, n) in Chunks) { long e = at; for (int k = i; k < i + n; k++) e += Sizes[k]; if (e > end) break; r.Chunks.Add((at, n)); i += n; }
+                r.Times.AddRange(Times.GetRange(0, i)); r.Sizes.AddRange(Sizes.GetRange(0, i)); r.Keys.AddRange(Keys.TakeWhile(k => k < i)); return r;
+            }
         }
 
         static void Describe(byte[] d, long from, int length, ref byte[] sps, ref byte[] pps) { byte[] a = sps, b = pps; if (a == null || b == null) Units(d, from, length, (at, n, t) => { if (t == 7 && a == null) a = Cut(d, at, n); if (t == 8 && b == null) b = Cut(d, at, n); }); sps = a; pps = b; }
@@ -138,7 +144,40 @@ namespace Vivid
             {
                 Path = path; this.w = w; this.h = h; sounds = tracks.Select(n => new Info { Name = n }).ToList(); int n1 = 1 + sounds.Count; held = Enumerable.Range(0, n1).Select(_ => new MemoryStream()).ToArray(); count = new int[n1]; since = new long[n1]; if (header != null) Describe(header, 0, header.Length, ref sps, ref pps);
                 f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16); var b = Ftyp; b.U32(1).Str("mdat").Zero(8); b.To(f); pos = b.Length;
-                writer = new Thread(() => { foreach (var d in line.GetConsumingEnumerable()) if (Error.Length == 0) try { f.Write(d, 0, d.Length); } catch (Exception ex) { Error = ex.Message; } }) { IsBackground = true, Name = "Batware recording" }; writer.Start();
+                writer = new Thread(() => { long done = b.Length; foreach (var d in line.GetConsumingEnumerable()) if (Error.Length == 0) try { f.Write(d, 0, d.Length); done += d.Length; Note(done); } catch (Exception ex) { Error = ex.Message; } }) { IsBackground = true, Name = "Batware recording" }; writer.Start();
+            }
+
+            // ---------------- in case the PC goes down ----------------
+
+            const long Every = 200000000; long noted; string Notes => Path + ".index";
+            /// <summary>
+            /// Now and then the index so far goes into a small file next to the recording. If the PC crashes, everything up to
+            /// there can still be used.
+            /// </summary>
+            void Note(long done)
+            {
+                Info v; List<Info> a; if (!Monitor.TryEnter(io, 20)) return; // never hold up the recording for this
+                try
+                {
+                    if (ended || first < 0 || sps == null || pps == null || video.Times.Count < 2) return; long len = video.Times[video.Times.Count - 1] - first; if (len - noted < Math.Max(Every, len / 25)) return; noted = len;
+                    v = video.Upto(done); a = sounds.Select(s => s.Upto(done)).Where(s => s.Times.Count > 0).ToList();
+                }
+                finally { Monitor.Exit(io); }
+                if (v.Times.Count < 2) return;
+                try { f.Flush(true); using (var n = new FileStream(Notes + ".new", FileMode.Create, FileAccess.Write)) { n.Write(BitConverter.GetBytes(done), 0, 8); Moov(w, h, sps, pps, v, a).To(n); n.Flush(true); } File.Delete(Notes); File.Move(Notes + ".new", Notes); } catch (Exception ex) { Program.Log(ex, quiet: true); }
+            }
+            static void Forget(string path) { foreach (var x in new[] { path + ".index", path + ".index.new" }) try { File.Delete(x); } catch { } }
+
+            /// <summary>Completes a recording that was cut off, up to its last note. False when there's nothing to go by.</summary>
+            public static bool Rescue(string path)
+            {
+                foreach (var x in new[] { path + ".index", path + ".index.new" })
+                {
+                    if (!File.Exists(x)) continue; var n = File.ReadAllBytes(x); if (n.Length < 100 || Encoding.ASCII.GetString(n, 12, 4) != "moov" || (n[8] << 24 | n[9] << 16 | n[10] << 8 | n[11]) != n.Length - 8) continue; long end = BitConverter.ToInt64(n, 0), at = Ftyp.Length;
+                    using (var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { if (end <= at + 16 || f.Length < end) continue; f.SetLength(end); f.Position = end; f.Write(n, 8, n.Length - 8); f.Position = at + 8; new Box().U32(end - at >> 32).U32(end - at & 0xFFFFFFFF).To(f); }
+                    Forget(path); return true;
+                }
+                Forget(path); return false;
             }
 
             void Flush(int t) { if (count[t] == 0) return; var d = held[t].ToArray(); (t == 0 ? video : sounds[t - 1]).Chunks.Add((pos, count[t])); pos += d.Length; count[t] = 0; held[t].SetLength(0); if (!line.TryAdd(d, 4000)) Error = "the drive is too slow"; }
@@ -151,12 +190,12 @@ namespace Vivid
             /// <summary>Writes the index. False when there was nothing to keep.</summary>
             public bool Finish()
             {
-                lock (io) { if (ended) return false; ended = true; for (int t = 0; t < held.Length; t++) Flush(t); } line.CompleteAdding(); writer.Join(30000);
+                lock (io) { if (ended) return false; ended = true; for (int t = 0; t < held.Length; t++) Flush(t); } line.CompleteAdding(); writer.Join(30000); Forget(Path);
                 if (video.Times.Count < 2 || sps == null || pps == null || Error.Length > 0 && video.Chunks.Count == 0) { f.Dispose(); return false; }
                 using (f) { Moov(w, h, sps, pps, video, sounds.Where(s => s.Times.Count > 0).ToList()).To(f); f.Position = Ftyp.Length + 8; new Box().U32(pos - Ftyp.Length >> 32).U32(pos - Ftyp.Length & 0xFFFFFFFF).To(f); }
                 return true;
             }
-            public void Dispose() { lock (io) { if (ended) return; ended = true; } line.CompleteAdding(); writer.Join(2000); f.Dispose(); }
+            public void Dispose() { lock (io) { if (ended) return; ended = true; } line.CompleteAdding(); writer.Join(2000); f.Dispose(); Forget(Path); }
         }
 
         /// <summary>How long an MP4 plays, in seconds.</summary>

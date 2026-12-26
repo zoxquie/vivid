@@ -58,6 +58,9 @@ namespace Vivid
         }
         public static ProveThing Find(string id) => Things.FirstOrDefault(t => t.Id == id);
 
+        /// <summary>This is being tested in the game that runs: then the test decides, not what that game's own setup says. Otherwise it would compare a setting with itself.</summary>
+        public static bool Testing(AppController c, string what) { var t = c.Settings.Prove.Now; return t != null && t.What == what && c.Runs.Running.Length > 0 && string.Equals(t.Game, c.Runs.Running, StringComparison.OrdinalIgnoreCase); }
+
         /// <summary>The setting is flipped for the test, not by you: it doesn't belong in the list of your changes.</summary>
         static void Put(AppController c, ProveTest t, bool on) { var x = Find(t.What); if (x == null) return; c.Undo.Without(() => { try { if (x.Get(c) != on) x.Set(c, on); } catch (Exception ex) { Program.Log(ex, quiet: true); } }); }
 

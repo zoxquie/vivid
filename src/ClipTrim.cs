@@ -413,7 +413,7 @@ namespace Vivid
             string path = System.IO.Path.Combine(dir, name + " " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", System.Globalization.CultureInfo.InvariantCulture) + ".mp4"), part = path + ".part";
             var t = new Thread(() =>
             {
-                string error = ""; double got = 0;
+                string error = ""; double got = 0; Native.KeepUp(true);
                 try
                 {
                     got = max == long.MaxValue ? m.Cut(part, a, b, k, snd) : m.Shrink(part, a, b, max, x => { Post(() => progress = x); return !stop && !gone; }, k, snd); File.Move(part, path);
@@ -421,7 +421,7 @@ namespace Vivid
                 }
                 catch (OperationCanceledException) { error = "Stopped"; }
                 catch (Exception ex) { Program.Log(ex, quiet: true); error = "It couldn't be saved: " + ex.Message; }
-                if (error.Length > 0) try { File.Delete(part); } catch { }
+                Native.KeepUp(false); if (error.Length > 0) try { File.Delete(part); } catch { }
                 Post(() =>
                 {
                     progress = -1; if (error.Length > 0) { Ui.Form.ShowToast(error); return; } saved = path; Ui.Form.Ctl.Clips.RaiseLibrary(); string size = Math.Round(new FileInfo(path).Length / 1e6, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + " MB";
@@ -431,6 +431,7 @@ namespace Vivid
             }) { IsBackground = true, Name = "Clip save", Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.MTA); t.Start();
         }
 
+        public override bool Busy => progress >= 0;
         public override void Closed() { gone = true; stop = true; playing = false; wake.Set(); lock (gate) { picture?.Dispose(); picture = null; for (int i = 0; i < 10; i++) { thumbs[i]?.Dispose(); thumbs[i] = null; } } }
     }
 }

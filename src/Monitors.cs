@@ -69,7 +69,14 @@ namespace Vivid
             }
             return l;
         }
-        static bool HdrOf(Path p, out bool on) { var b = stackalloc byte[32]; *(uint*)b = 9; *(uint*)(b + 4) = 32; *(long*)(b + 8) = p.Adapter; *(uint*)(b + 16) = p.Target; on = false; if (DisplayConfigGetDeviceInfo(b) != 0) return false; uint v = *(uint*)(b + 20); on = (v & 2) != 0; return (v & 1) != 0 && (v & 8) == 0; }
+        static bool HdrOf(Path p, out bool on)
+        {
+            // Windows 11 since 2024 tells HDR apart from its automatic color management; older ones don't know the question
+            var n = stackalloc byte[36]; for (int i = 0; i < 36; i++) n[i] = 0; *(uint*)n = 15; *(uint*)(n + 4) = 36; *(long*)(n + 8) = p.Adapter; *(uint*)(n + 16) = p.Target;
+            if (DisplayConfigGetDeviceInfo(n) == 0) { on = *(uint*)(n + 32) == 2; return (*(uint*)(n + 20) & 16) != 0; }
+            return OldHdr(p, out on);
+        }
+        static bool OldHdr(Path p, out bool on) { var b = stackalloc byte[32]; *(uint*)b = 9; *(uint*)(b + 4) = 32; *(long*)(b + 8) = p.Adapter; *(uint*)(b + 16) = p.Target; on = false; if (DisplayConfigGetDeviceInfo(b) != 0) return false; uint v = *(uint*)(b + 20); on = (v & 2) != 0; return (v & 1) != 0 && (v & 8) == 0; }
 
         public List<MonitorInfo> List()
         {
@@ -113,6 +120,7 @@ namespace Vivid
             try
             {
                 var p = Paths().FirstOrDefault(x => x.Device == device); if (p == null) return false;
+                var s = stackalloc byte[24]; *(uint*)s = 16; *(uint*)(s + 4) = 24; *(long*)(s + 8) = p.Adapter; *(uint*)(s + 16) = p.Target; *(uint*)(s + 20) = on ? 1u : 0; if (DisplayConfigSetDeviceInfo(s) == 0) return true; // Windows 11 since 2024
                 var b = stackalloc byte[24]; *(uint*)b = 10; *(uint*)(b + 4) = 24; *(long*)(b + 8) = p.Adapter; *(uint*)(b + 16) = p.Target; *(uint*)(b + 20) = on ? 1u : 0; return DisplayConfigSetDeviceInfo(b) == 0;
             }
             catch (Exception ex) { Program.Log(ex, quiet: true); return false; }

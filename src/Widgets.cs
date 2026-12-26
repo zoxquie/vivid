@@ -603,7 +603,9 @@ namespace Vivid
             if ((keyData & Keys.Control) != 0) mods |= Native.MOD_CONTROL;
             if ((keyData & Keys.Alt) != 0) mods |= Native.MOD_ALT;
             if ((keyData & Keys.Shift) != 0) mods |= Native.MOD_SHIFT;
-            Set(new Hotkey(code, mods));
+            var key = new Hotkey(code, mods);
+            if (!key.TypesWith()) Set(key);
+            else Ui.Form.Confirm("Use " + key + "?", "You type or move with this key. While " + AppInfo.Name + " runs, it stops doing that everywhere: in chat, in your browser and in games. A key like F7, or one together with Ctrl, is a better pick.", "Use it anyway", () => { Set(key); Ui.Invalidate(); });
             return true;
         }
 
@@ -704,7 +706,7 @@ namespace Vivid
         /// <summary>Scrolls that far, smoothly.</summary>
         public void Glide(float by) { target = Math.Max(0, Math.Min(MaxOffset, target + by)); Ui.Form?.RequestAnimationFrame(); }
 
-        bool bar; // dragging the scrollbar
+        bool bar; float hold; // dragging the scrollbar, and where on its handle
         const float BarZone = 9;
 
         /// <summary>Goes there at once, so that this part is comfortably in view.</summary>
@@ -715,11 +717,16 @@ namespace Vivid
         void DragTo(float y)
         {
             float trackH = Bounds.Height - 8 * S, h = Math.Max(30 * S, trackH * Bounds.Height / ContentHeight);
-            target = Offset = Math.Max(0, Math.Min(MaxOffset, (y - Bounds.Y - 4 * S - h / 2) / Math.Max(1, trackH - h) * MaxOffset));
+            target = Offset = Math.Max(0, Math.Min(MaxOffset, (y - Bounds.Y - 4 * S - hold) / Math.Max(1, trackH - h) * MaxOffset));
             Anim.Snap(this, "scroll", target);
             Relayout?.Invoke();
         }
-        public override void MouseDown(PointF p, MouseButtons b) { if (b == MouseButtons.Left && MaxOffset > 1 && p.X > Bounds.Right - BarZone * S) { bar = true; DragTo(p.Y); } }
+        public override void MouseDown(PointF p, MouseButtons b) 
+        {
+            if (b != MouseButtons.Left || MaxOffset <= 1 || p.X <= Bounds.Right - BarZone * S) return; bar = true;
+            // on the handle it stays under the mouse; next to it, it jumps there
+            float trackH = Bounds.Height - 8 * S, h = Math.Max(30 * S, trackH * Bounds.Height / ContentHeight), at = p.Y - (Bounds.Y + 4 * S + (trackH - h) * Offset / MaxOffset); hold = at >= 0 && at <= h ? at : h / 2; DragTo(p.Y);
+        }
         public override void MouseDrag(PointF p) { if (bar) DragTo(p.Y); }
         public override void MouseUp(PointF p, bool inside, MouseButtons b) { bar = false; }
 

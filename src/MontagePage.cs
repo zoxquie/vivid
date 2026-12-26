@@ -22,7 +22,7 @@ namespace Vivid
         {
             if (!Native.IsWindows) return; Read(); worker = new Thread(Work) { IsBackground = true, Name = "Montage preview" }; worker.SetApartmentState(ApartmentState.MTA); worker.Start();
         }
-        void Read() { string dir = Ctl.Settings.Clips.Place; int n = (page + 1) * PerPage, skip = page * PerPage; BoostPage.Work(() => { List<ClipFile> l; int t = 0; try { l = ClipFile.In(dir, n, out t).Where(f => f.Seconds > .5).ToList(); } catch { l = new List<ClipFile>(); } return () => { if (gone) { foreach (var f in l) f.Picture?.Dispose(); return; } files = l.Skip(skip).ToList(); total = t; Build(); Layout(Bounds); }; }); }
+        void Read() { string dir = Ctl.Settings.Clips.Place; int n = (page + 1) * PerPage, skip = page * PerPage; BoostPage.Work(() => { List<ClipFile> l; int t = 0; try { l = ClipFile.In(dir, n, out t).Where(f => f.Seconds > .5).ToList(); } catch { l = new List<ClipFile>(); } return () => { if (gone) { foreach (var f in l) f.Picture?.Dispose(); return; } var old = files; files = l.Skip(skip).ToList(); total = t; Build(); Layout(Bounds); foreach (var f in l.Take(skip).Concat(old.Where(f => picks.All(p => p.F != f)))) f.Picture?.Dispose(); Ui.Invalidate(); }; }); }
         public void Demo(List<ClipFile> l, int step, Bitmap pic) { files = l; total = l.Count; picture = pic; foreach (var f in l.Take(4)) Toggle(f); if (picks.Count > 1) { picks[1].From = 6; picks[1].Until = 17.5; } this.step = step; Build(); Layout(Bounds); }
 
         void Toggle(ClipFile f)
@@ -159,11 +159,12 @@ namespace Vivid
             progress = 0; stop = false; var c = new MontageChoice { Shape = C.Shape, Whole = C.Whole, Join = C.Join, GameLevel = C.GameLevel, MusicLevel = C.MusicLevel, Music = C.Music }; var m = Planned(c); string dir = Ctl.Settings.Clips.Place, path = Path.Combine(dir, "Montage " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture) + ".mp4"), part = path + ".part"; var ctl = Ctl;
             var t = new Thread(() =>
             {
-                string error = ""; try { if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir))).AvailableFreeSpace < m.Bytes + (200L << 20)) throw new IOException("the drive is nearly full"); m.Save(part, x => { Post(() => progress = x); return !stop && !gone; }); File.Move(part, path); ClipFile.MakePicture(path); }
-                catch (OperationCanceledException) { error = "Stopped"; } catch (Exception ex) { Program.Log(ex, quiet: true); error = "It couldn't be made: " + ex.Message; }
+                string error = ""; Native.KeepUp(true); try { if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir))).AvailableFreeSpace < m.Bytes + (200L << 20)) throw new IOException("the drive is nearly full"); m.Save(part, x => { Post(() => progress = x); return !stop && !gone; }); File.Move(part, path); ClipFile.MakePicture(path); }
+                catch (OperationCanceledException) { error = "Stopped"; } catch (Exception ex) { Program.Log(ex, quiet: true); error = "It couldn't be made: " + ex.Message; } Native.KeepUp(false); if (error.Length > 0) try { File.Delete(part); } catch { }
                 Post(() => { progress = -1; if (error.Length > 0) { Ui.Form.ShowToast(error); return; } ctl.Clips.RaiseLibrary(); Ui.Form.CloseDialog(); Ui.Form.ShowToast("Your montage is with your clips"); done?.Invoke(); });
             }) { IsBackground = true, Name = "Montage", Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.MTA); t.Start(); Ui.Invalidate();
         }
+        public override bool Busy => progress >= 0;
         public override void Closed() { gone = true; stop = true; wake.Set(); lock (gate) { picture?.Dispose(); picture = null; } foreach (var f in files.Concat(picks.Select(p => p.F)).Distinct()) f.Picture?.Dispose(); }
     }
 }

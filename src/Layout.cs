@@ -365,8 +365,8 @@ namespace Vivid
             pill = Add(new Panel { Painter = PaintPill });
             back = Add(new Button { Icon = Icons.Back, IconSize = 17, Style = BtnStyle.Ghost, Radius = 10, OnClick = () => Ui.Form.Walk(-1) });
             Find = Add(Find ?? new FinderBar());
-            power = Add(new PowerButton { Icon = Icons.Power, Style = BtnStyle.Subtle, IconSize = 19, OnClick = () => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn) });
-            power.IconColorFn = () => Ctl.Settings.FiltersOn ? Theme.Green : Theme.Red;
+            power = Add(new PowerButton { Icon = Icons.Power, Style = BtnStyle.Subtle, IconSize = 19, OnClick = () => Ctl.SetFiltersOn(!Ctl.FilterSwitch) });
+            power.IconColorFn = () => Ctl.FilterSwitch ? Theme.Green : Theme.Red;
             update = Add(new Button { Text = "Restart to update", Icon = Icons.Reset, IconSize = 15, Style = BtnStyle.Primary, Radius = 10, Hint = "A new version of " + AppInfo.Name + " is installed", OnClick = Updater.RestartNow });
             wMin = Add(new Button { Icon = Icons.WinMin, Style = BtnStyle.Ghost, Radius = 8, IconSize = 18, OnClick = () => Ui.Form.WindowState = FormWindowState.Minimized });
             wMax = Add(new Button { Icon = Icons.WinMax, Style = BtnStyle.Ghost, Radius = 8, IconSize = 18, OnClick = () => Ui.Form.ToggleMaximize() });
@@ -377,7 +377,7 @@ namespace Vivid
         public void Sync()
         {
             if (power == null) return;
-            power.Hint = Ctl.Settings.FiltersOn ? "Turn filters off" : "Turn filters on";
+            power.Hint = Ctl.FilterSwitch ? "Turn filters off" : "Turn filters on";
             wMax.Icon = Ui.Form.WindowState == FormWindowState.Maximized ? (Icons.Drawer)Icons.WinRestore : Icons.WinMax;
             wClose.Hint = Ctl.Settings.CloseToTray ? "Hide to tray" : "Quit";
         }
@@ -397,7 +397,7 @@ namespace Vivid
         {
             protected override void PaintSelf(Graphics g)
             {
-                bool on = Ctl.Settings.FiltersOn;
+                bool on = Ctl.FilterSwitch;
                 float t = Anim.To(this, "on", on ? 1 : 0, 10f);
                 var c = Theme.Mix(Theme.Red, Theme.Green, t);
                 Theme.Glow(g, Bounds, Radius * S, c, (6 + 4 * HoverT) * S, (int)(40 + 30 * HoverT));
@@ -502,6 +502,8 @@ namespace Vivid
         public virtual bool Drop(string[] files) => false;
         /// <summary>Every key belongs to it, Esc and Enter too.</summary>
         public virtual bool TakesKeys => false;
+        /// <summary>It's writing a file. Hiding the window or pressing Esc doesn't stop that; its own Stop button does.</summary>
+        public virtual bool Busy => false;
         /// <summary>The dialog is gone, whichever way it was closed.</summary>
         public virtual void Closed() { }
 
@@ -509,6 +511,13 @@ namespace Vivid
         {
             Bounds = full;
             Card = new RectangleF(full.X + (full.Width - W * S) / 2, full.Y + (full.Height - Hh * S) / 2, W * S, Hh * S);
+        }
+
+        /// <summary>How much room this message needs under the title, so a long one makes the dialog taller instead of being cut off.</summary>
+        protected float Room(string message, float least, RectangleF full, float rest)
+        {
+            float need = Theme.Measure(message, Theme.F(13.5f), (W - 52) * S).Height / S + 6, most = Math.Max(least, full.Height / S - 24 - rest);
+            return Math.Min(most, Math.Max(least, need));
         }
 
         public override Widget HitTest(PointF p)
@@ -551,11 +560,11 @@ namespace Vivid
 
         public override void Layout(RectangleF full)
         {
-            base.Layout(full);
+            float room = Room(message, 40, full, 196); Hh = 196 + room; base.Layout(full);
             float p = 26 * S;
             lt.Bounds = new RectangleF(Card.X + p, Card.Y + 22 * S, Card.Width - 2 * p, 30 * S);
-            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 56 * S, Card.Width - 2 * p, 40 * S);
-            field = new RectangleF(Card.X + p, Card.Y + 104 * S, Card.Width - 2 * p, 44 * S);
+            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 56 * S, Card.Width - 2 * p, room * S);
+            field = new RectangleF(Card.X + p, Card.Y + (64 + room) * S, Card.Width - 2 * p, 44 * S);
             float bw = 110 * S, bh = 40 * S;
             bOk.Bounds = new RectangleF(Card.Right - p - bw, Card.Bottom - p - bh + 4 * S, bw, bh);
             bCancel.Bounds = new RectangleF(bOk.Bounds.X - 10 * S - bw, bOk.Bounds.Y, bw, bh);
@@ -603,10 +612,10 @@ namespace Vivid
 
         public override void Layout(RectangleF full)
         {
-            base.Layout(full);
+            float room = Room(message, 60, full, 136); Hh = 136 + room; base.Layout(full);
             float p = 26 * S;
             lt.Bounds = new RectangleF(Card.X + p, Card.Y + 22 * S, Card.Width - 2 * p, 30 * S);
-            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 58 * S, Card.Width - 2 * p, 60 * S);
+            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 58 * S, Card.Width - 2 * p, room * S);
             float bw = 110 * S, bh = 40 * S;
             bOk.Bounds = new RectangleF(Card.Right - p - bw, Card.Bottom - p - bh + 4 * S, bw, bh);
             bCancel.Bounds = new RectangleF(bOk.Bounds.X - 10 * S - bw, bOk.Bounds.Y, bw, bh);
@@ -647,10 +656,10 @@ namespace Vivid
 
         public override void Layout(RectangleF full)
         {
-            base.Layout(full);
+            float room = Room(lm.TextFn(), 60, full, 136); Hh = 136 + room; base.Layout(full);
             float p = 26 * S;
             lt.Bounds = new RectangleF(Card.X + p, Card.Y + 22 * S, Card.Width - 2 * p, 30 * S);
-            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 58 * S, Card.Width - 2 * p, 60 * S);
+            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 58 * S, Card.Width - 2 * p, room * S);
             float bw = 110 * S, bh = 40 * S;
             bOk.Bounds = new RectangleF(Card.Right - p - bw, Card.Bottom - p - bh + 4 * S, bw, bh);
             bCancel.Bounds = new RectangleF(bOk.Bounds.X - 10 * S - bw, bOk.Bounds.Y, bw, bh);
@@ -692,11 +701,11 @@ namespace Vivid
 
         public override void Layout(RectangleF full)
         {
-            base.Layout(full);
+            float room = Room(lm.TextFn(), 44, full, 206); Hh = 206 + room; base.Layout(full);
             float p = 26 * S;
             lt.Bounds = new RectangleF(Card.X + p, Card.Y + 22 * S, Card.Width - 2 * p, 30 * S);
-            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 56 * S, Card.Width - 2 * p, 44 * S);
-            kb.Bounds = new RectangleF(Card.X + p, Card.Y + 110 * S, Card.Width - 2 * p, 46 * S);
+            lm.Bounds = new RectangleF(Card.X + p, Card.Y + 56 * S, Card.Width - 2 * p, room * S);
+            kb.Bounds = new RectangleF(Card.X + p, Card.Y + (66 + room) * S, Card.Width - 2 * p, 46 * S);
             float bw = 110 * S, bh = 40 * S;
             bDone.Bounds = new RectangleF(Card.Right - p - bw, Card.Bottom - p - bh + 4 * S, bw, bh);
             bClear.Bounds = new RectangleF(bDone.Bounds.X - 10 * S - bw, bDone.Bounds.Y, bw, bh);

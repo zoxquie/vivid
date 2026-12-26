@@ -86,6 +86,9 @@ namespace Vivid
             }
         }
 
+        /// <summary>Screens were plugged in or out: ask for them again, keeping what your own levels were.</summary>
+        public void Again() { var mine = OriginalLevels(); bool changed = IsModified; if (Init() && changed) AdoptOriginals(mine); }
+
         public List<int> OriginalLevels()
         {
             var l = new List<int>();

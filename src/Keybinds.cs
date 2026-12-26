@@ -49,8 +49,8 @@ namespace Vivid
         static bool Is(SoundApp a, string program) => string.Equals(a.Program, program, StringComparison.OrdinalIgnoreCase);
         static void Tune(AppController c, FilterParam p, double by, string name)
         {
-            var spec = ParamSpec.Of(p); double v = Math.Max(spec.Min, Math.Min(spec.Max, c.AppliedValues.Get(p) + by * (spec.Max - spec.Min)));
-            c.Discard(); c.SetValue(p, v); c.Commit(quiet: true, immediate: false); if (!c.Settings.FiltersOn) c.SetFiltersOn(true);
+            var spec = ParamSpec.Of(p); double v = Math.Max(spec.Min, Math.Min(spec.Max, (c.FilterShowing ? c.ShownValues : c.AppliedValues).Get(p) + by * (spec.Max - spec.Min)));
+            c.Tune(p, v);
             c.ShowOsd(name, spec.Format(v), Theme.Accent, (v - spec.Min) / (spec.Max - spec.Min));
         }
 
@@ -94,7 +94,7 @@ namespace Vivid
             A("Screen", "bright.up", "Brighter", Icons.Sun, (c, b) => Tune(c, FilterParam.Brightness, By(b) / 2, "Brightness"), true),
             A("Screen", "night.down", "Less night vision", Icons.Moon, (c, b) => Tune(c, FilterParam.NightVision, -By(b), "Night vision"), true),
             A("Screen", "night.up", "More night vision", Icons.Moon, (c, b) => Tune(c, FilterParam.NightVision, By(b), "Night vision"), true),
-            A("Screen", "filter", "Put on a filter", Icons.Sliders, (c, b) => { var p = c.Find(b.Target); if (p == null) return; c.Select(p, fromHotkey: true); if (!c.Settings.FiltersOn) c.SetFiltersOn(true); c.ShowOsd(p.Name, "filter", Theme.Green); }, false, BindTarget.Filter),
+            A("Screen", "filter", "Put on a filter", Icons.Sliders, (c, b) => c.ProfileHotkey(b.Target), false, BindTarget.Filter, "Press again to take it off."),
             A("Overlays", "stats.style", "Next stats style", Icons.Pulse, (c, b) => { var s = c.Settings.Stats; s.Style = (s.Style + 1) % StatsSettings.Styles.Length; c.StatsEdited(); c.ShowOsd(StatsSettings.Styles[s.Style], "stats style", Theme.Accent); }),
             A("Overlays", "cross.bigger", "Crosshair bigger", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Min(4, x.Size * (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
             A("Overlays", "cross.smaller", "Crosshair smaller", Icons.Crosshair, (c, b) => { c.Cross.Set(x => x.Size = Math.Max(.5, x.Size / (1 + By(b)))); c.ShowOsd("Crosshair", c.Settings.Crosshair.Size.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "×", Theme.Accent); }, true),
@@ -113,7 +113,7 @@ namespace Vivid
             A("Music", "music.back", "Previous song", Icons.Play, (c, b) => c.Extras.Music.Press(-1, () => { var s = c.Extras.Music.Now; if (s != null) c.ShowOsd(s.Title, s.Artist, Theme.Accent); })),
             A("Clips", "clip.save", "Save a clip", Icons.Film, (c, b) => c.Clips.Save(), hint: "The last seconds of your game."),
             A("Clips", "clip.record", "Start or stop recording", Icons.Film, (c, b) => c.Clips.ToggleFile(), hint: "Everything until you press it again."),
-            A("Clips", "clip.shot", "Take a picture", Icons.Camera, (c, b) => c.Clips.Shot(), hint: "The game at full size, as a PNG."),
+            A("Clips", "clip.shot", "Take a picture", Icons.Camera, (c, b) => c.Clips.Shot(), hint: "The game at full size, as a PNG next to your clips. Clips don't have to be on."),
             A("Clips", "clip.minute", "Save the last minute", Icons.Film, (c, b) => c.Clips.Save(60)),
             A("Clips", "clip.short", "Save the last 15 seconds", Icons.Film, (c, b) => c.Clips.Save(15)),
             A("PC", "routine", "Start a routine", Icons.Play, (c, b) => { var r = c.Settings.Routines.List.FirstOrDefault(x => x.Id == b.Target); if (r != null) c.Routines.Run(r); }, false, BindTarget.Routine),

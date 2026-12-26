@@ -35,6 +35,7 @@ namespace Vivid
         public IntPtr FrontWindow { get; private set; }
         /// <summary>Where the program in front is on disk, when Windows says.</summary>
         public string FrontPath { get; private set; } = "";
+        public int FrontPid { get; private set; }
 
         public GameWatch() { proc = (h, ev, hwnd, obj, child, thread, time) => Refresh(); }
 
@@ -53,8 +54,8 @@ namespace Vivid
             {
                 var w = GetForegroundWindow();
                 if (w == IntPtr.Zero) return; // happens for a moment while windows switch
-                string name = NameOf(w, out string path);
-                FrontWindow = w; FrontPath = path;
+                string name = NameOf(w, out string path, out int pid);
+                FrontWindow = w; FrontPath = path; FrontPid = pid;
                 if (string.Equals(name, Front, StringComparison.OrdinalIgnoreCase)) return;
                 Front = name;
                 Changed?.Invoke();
@@ -62,10 +63,32 @@ namespace Vivid
             catch (Exception ex) { Program.Log(ex); }
         }
 
-        static string NameOf(IntPtr hwnd, out string path)
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc each, IntPtr l);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Native.POINT p);
+
+        /// <summary>The picture inside a window's frame, in screen coordinates. Empty when it has none.</summary>
+        public static System.Drawing.Rectangle Inside(IntPtr hwnd)
+        {
+            if (!Native.IsWindows || hwnd == IntPtr.Zero) return System.Drawing.Rectangle.Empty; var p = new Native.POINT(0, 0);
+            return GetClientRect(hwnd, out var r) && ClientToScreen(hwnd, ref p) ? new System.Drawing.Rectangle(p.X, p.Y, r.R, r.B) : System.Drawing.Rectangle.Empty;
+        }
+
+        /// <summary>Store apps sit in a window of Windows' own; the program is the one its inner window belongs to.</summary>
+        static uint Hosted(IntPtr hwnd, uint host) { uint found = host; EnumChildWindows(hwnd, (h, l) => { GetWindowThreadProcessId(h, out uint p); if (p == 0 || p == host) return true; found = p; return false; }, IntPtr.Zero); return found; }
+
+        static string NameOf(IntPtr hwnd, out string path, out int id)
+        {
+            GetWindowThreadProcessId(hwnd, out uint pid); string name = NameOf(pid, out path);
+            if (string.Equals(name, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) { uint inner = Hosted(hwnd, pid); if (inner != pid) { string n = NameOf(inner, out string p); if (n.Length > 0) { pid = inner; name = n; path = p; } } }
+            id = (int)pid; return name;
+        }
+
+        static string NameOf(uint pid, out string path)
         {
             path = "";
-            GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return "";
             var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
             if (h != IntPtr.Zero)
@@ -78,6 +101,24 @@ namespace Vivid
                 finally { CloseHandle(h); }
             }
             try { using (var p = Process.GetProcessById((int)pid)) return CleanName(p.ProcessName); } catch { return ""; }
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PROCESSENTRY32 { public int Size; public uint Usage, Pid; public IntPtr Heap; public uint Module, Threads, Parent; public int Priority; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string File; }
+        [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool Process32First(IntPtr h, ref PROCESSENTRY32 e);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] static extern bool Process32Next(IntPtr h, ref PROCESSENTRY32 e);
+        /// <summary>The program that opened this one, a game's launcher for example. "" when it's gone, or when it was only Windows or a script.</summary>
+        public static string StartedBy(int pid)
+        {
+            if (!Native.IsWindows || pid <= 0) return "";
+            try
+            {
+                uint parent = 0; var h = CreateToolhelp32Snapshot(2, 0); if (h == new IntPtr(-1)) return "";
+                try { var e = new PROCESSENTRY32 { Size = Marshal.SizeOf(typeof(PROCESSENTRY32)) }; for (bool ok = Process32First(h, ref e); ok; ok = Process32Next(h, ref e)) if (e.Pid == pid) { parent = e.Parent; break; } } finally { CloseHandle(h); }
+                if (NameOf(parent, out string path).Length == 0 || path.Length == 0 || Library.IsJava(path) || path.IndexOf(@":\Windows\", StringComparison.OrdinalIgnoreCase) > 0) return "";
+                using (var a = Process.GetProcessById((int)parent)) using (var b = Process.GetProcessById(pid)) return a.StartTime <= b.StartTime ? path : ""; // Windows uses numbers again
+            }
+            catch { return ""; }
         }
 
         /// <summary>"C:\\Games\\Rust\\RustClient.exe" and "rustclient" both name the same program.</summary>

@@ -168,27 +168,49 @@ namespace Vivid
             finally { Free(d); Free(e); }
         }
 
+        /// <summary>Every app on everything sound comes out of: Discord on the headset and music on the speakers both count.</summary>
         static bool Each(Action<ISession, IVolume> act)
         {
-            bool ok = false;
-            WithDevice(d =>
+            bool ok = false; object e = null; IList l = null;
+            try
             {
-                var id = typeof(IManager).GUID;
-                if (d.Activate(ref id, 23, IntPtr.Zero, out object m) != 0) return;
-                ISessions s = null;
-                try
-                {
-                    if (((IManager)m).Sessions(out s) != 0 || s.Count(out int n) != 0) return;
-                    ok = true;
-                    for (int i = 0; i < n; i++)
-                    {
-                        if (s.Get(i, out object o) != 0) continue;
-                        try { if (o is ISession x && o is IVolume v) act(x, v); } finally { Free(o); }
-                    }
-                }
-                finally { Free(s); Free(m); }
-            });
+                e = new Enumerator(); if (((IDevices)e).List(0, 1 /* plugged in */, out l) != 0 || l.Count(out int n) != 0) return false;
+                for (int i = 0; i < n; i++) { IDevice d = null; try { if (l.Item(i, out d) == 0 && d != null) ok |= Sessions(d, act); } catch (COMException) { } finally { Free(d); } } // one that was just pulled out doesn't stop the others
+            }
+            finally { Free(l); Free(e); }
             return ok;
+        }
+        static bool Sessions(IDevice d, Action<ISession, IVolume> act)
+        {
+            var id = typeof(IManager).GUID;
+            if (d.Activate(ref id, 23, IntPtr.Zero, out object m) != 0) return false;
+            ISessions s = null;
+            try
+            {
+                if (((IManager)m).Sessions(out s) != 0 || s.Count(out int n) != 0) return false;
+                for (int i = 0; i < n; i++)
+                {
+                    if (s.Get(i, out object o) != 0) continue;
+                    try { if (o is ISession x && o is IVolume v) act(x, v); } finally { Free(o); }
+                }
+                return true;
+            }
+            finally { Free(s); Free(m); }
+        }
+
+        /// <summary>The microphone games use and the one calls use can be two: what's changed is changed on both.</summary>
+        static void Mics(Func<IEndpoint, int> act)
+        {
+            var done = new HashSet<string>(); object e = null;
+            try
+            {
+                e = new Enumerator(); foreach (int role in new[] { 2, 0 })
+                {
+                    IDevice d = null; try { if (((IDevices)e).Default(1, role, out d) != 0 || d == null || d.Id(out string which) != 0 || !done.Add(which)) continue; var id = typeof(IEndpoint).GUID; if (d.Activate(ref id, 23, IntPtr.Zero, out object o) == 0) try { act((IEndpoint)o); } finally { Free(o); } }
+                    finally { Free(d); }
+                }
+            }
+            finally { Free(e); }
         }
 
         static T Endpoint<T>(Func<IEndpoint, T> f, T none, bool mic = false)
@@ -225,6 +247,7 @@ namespace Vivid
                     }
                     if (!byName.TryGetValue(name, out var a))
                         byName[name] = a = new SoundApp { Program = name, Title = sys ? "Windows sounds" : TitleOf(name), System = sys, Volume = vol, Muted = mute };
+                    if (state == 1 && !a.Active) { a.Volume = vol; a.Muted = mute; } // on two devices: the one that plays counts
                     a.Active |= state == 1;
                     if (key != null && !a.Keys.Contains(key)) a.Keys.Add(key);
                 });
@@ -275,7 +298,8 @@ namespace Vivid
                         if (now.TryGetValue(mic ? MicKey : MainKey, out var m))
                         {
                             now.Remove(mic ? MicKey : MainKey);
-                            Endpoint(e => { int hr = 0; if (m.V >= 0) hr = e.SetLevel((float)m.V, IntPtr.Zero); if (m.Mute.HasValue) hr |= e.SetMute(m.Mute.Value, IntPtr.Zero); if (hr < 0) Vivid.Program.Log(new InvalidOperationException("volume 0x" + hr.ToString("X8")), quiet: true); return 0; }, 0, mic);
+                            int Set(IEndpoint e) { int hr = 0; if (m.V >= 0) hr = e.SetLevel((float)m.V, IntPtr.Zero); if (m.Mute.HasValue) hr |= e.SetMute(m.Mute.Value, IntPtr.Zero); if (hr < 0) Vivid.Program.Log(new InvalidOperationException("volume 0x" + hr.ToString("X8")), quiet: true); return 0; }
+                            if (mic) Mics(Set); else Endpoint(Set, 0);
                         }
                     if (now.Count > 0) Each((s, v) => { if (s.Id(out string k) == 0 && k != null && now.TryGetValue(k, out var t)) { if (t.V >= 0) v.Set((float)t.V, IntPtr.Zero); if (t.Mute.HasValue) v.SetMute(t.Mute.Value, IntPtr.Zero); } });
                 }

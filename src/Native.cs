@@ -70,6 +70,8 @@ namespace Vivid
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+        /// <summary>Lets another program bring its window to the front. -1 is any.</summary>
+        [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
 
         [DllImport("user32.dll")]
         public static extern bool ReleaseCapture();
@@ -119,7 +121,7 @@ namespace Vivid
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
-        public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
+        public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
 
         public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80,
             WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
@@ -142,18 +144,34 @@ namespace Vivid
         [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
         [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
 
+        static readonly object eco = new object(); static bool wantEco; static int working; static int ecoNow = -1;
+        /// <summary>The app is being slowed down right now (for tests).</summary>
+        public static bool Slowed => wantEco && working == 0;
+
         /// <summary>
         /// Windows' efficiency mode for this app, for while its window is hidden. Also hands back memory the closed
         /// window was using. Windows versions without it just say no.
         /// </summary>
         public static void SetEco(bool on)
         {
-            if (!IsWindows) return;
+            lock (eco) { wantEco = on; ApplyEco(); }
+            if (on && IsWindows) try { SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); } catch { }
+        }
+
+        /// <summary>
+        /// Recording and sound have to keep up while you play, also with the window closed: from "true" until the same
+        /// number of "false" the app isn't slowed down.
+        /// </summary>
+        public static void KeepUp(bool on) { lock (eco) { working = Math.Max(0, working + (on ? 1 : -1)); ApplyEco(); } }
+
+        static void ApplyEco()
+        {
+            int to = Slowed ? 1 : 0; if (to == ecoNow || !IsWindows) return; ecoNow = to;
             try
             {
-                var p = new POWER_THROTTLING { Version = 1, ControlMask = 1, StateMask = on ? 1u : 0u };
-                SetProcessInformation(GetCurrentProcess(), 4, ref p, 12);
-                if (on) SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+                // 4: Windows 11 would make our clocks coarse while no window shows, and a recording needs fine ones. Windows 10 doesn't know that one.
+                var p = new POWER_THROTTLING { Version = 1, ControlMask = 1 | 4, StateMask = (uint)to };
+                if (SetProcessInformation(GetCurrentProcess(), 4, ref p, 12)) return; p.ControlMask = 1; SetProcessInformation(GetCurrentProcess(), 4, ref p, 12);
             }
             catch { }
         }

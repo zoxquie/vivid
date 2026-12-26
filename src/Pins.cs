@@ -157,6 +157,8 @@ namespace Vivid
             All.Add(pin); game = ctl.Runs.Running; timer.Start(); Changed?.Invoke(); return "";
         }
         bool Put(Pin p) { p.Spot.Sanitize(); try { return Sys.Put(p.Before, p.Spot.On(Where), Hidden ? 1 : p.Spot.Solid, Hidden || p.Spot.Through); } catch (Exception ex) { Program.Log(ex, quiet: true); return false; } }
+        /// <summary>The screen has another size: everything back to its place on it.</summary>
+        public void Again() { foreach (var p in All) Put(p); }
         /// <summary>Its place, see-through or click-through was changed.</summary>
         public void Edited(Pin p) { Put(p); S.Spots[p.W.Program] = p.Spot.Copy(); ctl.SaveSoon(); }
         public void Remove(Pin p) { if (!All.Remove(p)) return; try { Sys.Back(p.Before); } catch (Exception ex) { Program.Log(ex, quiet: true); } S.Owed.RemoveAll(o => o.Handle == p.Before.Handle); if (All.Count == 0) { timer.Stop(); Hidden = false; } ctl.SaveSoon(); Changed?.Invoke(); }

@@ -165,9 +165,46 @@ namespace Vivid
         /// <summary>A picture of the game at full size, next to the clips.</summary>
         public void Shot()
         {
-            var e = engine; if (e == null || !e.Running || e.Paused) { ctl.ShowOsd("No picture taken", !S.On ? "switch clips on in " + AppInfo.Name : "it works while a game is in front", Theme.Amber); return; }
-            string dir = S.Place, path = Path.Combine(dir, FileName(GameWatch.Pretty(ctl.Runs.Running))); path = path.Substring(0, path.Length - 4) + ".png"; var ui = SynchronizationContext.Current;
-            ThreadPool.QueueUserWorkItem(_ => { bool ok = false; try { Directory.CreateDirectory(dir); ok = e.Shot(path); } catch (Exception ex) { Program.Log(ex, quiet: true); } ui?.Post(o => { ctl.ShowOsd(ok ? "Picture saved" : "Picture not saved", "", ok ? Theme.Green : Theme.Red); if (ok) Chime(); }, null); });
+            if (!Native.IsWindows) return; var e = engine; bool live = e != null && e.Running && !e.Paused, game = ctl.GameInFront; var at = game ? GameWatch.Inside(ctl.Games.FrontWindow) : Rectangle.Empty; if (at.Width < 480 || at.Height < 360) at = (game ? System.Windows.Forms.Screen.FromHandle(ctl.Games.FrontWindow) : System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position)).Bounds;
+            string dir = S.Place, path = Path.Combine(dir, FileName(game && ctl.Runs.Running.Length > 0 ? GameWatch.Pretty(ctl.Runs.Running) : "Screen")); path = path.Substring(0, path.Length - 4) + ".png"; var ui = SynchronizationContext.Current;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                bool ok = false; string why = ""; try { Directory.CreateDirectory(dir); ok = live && e.Shot(path); if (!ok) { why = Copy(at, path); ok = why.Length == 0; } } catch (Exception ex) { why = ex is UnauthorizedAccessException ? "that folder can't be written to" : ex.Message; Program.Log(ex, quiet: true); }
+                ui?.Post(o => { ctl.ShowOsd(ok ? "Picture saved" : "Picture not saved", ok ? "" : why, ok ? Theme.Green : Theme.Red); if (ok) Chime(); }, null);
+            });
+        }
+        /// <summary>Without clips: a copy of what Windows shows there. Games in exclusive fullscreen only give black.</summary>
+        static string Copy(Rectangle r, string path)
+        {
+            using (var b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb))
+            {
+                using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                bool black = true; for (int y = 1; y < 24 && black; y++) for (int x = 1; x < 40 && black; x++) black = (b.GetPixel(x * r.Width / 40, y * r.Height / 24).ToArgb() & 0xFFFFFF) == 0;
+                if (black) return "this game only allows it with clips switched on, or in borderless"; b.Save(path, ImageFormat.Png); return "";
+            }
+        }
+
+        // ---------------- after a crash ----------------
+
+        /// <summary>"Rust recording 2026-12-25 23.40.11 part 2.mp4.part": only files with our own way of naming are touched.</summary>
+        public static bool LeftOver(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, @"\S \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d( part \d+)?\.mp4\.part$");
+        /// <summary>Completes recordings that were cut off and removes videos that were never finished. Returns how many could be saved. Background threads only.</summary>
+        public static int TidyUp(string dir, DateTime nowUtc)
+        {
+            int saved = 0; if (!Directory.Exists(dir)) return 0;
+            foreach (var f in new DirectoryInfo(dir).GetFiles("*.mp4.part"))
+                try
+                {
+                    if (!LeftOver(f.Name) || (nowUtc - f.LastWriteTimeUtc).TotalMinutes < 1) continue; string to = f.FullName.Substring(0, f.FullName.Length - 5);
+                    if (Mp4.Live.Rescue(f.FullName) && !File.Exists(to)) { File.Move(f.FullName, to); if (Native.IsWindows) ClipFile.MakePicture(to); saved++; } else f.Delete();
+                }
+                catch (Exception ex) { Program.Log(ex, quiet: true); } // still being written by another copy
+            return saved;
+        }
+        public void TidyUp()
+        {
+            if (!Native.IsWindows) return; string dir = S.Place; var ui = SynchronizationContext.Current;
+            ThreadPool.QueueUserWorkItem(_ => { int n = 0; try { n = TidyUp(dir, DateTime.UtcNow); } catch (Exception ex) { Program.Log(ex, quiet: true); } if (n > 0) ui?.Post(o => { ctl.ShowOsd("Your recording is saved", "it was cut off last time", Theme.Green, -1, 5000); LibraryChanged?.Invoke(); }, null); });
         }
 
         void Stop() { check.Stop(); over = DateTime.MinValue; var e = engine; engine = null; if (e != null) ThreadPool.QueueUserWorkItem(_ => { try { e.Dispose(); } catch { } }); }
@@ -226,7 +263,7 @@ namespace Vivid
             });
         }
 
-        public void Dispose() { check.Dispose(); var e = engine; engine = null; e?.Dispose(); }
+        public void Dispose() { check.Dispose(); var e = engine; engine = null; var t = Stopwatch.StartNew(); while (saving != 0 && t.ElapsedMilliseconds < 6000) Thread.Sleep(20); e?.Dispose(); while (ClipEngine.Ending && t.ElapsedMilliseconds < 25000) Thread.Sleep(20); }
     }
 
     /// <summary>A few clips next to each other inside a card.</summary>

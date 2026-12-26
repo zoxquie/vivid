@@ -14,38 +14,46 @@ namespace Vivid
 
         static JavaScriptSerializer Json() => new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
 
-        public static AppSettings Load()
+        /// <summary>Set when the settings file couldn't be read and an older copy took its place.</summary>
+        public static string Rescued { get; private set; } = "";
+
+        static AppSettings Read(string path)
         {
             try
             {
-                if (File.Exists(SettingsPath))
-                {
-                    var s = Json().Deserialize<AppSettings>(File.ReadAllText(SettingsPath, Encoding.UTF8));
-                    if (s != null) { s.Sanitize(); s.Upgrade(); return s; }
-                }
+                if (!File.Exists(path)) return null; string text = File.ReadAllText(path, Encoding.UTF8).Trim('\0', ' ', '\r', '\n'); if (text.Length < 3) return null;
+                var s = Json().Deserialize<AppSettings>(text); if (s != null) { s.Sanitize(); s.Upgrade(); } return s;
             }
-            catch
-            {
-                try { File.Copy(SettingsPath, SettingsPath + ".broken", true); } catch { }
-            }
+            catch (Exception ex) { Program.Log(ex, quiet: true); return null; }
+        }
+
+        /// <param name="folder">Only for tests.</param>
+        public static AppSettings Load(string folder = null)
+        {
+            string path = folder == null ? SettingsPath : Path.Combine(folder, "settings.json"); var s = Read(path); Rescued = ""; if (s != null) return s;
+            // cut off in the middle of a save (a crash, a power cut): the save before that one, then the newest backup
+            if (File.Exists(path)) try { File.Copy(path, path + ".broken", true); } catch { }
+            s = Read(path + ".bak"); if (s != null) { Rescued = "the save before"; return s; }
+            if (File.Exists(path)) foreach (var zip in Backup.Mine(folder)) { s = Backup.SettingsIn(zip); if (s != null) { s.Upgrade(); Rescued = "your backup from " + File.GetLastWriteTime(zip).ToString("MMMM d", System.Globalization.CultureInfo.InvariantCulture); return s; } }
             var fresh = new AppSettings();
             fresh.Games.Clear(); // yours are found on the Games page
             fresh.Sanitize();
-            fresh.Welcomed = false; fresh.News = "7.2";
+            fresh.Welcomed = false; fresh.News = "7.3";
             return fresh;
         }
 
-        public static void Save(AppSettings s)
+        public static void Save(AppSettings s, string folder = null)
         {
             try
             {
-                Directory.CreateDirectory(Folder);
-                string tmp = SettingsPath + ".tmp";
-                File.WriteAllText(tmp, Pretty(Json().Serialize(s)), new UTF8Encoding(false));
-                if (File.Exists(SettingsPath)) File.Replace(tmp, SettingsPath, null);
-                else File.Move(tmp, SettingsPath);
+                string path = folder == null ? SettingsPath : Path.Combine(folder, "settings.json"), tmp = path + ".tmp"; Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var bytes = new UTF8Encoding(false).GetBytes(Pretty(Json().Serialize(s)));
+                using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { f.Write(bytes, 0, bytes.Length); f.Flush(true); } // really on the disk before it takes the old one's place
+                if (!File.Exists(path)) { File.Move(tmp, path); return; }
+                try { File.Replace(tmp, path, path + ".bak"); }
+                catch (IOException) { File.Copy(path, path + ".bak", true); File.Copy(tmp, path, true); File.Delete(tmp); } // something holds it open, like a backup or virus scanner
             }
-            catch { /* never crash because of the settings file */ }
+            catch (Exception ex) { Program.Log(ex, quiet: true); /* never crash because of the settings file */ }
         }
 
         // ---------------- profiles exchange ----------------

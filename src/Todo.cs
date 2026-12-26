@@ -54,7 +54,7 @@ namespace Vivid
                 var pc = new List<Finding>(); GearFacts facts = null; try { pc = PcCheck.Look(PcCheck.Read(sys, path, GameWatch.Pretty(game)), DateTime.Now); } catch (Exception ex) { Program.Log(ex, quiet: true); } try { facts = GearReader.Read(c, pad, clips); } catch (Exception ex) { Program.Log(ex, quiet: true); }
                 return () =>
                 {
-                    looking = false; try { t.Items = Make(pc, facts == null ? new List<GearNote>() : GearAdvice.Look(facts, gs), Math.Max(0, c.Boost.Total - c.Boost.Done), c.Boost.UsableGear.Count(x => x.Recommended && !c.Boost.IsOn(x))); t.At = Now; t.Sanitize(); c.SaveSoon(); } catch (Exception ex) { Program.Log(ex, quiet: true); }
+                    looking = false; try { t.Items = Make(pc, facts == null ? new List<GearNote>() : GearAdvice.Look(facts, gs), Math.Max(0, c.Boost.Total - c.Boost.Done), c.Boost.UsableGear.Count(x => x.Recommended && !c.Boost.IsOn(x))); if ((c.Settings.Record || (c.Settings.Stats.On || c.Settings.Stats.Used) && c.Settings.Stats.Shows(StatKind.Fps)) && !FpsMeter.Allowed) t.Items.Add(new TodoItem { Id = "fps", Title = "FPS isn't counted yet", Text = "Windows wants your permission for that once. Until then the overlay shows a dash and History can't tell how smooth a game ran.", Page = "Stats" }); t.At = Now; t.Sanitize(); c.SaveSoon(); } catch (Exception ex) { Program.Log(ex, quiet: true); }
                     done();
                 };
             });

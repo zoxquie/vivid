@@ -46,7 +46,7 @@ namespace Vivid
             return r;
         }
 
-        static readonly HashSet<string> Never = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Idle", "Secure System", "Registry", "Vivid", "EasyAntiCheat", "EasyAntiCheat_EOS" };
+        static readonly HashSet<string> Never = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Idle", "Secure System", "Registry", "Vivid", AppInfo.Exe, "EasyAntiCheat", "EasyAntiCheat_EOS" };
         /// <summary>The busiest one that isn't a game, its anti-cheat or this app.</summary>
         public static KeyValuePair<string, double> Top(Dictionary<string, double> l, IEnumerable<string> games) => l.Where(p => !Never.Contains(p.Key) && !GameWatch.Matches(games, p.Key)).OrderByDescending(p => p.Value).FirstOrDefault();
     }

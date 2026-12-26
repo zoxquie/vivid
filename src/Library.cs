@@ -39,9 +39,14 @@ namespace Vivid
         /// <summary>What to call a program: the store's name, a well-known one, or the program's own without the endings nobody says.</summary>
         public static string NameOf(string program)
         {
-            if (string.IsNullOrEmpty(program)) return program; if (Known.TryGetValue(program, out var n) || given.TryGetValue(program, out n)) return n;
+            if (string.IsNullOrEmpty(program)) return program; if (Known.TryGetValue(program, out var n) || given.TryGetValue(program, out n)) return n; if (IsJava(program)) return "Minecraft";
             string s = Regex.Replace(program, @"-?(Win64|WinGDK|Win32)-Shipping$", "", RegexOptions.IgnoreCase); return s.Length == 0 ? program : s;
         }
+
+        /// <summary>Minecraft's Java edition has no program of its own, it runs as plain Java. Where that lies says whose it is.</summary>
+        public static bool IsJava(string program) => Regex.IsMatch(GameWatch.CleanName(program), "^javaw?$", RegexOptions.IgnoreCase);
+        static readonly Regex Craft = new Regex(@"minecraft|lunarclient|badlion|feather|modrinth|prismlauncher|multimc|curseforge|labymod|(t|sk|at|gd)launcher|\\java-runtime-|\\jre-legacy\\", RegexOptions.IgnoreCase);
+        public static bool IsCraft(string path) => IsJava(path) && Craft.IsMatch(path);
 
         // ---------------- which program is the game ----------------
 
@@ -147,6 +152,19 @@ namespace Vivid
         public static string SteamPlace() { if (!Native.IsWindows) return ""; try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) return (k?.GetValue("SteamPath") as string ?? "").Replace('/', '\\'); } catch { return ""; } }
         /// <summary>Everything that can be started, once.</summary>
         public static List<FoundGame> All(IEnumerable<FoundGame> l) => l.Where(g => g.Name.Length > 0 && (g.Launch.Length > 0 || g.Path.Length > 0)).GroupBy(g => g.Program.Length > 0 ? g.Program : g.Launch, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        public const string Yours = "Added by you";
+        /// <summary>The stores' games plus yours that no store lists: Minecraft, one from Battle.net or EA, one in a folder. A game you've opened counts with the program it really runs, not the one we guessed.</summary>
+        public static List<FoundGame> WithYours(IEnumerable<FoundGame> stores, AppSettings s)
+        {
+            bool Same(string a, string b) => a.Length > 0 && string.Equals(a, b, StringComparison.OrdinalIgnoreCase); var mine = s.Games.Select(p => s.Setups.FirstOrDefault(x => Same(x.Program, p))).Where(x => x != null).ToList(); var l = new List<FoundGame>();
+            foreach (var g in stores)
+            {
+                var m = mine.FirstOrDefault(x => Same(x.Program, g.Program)) ?? mine.FirstOrDefault(x => Same(x.Launch, g.Launch)); mine.RemoveAll(x => x == m || Same(x.Launch, g.Launch));
+                l.Add(m == null || Same(m.Program, g.Program) ? g : new FoundGame { Name = g.Name, Program = m.Program, Path = m.Path.Length > 0 ? m.Path : g.Path, Launch = g.Launch, Store = g.Store, Folder = g.Folder });
+            }
+            foreach (var m in mine) if (m.Path.Length > 0 && !GameLauncher.IsRust(m.Program)) l.Add(new FoundGame { Name = NameOf(m.Program), Program = m.Program, Path = m.Path, Launch = m.Launch, Store = Yours });
+            return l;
+        }
         /// <summary>The ones whose program is known, each once, by name.</summary>
         public static List<FoundGame> Tidy(IEnumerable<FoundGame> l) => l.Where(g => g.Program.Length > 0 && g.Name.Length > 0).GroupBy(g => g.Program, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
@@ -161,8 +179,43 @@ namespace Vivid
             if (!now && Last != null && (DateTime.UtcNow - at).TotalMinutes < 2 || System.Threading.Interlocked.CompareExchange(ref looking, 1, 0) != 0) return; var ui = System.Threading.SynchronizationContext.Current;
             System.Threading.ThreadPool.QueueUserWorkItem(_ => { List<FoundGame> l = null; try { var a = Find(); Everything = All(a); l = Tidy(a); } catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); } Last = l ?? Last ?? new List<FoundGame>(); Everything = Everything ?? new List<FoundGame>(); at = DateTime.UtcNow; looking = 0; ui?.Post(o => done(), null); });
         }
-        /// <summary>That program is one of the installed games.</summary>
-        public static FoundGame At(string path) { var l = Last; return l == null || string.IsNullOrEmpty(path) ? null : l.FirstOrDefault(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase)); }
+        /// <summary>That program is one of the installed games, or it runs from one's folder: then it's the one that counts, whatever we took for the game before.</summary>
+        public static FoundGame At(string path)
+        {
+            var l = Last; if (l == null || string.IsNullOrEmpty(path)) return null; var g = l.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)); if (g != null) return g;
+            string p = path.Replace('/', '\\'); g = l.Concat(Everything ?? new List<FoundGame>()).FirstOrDefault(x => x.Folder.Length > 3 && p.StartsWith(x.Folder.Replace('/', '\\').TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+            return g == null || Not.IsMatch(GameWatch.CleanName(path)) ? null : new FoundGame { Name = g.Name, Program = GameWatch.CleanName(path), Path = path, Launch = g.Launch, Store = g.Store, Folder = g.Folder };
+        }
+
+        // ---------------- games no store knows about ----------------
+
+        static readonly Regex Tools = new Regex(@"^(chrome|firefox|msedge|brave|opera(_gx)?|vivaldi|arc|zen|iexplore|discord|slack|teams|ms-teams|spotify|obs(64|32)?|streamlabs.*|vlc|mpc-.*|mpv|wmplayer|steam|steamwebhelper|epicgameslauncher|galaxyclient|battle\.net|riotclient.*|ubisoftconnect|upc|eadesktop|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|lockapp|applicationframehost|textinputhost|taskmgr|code|devenv|rider64|idea64|blender|photoshop|afterfx|premiere.*|resolve|unity|unrealeditor.*|wallpaper(32|64)|minecraft|lunar client|badlion client|modrinth.*|curseforge.*|overwolf.*|medal.*|outplayed.*|rustedit.*|robloxstudio.*|wondershare.*|filmora.*|capcut|aseprite|krita|gimp.*|figma.*|audacity|soundpad|vr(monitor|server|compositor|dashboard)|powerpnt|winword|excel|acrobat|notepad.*|windowsterminal|cmd|powershell|mstsc|parsec.*|moonlight|vmware.*|virtualbox.*|photos|video\.ui|gamebar.*|xboxpcapp.*|winstore.*|nvidia.*|msi.?afterburner|vivid|batware)$", RegexOptions.IgnoreCase);
+        /// <summary>Never a game, whatever Windows thinks: browsers, players, launchers, work programs.</summary>
+        public static bool IsTool(string path) { string n = GameWatch.CleanName(path); return n.Length == 0 || Tools.IsMatch(n) || Not.IsMatch(n) || (path ?? "").IndexOf(@":\Windows\", StringComparison.OrdinalIgnoreCase) > 0 && (path ?? "").IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) < 0; }
+        [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+
+        /// <summary>
+        /// The program in front is a game although no store lists it (Battle.net, EA, Minecraft, one you unpacked yourself):
+        /// it's a well-known one, Windows' own Game Bar has noted it as a game, or it has the whole screen the way only games do.
+        /// </summary>
+        public static FoundGame Unlisted(string path)
+        {
+            if (!Native.IsWindows || string.IsNullOrEmpty(path) || IsTool(path)) return null; string n = GameWatch.CleanName(path);
+            if (IsJava(n)) return IsCraft(path) || SeenByWindows(path) ? new FoundGame { Name = "Minecraft", Program = n } : null;
+            bool yes = Known.ContainsKey(n); if (!yes) yes = SeenByWindows(path); if (!yes) try { yes = SHQueryUserNotificationState(out int s) == 0 && s == 3; } catch { }
+            return yes ? new FoundGame { Name = Known.TryGetValue(n, out var known) ? known : Titled(path, n), Program = n, Path = path } : null;
+        }
+        static bool SeenByWindows(string path)
+        {
+            try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore\Children")) if (k != null) foreach (var n in k.GetSubKeyNames()) using (var s = k.OpenSubKey(n)) if (string.Equals(s?.GetValue("MatchedExeFullPath") as string, path, StringComparison.OrdinalIgnoreCase)) return true; } catch { }
+            return false;
+        }
+        /// <summary>What the program calls itself, unless that's the engine's name.</summary>
+        static string Titled(string path, string program)
+        {
+            try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(path); foreach (var t in new[] { v.ProductName, v.FileDescription }) { string c = Clean(t); if (c.Length > 1 && !Regex.IsMatch(c, @"bootstrap|unreal|unity|engine|\.exe$|^game$|microsoft", RegexOptions.IgnoreCase)) return c; } } catch { }
+            return NameOf(program);
+        }
         /// <summary>It's somewhere games live, so a look is worth it.</summary>
         public static bool LooksInstalled(string path) => Regex.IsMatch(path ?? "", @"\\steamapps\\common\\|\\Epic Games\\|\\Riot Games\\|\\GOG Galaxy\\Games\\|\\GOG Games\\|\\Ubisoft Game Launcher\\games\\|\\XboxGames\\|\\Roblox\\Versions\\", RegexOptions.IgnoreCase) && !Not.IsMatch(GameWatch.CleanName(path));
     }

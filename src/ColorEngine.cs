@@ -138,6 +138,7 @@ namespace Vivid
                 displays.Add(new DisplayGamma { Device = scr.DeviceName, Original = (r != null && LooksValid(r)) ? r : ColorMath.IdentityRamp() });
             }
             matrixDirty = true;
+            if (nvTried) nv.Again(); // the driver hands out new numbers for the screens
             Apply(v, on);
         }
 

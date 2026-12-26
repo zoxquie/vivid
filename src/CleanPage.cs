@@ -39,7 +39,7 @@ namespace Vivid
         static Cleaner C => Ctl.Cleaner;
 
         // kept while the app is open, so coming back doesn't start over
-        static Dictionary<string, long> sizes = new Dictionary<string, long>(); static List<string> busy = new List<string>(); static List<BigFile> files; static List<StoreApp> apps; static DateTime scanned; static bool looking, cleaning; static string result = "";
+        static Dictionary<string, long> sizes = new Dictionary<string, long>(); static List<string> busy = new List<string>(); static List<BigFile> files; static List<StoreApp> apps; static DateTime scanned; static bool looking, filing, cleaning; static string result = "";
         static readonly HashSet<string> pickFiles = new HashSet<string>(), pickApps = new HashSet<string>(); static bool allFiles; static readonly SystemMeter disk = new SystemMeter();
 
         public CleanPage() { Title = "Clean up"; Subtitle = "Get rid of leftovers, apps you never asked for and files you forgot about."; Split = 0.5f; }
@@ -53,17 +53,21 @@ namespace Vivid
             if (looking || cleaning || !Native.IsWindows) return; looking = true; scanned = DateTime.UtcNow; Ui.Invalidate();
             BoostPage.Work(() =>
             {
-                var s = new Dictionary<string, long>(); var b = new List<string>(); List<BigFile> f = null; List<StoreApp> a = null; var now = DateTime.UtcNow;
+                var s = new Dictionary<string, long>(); var b = new List<string>(); List<StoreApp> a = null; var now = DateTime.UtcNow;
                 try
                 {
-                    foreach (var k in Cleaner.Kinds) try { s[k.Id] = C.Run(k, false, now, b); } catch (Exception ex) { Program.Log(ex, quiet: true); }
+                    disk.ReadDisk(); foreach (var k in Cleaner.Kinds) try { s[k.Id] = C.Run(k, false, now, b); } catch (Exception ex) { Program.Log(ex, quiet: true); }
                     try { a = C.StoreApps(); } catch (Exception ex) { Program.Log(ex, quiet: true); }
-                    try { f = C.MyFiles(now); } catch (Exception ex) { Program.Log(ex, quiet: true); }
-                    disk.ReadDisk();
                 }
                 finally { looking = false; }
-                return () => { sizes = s; busy = b; files = f; apps = a; pickFiles.RemoveWhere(p => files == null || files.All(x => x.Path != p)); pickApps.RemoveWhere(p => apps == null || apps.All(x => x.FullName != p)); if (Ui.Form.Current == PageId.Clean) Rebuild(); };
+                return () => { sizes = s; busy = b; apps = a; pickApps.RemoveWhere(p => apps == null || apps.All(x => x.FullName != p)); if (Ui.Form.Current == PageId.Clean) Rebuild(); LookFiles(); };
             });
+        }
+        /// <summary>Your own files take the longest, so the rest doesn't wait for them.</summary>
+        void LookFiles()
+        {
+            if (filing) return; filing = true; Ui.Invalidate();
+            BoostPage.Work(() => { List<BigFile> f = null; try { f = C.MyFiles(DateTime.UtcNow); } catch (Exception ex) { Program.Log(ex, quiet: true); } finally { filing = false; } return () => { files = f ?? files ?? new List<BigFile>(); pickFiles.RemoveWhere(p => files.All(x => x.Path != p)); if (Ui.Form.Current == PageId.Clean) Rebuild(); }; });
         }
 
         static string Pretty(IEnumerable<string> l) { var n = l.Select(BoostPage.Pretty).Distinct().ToList(); return n.Count < 2 ? string.Join("", n) : string.Join(", ", n.Take(n.Count - 1)) + " and " + n[n.Count - 1]; }
@@ -114,7 +118,7 @@ namespace Vivid
             public Hero(CleanPage p)
             {
                 clean = Add(new Button { TextFn = () => cleaning ? "Working…" : "Clean now", Icon = Icons.Trash, IconSize = 16, Style = BtnStyle.Primary, EnabledWhen = () => !cleaning && !looking && Junk > 0, OnClick = p.Clean });
-                again = Add(new Button { TextFn = () => looking ? "Looking…" : "Look again", Icon = Icons.Redo, IconSize = 15, Style = BtnStyle.Secondary, EnabledWhen = () => !looking && !cleaning, OnClick = p.Look });
+                again = Add(new Button { TextFn = () => looking || filing ? "Looking…" : "Look again", Icon = Icons.Redo, IconSize = 15, Style = BtnStyle.Secondary, EnabledWhen = () => !looking && !filing && !cleaning, OnClick = p.Look });
             }
             public void Layout(RectangleF r) { Bounds = r; float y = r.Y + (r.Height - 42 * S) / 2, x = r.Right - 28 * S; clean.Bounds = new RectangleF(x - 140 * S, y, 140 * S, 42 * S); again.Bounds = new RectangleF(clean.Bounds.X - 140 * S, y, 130 * S, 42 * S); }
             protected override void PaintSelf(Graphics g)

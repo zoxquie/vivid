@@ -94,12 +94,13 @@ namespace Vivid
         {
             var o = S.Owed; if (o == null || now != null) return; var r = S.List.FirstOrDefault(x => x.Id == o.Routine); if (r != null && game.Length > 0 && r.Game.Length > 0 && !string.Equals(r.Game, game, StringComparison.OrdinalIgnoreCase)) return; PutBack();
         }
-        public void PutBack()
+        /// <param name="close">Not after a restart: what's open then, you opened yourself.</param>
+        public void PutBack(bool close = true)
         {
             var o = S.Owed; if (o == null) return; S.Owed = null; var snd = ctl.Sound.Sys;
             // only if it's still what the routine set: you may have picked another headset since
             void Device(bool mic, string was, string set) { if (was.Length == 0) return; try { if (snd.DefaultDevice(mic) == set && snd.Devices(mic).Any(d => d.Id == was)) snd.UseDevice(was); } catch (Exception ex) { Program.Log(ex, quiet: true); } }
-            Device(false, o.Speaker, o.SpeakerSet); Device(true, o.Mic, o.MicSet); foreach (var p in o.Close) Sys.AskToClose(p); ctl.SaveNow();
+            Device(false, o.Speaker, o.SpeakerSet); Device(true, o.Mic, o.MicSet); if (close) foreach (var p in o.Close) Sys.AskToClose(p); ctl.SaveNow();
         }
         public void Dispose() => wait.Dispose();
     }

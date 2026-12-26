@@ -49,6 +49,9 @@ namespace Vivid
         static byte[] Bytes(ZipArchiveEntry e) { using (var i = e.Open()) using (var m = new MemoryStream()) { var b = new byte[65536]; int n; while ((n = i.Read(b, 0, b.Length)) > 0) { if (m.Length + n > Most) throw new InvalidDataException("too big"); m.Write(b, 0, n); } return m.ToArray(); } }
         static AppSettings Settings(byte[] b) { var s = new JavaScriptSerializer { MaxJsonLength = 16 << 20 }.Deserialize<AppSettings>(Encoding.UTF8.GetString(b).TrimStart('\uFEFF')); if (s == null) throw new InvalidDataException("no settings"); s.Sanitize(); return s; }
 
+        /// <summary>Only the settings from a backup, or null when it can't be read.</summary>
+        public static AppSettings SettingsIn(string file) { try { using (var z = ZipFile.OpenRead(file)) { var e = z.GetEntry("settings.json"); return e == null ? null : Settings(Bytes(e)); } } catch { return null; } }
+
         /// <summary>What's in a file, or null when it isn't a backup of this app.</summary>
         public static Info Look(string file)
         {
@@ -94,7 +97,7 @@ namespace Vivid
         /// </summary>
         public static void KeepThisPc(AppSettings s, AppSettings now)
         {
-            s.Recovery = now.Recovery; s.ScreenChanged = now.ScreenChanged; s.PowerBefore = now.PowerBefore; s.BoostSaved = now.BoostSaved; s.Pins.Owed = now.Pins.Owed; var f = s.Focus; var g = now.Focus; f.ToastsBefore = g.ToastsBefore; f.SpeakerBefore = g.SpeakerBefore; f.SpeakerSet = g.SpeakerSet; f.MicBefore = g.MicBefore; f.MicSet = g.MicSet; f.HdrBefore = g.HdrBefore; s.Sound.Saved = now.Sound.Saved; s.Screen.Good = now.Screen.Good; s.Safety.Last = now.Safety.Last; s.Welcomed = true;
+            s.Recovery = now.Recovery; s.ScreenChanged = now.ScreenChanged; s.PowerBefore = now.PowerBefore; s.BoostSaved = now.BoostSaved; s.Pins.Owed = now.Pins.Owed; var f = s.Focus; var g = now.Focus; f.ToastsBefore = g.ToastsBefore; f.QuietBefore = g.QuietBefore; f.SpeakerBefore = g.SpeakerBefore; f.SpeakerSet = g.SpeakerSet; f.MicBefore = g.MicBefore; f.MicSet = g.MicSet; f.HdrBefore = g.HdrBefore; s.Sound.Saved = now.Sound.Saved; s.Screen.Good = now.Screen.Good; s.Safety.Last = now.Safety.Last; s.Window = now.Window; s.Welcomed = true;
         }
 
         /// <summary>The copies made by themselves, newest first.</summary>

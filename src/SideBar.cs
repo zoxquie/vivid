@@ -79,8 +79,8 @@ namespace Vivid
             var c = Ui.Form.Ctl; var s = c.Settings;
             switch (id)
             {
-                case PageId.Filters: return c.FilterShowing; case PageId.Crosshair: return s.Crosshair.On && s.Crosshair.Picked; case PageId.Auto: return s.AutoNight; case PageId.Screen: return c.Screens.Wanted != null;
-                case PageId.Clips: return s.Clips.On; case PageId.Stats: return s.Stats.On; case PageId.Extras: return s.Extras.Notes || s.Extras.Music; case PageId.Second: return s.Second.On; case PageId.Pin: return c.Pins.All.Count > 0; case PageId.Stream: return c.Stream.Live; case PageId.Discord: return s.Discord.On && c.Discord.State == 2; case PageId.Downloads: return s.Downloads.Then > 0 || s.Downloads.Owed.Count > 0;
+                case PageId.Filters: return c.FilterShowing; case PageId.Crosshair: return c.CrosshairSwitch; case PageId.Auto: return s.AutoNight; case PageId.Screen: return c.Screens.Wanted != null;
+                case PageId.Clips: return s.Clips.On; case PageId.Stats: return c.StatsSwitch; case PageId.Extras: return s.Extras.Notes || s.Extras.Music; case PageId.Second: return s.Second.On; case PageId.Pin: return c.Pins.All.Count > 0; case PageId.Stream: return c.Stream.Live; case PageId.Discord: return s.Discord.On && c.Discord.State == 2; case PageId.Downloads: return s.Downloads.Then > 0 || s.Downloads.Owed.Count > 0;
                 case PageId.Sound: return c.QuietNow || c.Bass.Wanted || s.Sound.Balance != 0; case PageId.Focus: return s.Focus.On; default: return false;
             }
         }

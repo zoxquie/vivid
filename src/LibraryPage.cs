@@ -15,7 +15,7 @@ namespace Vivid
         static List<ShelfGame> games; static int job; static bool demo;
         readonly SearchBox box = new SearchBox { Placeholder = "Find a game" }; bool hidden; string running = "";
 
-        public LibraryPage() { Title = "Library"; Subtitle = "Everything that's installed, from every store. Right-click a game for more."; Covers.Family = Theme.F(14).Name; box.Changed = () => { Rebuild(); }; }
+        public LibraryPage() { Title = "Library"; Subtitle = "Everything that's installed, from every store, and the games you added. Right-click one for more."; Covers.Family = Theme.F(14).Name; box.Changed = () => { Rebuild(); }; }
 
         /// <summary>Looks at the stores, then puts Steam's notes and your sessions next to them, away from the window's thread.</summary>
         void Read() => Read(Again_);
@@ -28,12 +28,14 @@ namespace Vivid
         public static void Read(Action done)
         {
             if (demo) return; Library.Look(() => { if (Ui.Form != null && !Ui.Form.IsDisposed) Gather(done); });
-            if (games == null && Library.Everything != null) Gather(done);
+            if (Library.Everything != null && (games == null || gathered != Mine())) Gather(done);
         }
+        /// <summary>Your list as it was when the library was put together: a new game shows up right away.</summary>
+        static string gathered = ""; static string Mine() => string.Join("|", Ctl.Settings.Games) + "|" + Ctl.Settings.Setups.Count(x => x.Path.Length > 0);
         static void Gather(Action done)
         {
-            var found = Library.Everything; if (found == null || demo) return; int my = ++job; var sessions = Ctl.History.All.ToList();
-            BoostPage.Work(() => { List<ShelfGame> l = null; try { string steam = Library.SteamPlace(); l = ShelfGame.Make(found, steam, steam.Length > 0 ? SteamNotes.Of(steam) : new Dictionary<string, PlayTime>(), sessions); } catch (Exception ex) { Program.Log(ex, quiet: true); } return () => { if (my != job || l == null) return; games = l; done(); }; });
+            if (Library.Everything == null || demo) return; var found = Library.WithYours(Library.Everything, Ctl.Settings); gathered = Mine(); int my = ++job; var sessions = Ctl.History.All.ToList();
+            BoostPage.Work(() => { List<ShelfGame> l = null; try { string steam = Library.SteamPlace(); l = ShelfGame.Make(found.Where(g => g.Store != Library.Yours || File.Exists(g.Path)), steam, steam.Length > 0 ? SteamNotes.Of(steam) : new Dictionary<string, PlayTime>(), sessions); } catch (Exception ex) { Program.Log(ex, quiet: true); } return () => { if (my != job || l == null) return; games = l; done(); }; });
         }
         public static void Demo(List<ShelfGame> l) { demo = l != null; games = l; }
 
@@ -51,7 +53,7 @@ namespace Vivid
         {
             if (Ctl.Runs.Running.Length > 0) { Ui.Form.ShowToast("Close " + GameWatch.Pretty(Ctl.Runs.Running) + " first"); return false; }
             // with its own setup, so the resolution is right from the start
-            if (g.Program.Length > 0 && (Ctl.Settings.AddGames || GameWatch.Matches(Ctl.Settings.Games, g.Program))) { Ctl.AddGame(g); GamesPage.Play(g.Program); return true; }
+            if (g.Program.Length > 0 && (GameWatch.Matches(Ctl.Settings.Games, g.Program) || Ctl.Settings.AddGames && !GameWatch.Matches(Ctl.Settings.NotGames, g.Program))) { Ctl.AddGame(g); GamesPage.Play(g.Program); return true; }
             bool ok = GameLauncher.Start(g.Launch.Length > 0 ? g.Launch : g.Path); Ui.Form.ShowToast(ok ? "Starting " + g.Name : "Couldn't start " + g.Name); return ok;
         }
 

@@ -9,13 +9,19 @@ namespace Vivid
 {
     // ================================================================== home
 
-    /// <summary>A big on/off tile.</summary>
+    /// <summary>One thing with its switch. A press anywhere else on the tile opens its page.</summary>
     public sealed class HubTile : Widget
     {
-        public Icons.Drawer Icon; public string Name; public Func<string> State; public Func<bool> On; public Action Toggle; public string Hint;
+        public Icons.Drawer Icon; public string Name; public Func<string> State; public Func<bool> On; public Action Flip, Open; public string Hint; readonly Switch sw;
+        /// <summary>Small to look at, but it takes presses around it too.</summary>
+        sealed class Switch : Toggle { public override Widget HitTest(PointF p) => Visible && RectangleF.Inflate(Bounds, 11 * S, 13 * S).Contains(p) ? this : null; }
+        public HubTile(Func<bool> can) { sw = Add(new Switch { Get = () => On(), Set = v => Flip(), EnabledWhen = can }); }
         public override bool Interactive => true;
         public override string Tooltip => Hint;
-        public override void Click() => Toggle();
+        public override void Click() => Open();
+        /// <summary>Narrow tiles keep less room around things.</summary>
+        float Pad => (Bounds.Width < 112 * S ? 11 : 16) * S;
+        public void Layout(RectangleF r) { Bounds = r; bool slim = r.Width < 112 * S; float w = (slim ? 34 : 40) * S, h = (slim ? 19 : 22) * S; sw.Bounds = new RectangleF(r.Right - Pad - w, r.Y + 16 * S + (22 * S - h) / 2, w, h); }
         protected override string CacheKey() => RenderCache.Key("hub", Name, State(), Q(Anim.To(this, "on", On() ? 1 : 0, 12f)), Q(HoverT), Bounds.Width, Bounds.Height, Theme.Accent);
         protected override float CachePad => 2 * S;
         protected override void PaintSelf(Graphics g)
@@ -25,10 +31,8 @@ namespace Vivid
             if (t > 0) using (var b = Theme.Gradient(r, Theme.WithAlpha(Theme.Accent, (int)(62 * t)), Theme.WithAlpha(Theme.Accent, (int)(14 * t)), 60f)) Theme.FillRound(g, r, 16 * S, b);
             if (h > 0) Theme.FillRound(g, r, 16 * S, Theme.White((int)(9 * h)));
             Theme.StrokeRound(g, r, 16 * S, Theme.Mix(Theme.WithAlpha(Theme.Border, 255), Theme.Accent, t * 0.75f), Math.Max(1, S));
-            float ic = 22 * S, p = 16 * S;
-            Icon(g, new RectangleF(r.X + p, r.Y + p, ic, ic), Theme.Mix(Theme.TextMuted, Theme.AccentLight, t));
-            float d = 8 * S;
-            using (var b = new SolidBrush(Theme.Mix(Theme.TextDim, Theme.SwitchB, t))) g.FillEllipse(b, r.Right - p - d, r.Y + p + (ic - d) / 2, d, d);
+            float ic = 22 * S, p = Pad;
+            Icon(g, new RectangleF(r.X + p, r.Y + 16 * S, ic, ic), Theme.Mix(Theme.TextMuted, Theme.AccentLight, t));
             Theme.Txt(g, Name, Theme.F(14, semibold: true), Theme.Text, new RectangleF(r.X + p, r.Bottom - 48 * S, r.Width - 2 * p, 20 * S));
             Theme.Txt(g, State(), Theme.F(12), Theme.Mix(Theme.TextMuted, Theme.AccentLight, t * 0.6f), new RectangleF(r.X + p, r.Bottom - 29 * S, r.Width - 2 * p, 18 * S));
         }
@@ -60,29 +64,32 @@ namespace Vivid
 
         static HubTile Make(string id)
         {
-            var s = Ctl.Settings; HubTile T(Icons.Drawer icon, Func<string> state, Func<bool> on, Action toggle, string hint) => new HubTile { Name = TileName(id), Icon = icon, State = state, On = on, Toggle = toggle, Hint = hint };
+            var s = Ctl.Settings; HubTile T(Icons.Drawer icon, Func<string> state, Func<bool> on, Action flip, string hint, PageId page, string group = "", string row = "", Func<bool> can = null) => new HubTile(can) { Name = TileName(id), Icon = icon, State = state, On = on, Flip = flip, Hint = hint, Open = () => { if (row.Length == 0) Ui.Form.ShowPage(page); else Finder.Open(new Finder.Hit { Page = page, Group = group, Row = row }); } };
             var snd = Ctl.Sound.Sys;
             switch (id)
             {
-                case "Filters": return T(Icons.Sliders, () => Ctl.FilterShowing ? Ctl.OnScreen.Name : Ctl.Waiting ? "Waiting for " + Ctl.GameNames : "Off", () => s.FiltersOn, () => Ctl.SetFiltersOn(!s.FiltersOn), "Your screen filter");
-                case "Crosshair": return T(Icons.Crosshair, () => !s.Crosshair.Picked ? "Pick one first" : s.Crosshair.On ? s.Crosshair.Name : "Off", () => s.Crosshair.On && s.Crosshair.Picked, () => { if (!s.Crosshair.Picked) Ui.Form.ShowPage(PageId.Crosshair); else Ctl.Cross.SetOn(!s.Crosshair.On); }, "The crosshair over your game");
-                case "Screen": return T(Icons.Stretch, () => Ctl.Screens.Busy ? "Switching" : Ctl.Screens.Wanted != null ? Ctl.Screens.Wanted.Name : s.Screen.Picked ? "Normal" : "Pick one first", () => Ctl.Screens.Wanted != null, () => { if (!s.Screen.Picked && Ctl.Screens.Wanted == null) Ui.Form.ShowPage(PageId.Screen); else if (Ctl.Screens.Wanted != null) ResolutionPage.SwitchTo(null, null); else ResolutionPage.SwitchTo(new ScreenMode(s.Screen.W, s.Screen.H, s.Screen.Hz), ResolutionPage.Device(Ctl)); }, "The resolution picked on the Resolution page");
-                case "Stats": return T(Icons.Pulse, () => !s.Stats.On ? "Off" : s.Stats.OnlyInGame ? "On while you play" : "On", () => s.Stats.On, () => Ctl.SetStats(!s.Stats.On), "FPS, ping and temperatures in a corner");
-                case "Quiet": return T(Icons.Speaker, () => Ctl.QuietNow ? "Only your game" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down");
-                case "Power": return T(Icons.Gauge, () => Ctl.Boost.PowerBlocked != null ? "Not on this PC" : s.BoostPower ? "On while you play" : Ctl.Runs.Power == GameChoice.On ? "On for " + GameWatch.Pretty(Ctl.Runs.Running) : "Off", () => (s.BoostPower || Ctl.Runs.Power == GameChoice.On) && Ctl.Boost.PowerBlocked == null, () => { if (Ctl.Boost.PowerBlocked == null) Ctl.SetBoostPower(!s.BoostPower); }, "High performance power plan in game");
-                case "Mute": { bool m = snd.MasterMute; return T(Icons.Speaker, () => m ? "Muted" : "On", () => !m, () => { m = !m; snd.MasterMute = m; Ui.Invalidate(); }, "Mutes the whole PC"); }
-                case "Mic": { bool m = snd.MicMute, has = snd.Mic >= 0; return T(Icons.Mic, () => !has ? "None found" : m ? "Muted" : "On", () => has && !m, () => { if (!has) return; m = !m; snd.MicMute = m; Ui.Invalidate(); }, "Mutes the microphone in every app"); }
-                case "Quick": return T(Icons.List, () => s.Quick.On ? s.Quick.Key.IsEmpty ? "No key yet" : s.Quick.Key.ToString() : "Off", () => s.Quick.On, () => { s.Quick.On = !s.Quick.On; Ctl.RegisterHotkeys(); Ctl.SaveSoon(); Ui.Invalidate(); }, "The panel over your game");
-                case "Clips": return T(Icons.Film, () => !s.Clips.On ? "Off" : Ctl.Clips.Trouble.Length > 0 ? "Can't record" : Ctl.Clips.Recording ? "Recording" : "On while you play", () => s.Clips.On, () => { s.Clips.On = !s.Clips.On; if (s.Clips.On && !s.Clips.Used) { s.Clips.Used = true; Ctl.RegisterHotkeys(); } Ctl.Clips.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps the last seconds of your game ready to save");
-                case "Record": return T(Icons.Clock, () => s.Record ? "Notes how games run" : "Off", () => s.Record, () => { s.Record = !s.Record; Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps notes for the History page");
-                case "Bass": return T(Icons.Pulse, () => Ctl.Bass.Wanted ? Ctl.Bass.Trouble.Length > 0 ? "Not working" : "+" + s.Bass.Gain.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " dB" : s.Bass.On ? "On while you play" : "Off", () => s.Bass.On, () => { Ctl.Bass.Toggle(!s.Bass.On); Ui.Invalidate(); }, "More punch for everything you hear");
+                case "Filters": return T(Icons.Sliders, () => Ctl.FilterShowing ? Ctl.OnScreen.Name : Ctl.Waiting ? "Waiting for " + Ctl.GameNames : "Off", () => Ctl.FilterSwitch, () => Ctl.SetFiltersOn(!Ctl.FilterSwitch), "Your screen filter", PageId.Filters);
+                case "Crosshair": return T(Icons.Crosshair, () => Ctl.CrosshairSwitch ? Ctl.Cross.ShownName : s.Crosshair.Picked ? "Off" : "Pick one first", () => Ctl.CrosshairSwitch, () => { if (!s.Crosshair.Picked && !Ctl.Runs.OwnCrosshair) Ui.Form.ShowPage(PageId.Crosshair); else Ctl.Cross.SetOn(!Ctl.CrosshairSwitch); }, "The crosshair over your game", PageId.Crosshair);
+                case "Screen": return T(Icons.Stretch, () => Ctl.Screens.Busy ? "Switching" : Ctl.Screens.Wanted != null ? Ctl.Screens.Wanted.Name : s.Screen.Picked ? "Normal" : "Pick one first", () => Ctl.Screens.Wanted != null, () => { if (!s.Screen.Picked && Ctl.Screens.Wanted == null) Ui.Form.ShowPage(PageId.Screen); else if (Ctl.Screens.Wanted != null) ResolutionPage.SwitchTo(null, null); else ResolutionPage.SwitchTo(new ScreenMode(s.Screen.W, s.Screen.H, s.Screen.Hz), ResolutionPage.Device(Ctl)); }, "The resolution picked on the Resolution page", PageId.Screen);
+                case "Stats": return T(Icons.Pulse, () => !Ctl.StatsSwitch ? "Off" : s.Stats.OnlyInGame ? "On while you play" : "On", () => Ctl.StatsSwitch, () => Ctl.SetStats(!Ctl.StatsSwitch), "FPS, ping and temperatures in a corner", PageId.Stats);
+                case "Quiet": return T(Icons.Speaker, () => Ctl.QuietNow ? "Only your game" : "Off", () => Ctl.QuietNow, () => Ctl.SetQuiet(!Ctl.QuietNow), "Turns every other app down", PageId.Sound, "Quiet", "Turn other apps down");
+                case "Power": return T(Icons.Gauge, () => Ctl.Boost.PowerBlocked != null ? "Not on this PC" : s.BoostPower ? "On while you play" : Ctl.Runs.Power == GameChoice.On ? "On for " + GameWatch.Pretty(Ctl.Runs.Running) : "Off", () => (s.BoostPower || Ctl.Runs.Power == GameChoice.On) && Ctl.Boost.PowerBlocked == null, () => { if (Ctl.Boost.PowerBlocked == null) Ctl.SetBoostPower(!s.BoostPower); }, "High performance power plan in game", PageId.Boost, "Tuning", "Full power while you play", () => Ctl.Boost.PowerBlocked == null);
+                case "Mute": { bool m = snd.MasterMute; return T(Icons.Speaker, () => m ? "Muted" : "On", () => !m, () => { m = !m; snd.MasterMute = m; Ui.Invalidate(); }, "Sound of the whole PC", PageId.Sound); }
+                case "Mic": { bool m = snd.MicMute, has = snd.Mic >= 0; return T(Icons.Mic, () => !has ? "None found" : m ? "Muted" : "On", () => has && !m, () => { if (!has) return; m = !m; snd.MicMute = m; Ui.Invalidate(); }, "Your microphone, in every app", PageId.Sound, "Devices", "Microphone", () => has); }
+                case "Quick": return T(Icons.List, () => s.Quick.On ? s.Quick.Key.IsEmpty ? "No key yet" : s.Quick.Key.ToString() : "Off", () => s.Quick.On, () => { s.Quick.On = !s.Quick.On; Ctl.RegisterHotkeys(); Ctl.SaveSoon(); Ui.Invalidate(); }, "The panel over your game", PageId.Quick);
+                case "Clips": return T(Icons.Film, () => !s.Clips.On ? "Off" : Ctl.Clips.Trouble.Length > 0 ? "Can't record" : Ctl.Clips.Recording ? "Recording" : "On while you play", () => s.Clips.On, () => { s.Clips.On = !s.Clips.On; if (s.Clips.On && !s.Clips.Used) { s.Clips.Used = true; Ctl.RegisterHotkeys(); } Ctl.Clips.Sync(); Ctl.SaveSoon(); Ui.Invalidate(); }, "Keeps the last seconds of your game ready to save", PageId.Clips);
+                case "Record": return T(Icons.Clock, () => s.Record ? "Notes how games run" : "Off", () => s.Record, () => Ctl.SetRecord(!s.Record), "Notes your FPS and playtime for the History page", PageId.History);
+                case "Bass": return T(Icons.Pulse, () => Ctl.Bass.Wanted ? Ctl.Bass.Trouble.Length > 0 ? "Not working" : "+" + s.Bass.Gain.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " dB" : s.Bass.On ? "On while you play" : "Off", () => s.Bass.On, () => { Ctl.Bass.Toggle(!s.Bass.On); Ui.Invalidate(); }, "More punch for everything you hear", PageId.Sound, "Bass boost", "How much");
                 default: return null;
             }
         }
 
-        const float HeroH = 196, TileH = 104, Gap = 14;
+        const float HeroH = 196, TileH = 104, Gap = 14, Between = 12;
+        /// <summary>One line when they fit, otherwise lines of the same length.</summary>
+        int Across(float w) { int most = Math.Max(1, (int)((w + Between * S) / ((104 + Between) * S))), lines = (tiles.Count + most - 1) / most; return lines == 0 ? 1 : (tiles.Count + lines - 1) / lines; }
+        float TilesH(float w) { int n = tiles.Count == 0 ? 0 : (tiles.Count + Across(w) - 1) / Across(w); return n == 0 ? 0 : (16 + n * TileH + (n - 1) * Between) * S; }
         static int Cols(float w) => Math.Max(4, (int)((w + Gap * S) / ((122 + Gap) * S))); static float Wide(float w) => (w - Gap * S * (Cols(w) - 1)) / Cols(w);
-        public float Measure(float w) => (HeroH + 16 + TileH) * S + (covers.Count == 0 ? 0 : 52 * S + Wide(w) * 1.5f + 46 * S);
+        public float Measure(float w) => HeroH * S + TilesH(w) + (covers.Count == 0 ? 0 : 52 * S + Wide(w) * 1.5f + 46 * S);
 
         public void Layout(RectangleF r)
         {
@@ -94,11 +101,11 @@ namespace Vivid
             ready.Bounds = new RectangleF(x, y, 146 * S, 42 * S); if (game == null) play.Bounds = new RectangleF(ready.Bounds.Right + 10 * S, y, pw, 42 * S);
             if (covers.Count > 0)
             {
-                float cy = r.Y + (HeroH + 16 + TileH + 16) * S; int n = Cols(r.Width); float cw = Wide(r.Width); all.Bounds = new RectangleF(r.Right - 116 * S, cy + 2 * S, 116 * S, 28 * S);
+                float cy = r.Y + (HeroH + 16) * S + TilesH(r.Width); int n = Cols(r.Width); float cw = Wide(r.Width); all.Bounds = new RectangleF(r.Right - 116 * S, cy + 2 * S, 116 * S, 28 * S);
                 for (int i = 0; i < covers.Count; i++) { covers[i].Visible = i < n; covers[i].Bounds = new RectangleF(r.X + i * (cw + Gap * S), cy + 36 * S, cw, cw * 1.5f + 46 * S); }
             }
-            float gap = 12 * S, w = (r.Width - gap * (tiles.Count - 1)) / tiles.Count, ty = r.Y + (HeroH + 16) * S;
-            for (int i = 0; i < tiles.Count; i++) tiles[i].Bounds = new RectangleF(r.X + i * (w + gap), ty, w, TileH * S);
+            float gap = Between * S, ty = r.Y + (HeroH + 16) * S; int cols = Across(r.Width); float w = (r.Width - gap * (cols - 1)) / cols;
+            for (int i = 0; i < tiles.Count; i++) tiles[i].Layout(new RectangleF(r.X + i % cols * (w + gap), ty + i / cols * (TileH * S + gap), w, TileH * S));
         }
 
         protected override void PaintSelf(Graphics g)
@@ -127,7 +134,7 @@ namespace Vivid
             string sub = run.Length > 0 ? "For " + Played(DateTime.Now - Ctl.Runs.Since) + (Ctl.Runs.Setup != null && !Ctl.Runs.Setup.Empty ? ", with its own setup on" : "")
                 : game != null ? Past(game) : page.MainGame.Length == 0 ? "Add a game to give it its own setup." : "Your setup switches on by itself when the game opens.";
             Theme.Txt(g, sub, Theme.F(13.5f), Theme.TextMuted, new RectangleF(x, r.Y + 83 * S, w, 22 * S));
-            if (covers.Count > 0) Theme.Txt(g, "Your games", Theme.F(17, semibold: true), Theme.Text, new RectangleF(Bounds.X + 2 * S, Bounds.Y + (HeroH + 16 + TileH + 18) * S, 300 * S, 26 * S));
+            if (covers.Count > 0) Theme.Txt(g, "Your games", Theme.F(17, semibold: true), Theme.Text, new RectangleF(Bounds.X + 2 * S, Bounds.Y + (HeroH + 18) * S + TilesH(Bounds.Width), 300 * S, 26 * S));
 
             var m = page.Meter; float pad = 16 * S, gap = 10 * S, gw = (r.Right - pad - mx - 2 * gap) / 3;
             double mem = m.MemoryTotal == 0 ? -1 : m.MemoryUsed / (double)m.MemoryTotal;
@@ -213,7 +220,16 @@ namespace Vivid
             Covers.Family = Theme.F(14).Name; var top = SetTop(new HomeTop(this), w => 0, null);
             TopHeight = top.Measure; TopLayout = top.Layout;
 
-            var todo = Ctl.Settings.Todo; var open = todo.Left(); if (open.Count > 0)
+            var todo = Ctl.Settings.Todo; if (Ctl.Settings.Welcomed)
+            {
+                // the same ones until you leave the page, so a line doesn't run away under the mouse
+                if (idle == null) idle = Switches.Idle(Ctl).Where(x => !todo.Skip.Contains("idle." + x.Id)).Select(x => x.Id).ToList(); var off = Switches.All(Ctl).Where(x => idle.Contains(x.Id)).Take(4).ToList(); if (off.Count > 0)
+                {
+                    var card = Card(0, "Switched off", "Set up, but not on", Icons.Power, Theme.Blue); foreach (var o in off) { var x = o; card.AddRow(SwitchRow(x.Name, () => x.Needs() is string n && n.Length > 0 ? n : x.Say(), x.On, v => { x.Set(v); Relayout(); Ui.Invalidate(); }, x.Can)); }
+                    card.AddRow(new ControlRow("That's how you want it?", null, new Button { Text = "Leave them off", Style = BtnStyle.Ghost, OnClick = () => { foreach (var x in Switches.Idle(Ctl)) if (!todo.Skip.Contains("idle." + x.Id)) todo.Skip.Add("idle." + x.Id); idle = null; Ctl.SaveSoon(); Rebuild(); Ui.Form.ShowToast("They won't come up here again"); } }, 140, 36));
+                }
+            }
+            var open = todo.Left(); if (open.Count > 0)
             {
                 var look = Card(0, "This PC", open.Count == 1 ? "One thing to improve" : open.Count + " things to improve", Icons.Search, open[0].Level == 2 ? Theme.Red : Theme.Amber);
                 foreach (var i in open.Take(more ? 30 : 3)) { var x = i; look.AddRow(new TodoRow(x, () => { todo.Skip.Add(x.Id); Ctl.SaveSoon(); Rebuild(); Ui.Form.ShowToast("Left alone. It won't come back"); })); }
@@ -226,10 +242,10 @@ namespace Vivid
             if (Ctl.Settings.Welcomed && Ctl.Settings.News != Seven)
             {
                 var news = Card(1, "New in " + Seven, "Good to know", Icons.Star, Theme.Accent); Button Go(string t, Action a) => new Button { Text = t, Style = BtnStyle.Secondary, OnClick = a };
-                news.AddRow(new ControlRow("Game and chat", () => "One slider between your game and Discord, with keys for it.", Go("Open", () => Ui.Form.ShowPage(PageId.Sound)), 96, 36));
-                news.AddRow(new ControlRow("Programs", () => "Update everything you have in one go.", Go("Open", () => Ui.Form.ShowPage(PageId.Programs)), 96, 36));
-                news.AddRow(new ControlRow("What should I play?", () => "Say how much time you have and get a game.", Go("Ask", LibraryPage.Suggest), 96, 36));
-                news.AddRow(new ControlRow("And more", () => "A translator for text in games, Discord status, drive health and downloads that wait while you play.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
+                news.AddRow(new ControlRow("Every switch in one list", () => "What's on, what's off, and what something still needs.", Go("Open", () => Ui.Form.OpenDialog(new SwitchesDialog())), 96, 36));
+                news.AddRow(new ControlRow("Keys while you run", () => "Your keys now also work in a game while you hold Shift, Ctrl or Alt.", Go("Keys", () => Ui.Form.ShowPage(PageId.Keys)), 96, 36));
+                news.AddRow(new ControlRow("Games add themselves", () => "Open one and it's in your list, whatever store it's from.", Go("Games", () => Ui.Form.ShowPage(PageId.Games)), 96, 36));
+                news.AddRow(new ControlRow("And a lot of repairs", () => "FPS counts in more games, and your settings and recordings survive a crash.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
             }
             if (newest.Count > 0) { var cl = Card(1, "Clips", "Your newest", Icons.Film, Theme.Red); cl.AddRow(new ClipStrip(newest.Take(2).ToList())); cl.AddRow(new ControlRow("All your clips", () => "Trim them, or put a few together with music.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Clips) }, 96, 36)); }
 
@@ -269,8 +285,8 @@ namespace Vivid
             if (away) { away = false; if (Native.IsWindows) Arrive(); }
             base.Paint(g);
         }
-        string shape = ""; bool more, away = true; static List<ClipFile> newest = new List<ClipFile>(); static int clipJob;
-        const string Seven = "7.2"; public static void DemoClips(List<ClipFile> l) => newest = l;
+        string shape = ""; bool more, away = true; List<string> idle; static List<ClipFile> newest = new List<ClipFile>(); static int clipJob;
+        const string Seven = "7.3"; public static void DemoClips(List<ClipFile> l) => newest = l;
         /// <summary>The page is in front again: see what's new, away from the window's thread.</summary>
         void Arrive()
         {
@@ -283,7 +299,7 @@ namespace Vivid
             string s = string.Join(",", Ctl.Settings.Games) + Ctl.Runs.Running + Ctl.History.All.Count + string.Join(",", Ctl.Settings.Routines.List.Select(x => x.Name + x.Sum()));
             if (s != shape) { shape = s; Rebuild(); }
         }
-        public override void Left() { timer.Stop(); if (away) return; away = true; Covers.Unload(); }
+        public override void Left() { timer.Stop(); if (away) return; away = true; idle = null; Covers.Unload(); }
         public override void Release() { timer.Dispose(); Gpu.Dispose(); }
     }
 
@@ -412,10 +428,10 @@ namespace Vivid
             gear.FooterNote = () => "Many shooters read the mouse directly while you aim. There this only changes menus and the inventory.";
 
             var act = Card(1, name, "Play and share", Icons.Play, Theme.Green);
-            act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (GameLauncher.SafeLaunch(cmd) ? "Opens through " + (cmd[0] == 's' ? "Steam" : "Epic") + ", at the right resolution from the start." : G.Path) : "Open it once yourself and it can be started from here.",
+            act.AddRow(new ControlRow("Play", () => GameLauncher.CommandFor(G) is string cmd ? (GameLauncher.SafeLaunch(cmd) ? "Opens through " + (cmd[0] == 's' ? "Steam" : "Epic") + ", at the right resolution from the start." : G.Path) : Library.IsJava(open) ? "Open it once from its launcher. From then on this opens the launcher for you." : "Open it once yourself and it can be started from here.",
                 new Button { Text = "Play", Icon = Icons.Play, IconSize = 14, Style = BtnStyle.Primary, EnabledWhen = () => Ctl.Runs.Running.Length == 0 && GameLauncher.CommandFor(G) != null, OnClick = () => Play(open) }, 110, 38));
             act.AddRow(new ControlRow("Share this setup", () => "One code with the filter and crosshair in it.", new Button { Text = "Copy code", Style = BtnStyle.Secondary, EnabledWhen = () => !G.Empty, OnClick = () => Ui.Form.CopyPack(Pack.ForGame(Ctl, G)) }, 110, 38));
-            act.AddRow(new ControlRow("Remove " + name, () => "Takes it off the list. The game itself isn't touched.", new Button { Text = "Remove", Style = BtnStyle.Ghost, OnClick = () => { string n = open; Ui.Form.Confirm("Remove " + name + "?", "Its setup goes with it.", "Remove", () => { Ctl.RemoveGame(n); open = ""; Rebuild(); }, true); } }, 110, 38));
+            act.AddRow(new ControlRow("Remove " + name, () => "Takes it off the list, and it stays off. The game itself isn't touched.", new Button { Text = "Remove", Style = BtnStyle.Ghost, OnClick = () => { string n = open; Ui.Form.Confirm("Remove " + name + "?", "Its setup goes with it.", "Remove", () => { Ctl.RemoveGame(n); open = ""; Rebuild(); }, true); } }, 110, 38));
         }
 
         static bool all, finding; public static void Finding(bool on) { finding = on; }
@@ -426,8 +442,8 @@ namespace Vivid
             foreach (var g in (l ?? new List<FoundGame>()).Take(all ? 60 : 6)) { var x = g; c.AddRow(new ControlRow(x.Name, () => x.Store, new Button { Text = "Add", Style = BtnStyle.Secondary, OnClick = () => { open = x.Program; Ctl.AddGame(x); Rebuild(); } }, 84, 34)); }
             if (l != null && l.Count > 6 && !all) c.AddRow(new ControlRow("And " + (l.Count - 6) + " more", null, new Button { Text = "Show all", Style = BtnStyle.Secondary, OnClick = () => { all = true; Rebuild(); } }, 104, 34));
             if (l != null && l.Count > 1) c.AddRow(new ControlRow("Take them all", null, new Button { Text = "Add all " + l.Count, Style = BtnStyle.Primary, OnClick = () => { foreach (var g in l) Ctl.AddGame(g); if (open.Length == 0) open = l[0].Program; finding = false; Rebuild(); } }, 104, 36));
-            c.AddRow(SwitchRow("Add new games by themselves", () => "When you open an installed game for the first time, it joins the list.", () => Ctl.Settings.AddGames, v => { Ctl.Settings.AddGames = v; Ctl.SaveSoon(); Ui.Invalidate(); }));
-            c.FooterNote = () => "From Steam, Epic, GOG, Ubisoft, Riot and Roblox. For any other game, open it and press Add a game.";
+            c.AddRow(SwitchRow("Add new games by themselves", () => "Open a game and it joins the list, whatever store it's from. One you remove stays off it.", () => Ctl.Settings.AddGames, v => { Ctl.Settings.AddGames = v; Ctl.SaveSoon(); Ui.Invalidate(); }));
+            c.FooterNote = () => "Found with Steam, Epic, GOG, Ubisoft, Riot and Roblox. Is one missing? Open it and it's noticed, or press Add a game.";
         }
 
         Button DevicePicker(bool mic)
@@ -535,7 +551,10 @@ namespace Vivid
             stage = SetTop(new Stage(), w => { using (var p = StatsOverlay.Render(T, Sample)) return Math.Max(250 * S, p.Height + 34 * S); }, r => stage.Bounds = r);
 
             var on = Card(0, "Overlay", "When it shows", Icons.Pulse, Theme.Accent);
-            on.AddRow(SwitchRow("Stats overlay", () => "Updates once a second and uses next to nothing.", () => T.On, v => Ctl.SetStats(v)));
+            on.AddRow(SwitchRow("Stats overlay", () => "Updates once a second and uses next to nothing.", () => Ctl.StatsSwitch, v => Ctl.SetStats(v)));
+            if (!Native.IsWindows || !FpsMeter.Allowed || asked)
+                on.AddRow(new ControlRow("Allow the FPS counter", () => asked ? "Done. Sign out of Windows and back in once, and FPS works." : "Without it FPS shows a dash: Windows only lets some users read frame times. This adds you to its \"Performance Log Users\" group, and Windows asks you to confirm.",
+                    new Button { TextFn = () => asked ? "Done" : "Allow", Style = BtnStyle.Primary, EnabledWhen = () => !asked, OnClick = Allow }, 90, 38));
             on.AddRow(SwitchRow("Only while you play", () => "Hidden on the desktop.", () => T.OnlyInGame, v => { T.OnlyInGame = v; Edited(); }));
             on.AddRow(new ControlRow("Show / hide key", () => T.Used ? "Works while you play." : "Starts working once you've switched the overlay on.", new KeyBindButton { Get = () => T.ToggleKey, Set = k => Ctl.SetGlobalKey("stats", k) }, 170, 38));
 
@@ -562,11 +581,8 @@ namespace Vivid
                     T.Show = T.Show.OrderBy(s => (int)Enum.Parse(typeof(StatKind), s)).ToList(); // always in the same order
                     Edited(); Relayout();
                 }));
-                if (k == StatKind.Fps && Native.IsWindows ? !FpsMeter.Allowed || asked : k == StatKind.Fps)
-                    what.AddRow(new ControlRow("Allow the FPS counter", () => asked ? "Done. Sign out of Windows and back in once, and FPS works." : "Windows only lets some users read frame times. This adds you to its \"Performance Log Users\" group. Windows asks you to confirm.",
-                        new Button { TextFn = () => asked ? "Done" : "Allow", Style = BtnStyle.Primary, EnabledWhen = () => !asked, OnClick = Allow }, 90, 38));
             }
-            what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game. It counts DirectX games.";
+            what.FooterNote = () => "It's a window on top of the game, like the crosshair. FPS comes from Windows' own graphics log, so nothing is put into the game.";
         }
         /// <summary>The real thing in small, with a few numbers.</summary>
         static void DrawStyle(int i, Graphics g, RectangleF r, Color c)
@@ -680,18 +696,31 @@ namespace Vivid
             if (!Showing(PageId.Sound)) { timer.Stop(); return; } if (Ui.Form.Rest()) return;
             if (rows.Any(r => r.Dragging) || Ui.Pressed != null) return; if (T.Balance != 0) Ctl.Sound.KeepBalance();
             Ctl.Bass.Look(); if (way != Ctl.Bass.HasApo) Rebuild();
-            Read(); Ui.Invalidate();
+            Glance();
         }
 
-        void Read()
+        /// <summary>What Windows says about sound right now. Asking takes a moment, so the regular looks do it away from the window.</summary>
+        sealed class Heard
         {
-            string was = Shape(apps) + hasMic + Devs; Load();
+            public List<SoundApp> Apps; public double Main, Mic; public bool Muted, MicMuted; public List<SoundDevice> Outs, Ins; public string Out, In;
+            public Heard(ISoundSystem s) { Apps = s.Apps(); Main = s.Master; Muted = s.MasterMute; Outs = s.Devices(false); Ins = s.Devices(true); Out = s.DefaultDevice(false); In = s.DefaultDevice(true); Mic = s.Mic; MicMuted = Mic >= 0 && s.MicMute; }
+        }
+        bool glancing;
+        void Glance()
+        {
+            if (!Native.IsWindows) { Read(); return; } if (glancing) return; glancing = true; var s = Ctl.Sound.Sys;
+            BoostPage.Work(() => { Heard h = null; try { h = new Heard(s); } catch (Exception ex) { Program.Log(ex, quiet: true); } return () => { glancing = false; if (h == null || !Showing(PageId.Sound) || Ui.Pressed != null) return; Take(h); Ui.Invalidate(); }; });
+        }
+        void Take(Heard h)
+        {
+            string was = Shape(apps) + hasMic + Devs; Put(h);
             if (Shape(apps) + hasMic + Devs != was) Rebuild();
         }
-        void Load()
+        void Read() => Take(new Heard(Ctl.Sound.Sys));
+        void Load() => Put(new Heard(Ctl.Sound.Sys));
+        void Put(Heard h)
         {
-            var s = Ctl.Sound.Sys; apps = s.Apps(); all.Volume = Math.Max(0, s.Master); all.Muted = s.MasterMute;
-            outs = s.Devices(false); ins = s.Devices(true); outId = s.DefaultDevice(false); inId = s.DefaultDevice(true); double m = s.Mic; hasMic = m >= 0; mic.Volume = Math.Max(0, m); mic.Muted = hasMic && s.MicMute;
+            apps = h.Apps; all.Volume = Math.Max(0, h.Main); all.Muted = h.Muted; outs = h.Outs; ins = h.Ins; outId = h.Out; inId = h.In; hasMic = h.Mic >= 0; mic.Volume = Math.Max(0, h.Mic); mic.Muted = h.MicMuted;
         }
         string Devs => outId + inId + outs.Count + "," + ins.Count;
         static string Shape(List<SoundApp> l) => l == null ? "none" : string.Join(",", l.Select(a => a.Program));
@@ -734,7 +763,7 @@ namespace Vivid
         }
 
         public override void Paint(Graphics g) { if (!timer.Enabled && Native.IsWindows) { timer.Start(); } base.Paint(g); }
-        public override void Refreshed() { if (Ui.Form.Current == PageId.Sound && !rows.Any(r => r.Dragging)) Read(); }
+        public override void Refreshed() { if (Ui.Form.Current == PageId.Sound && !rows.Any(r => r.Dragging)) Glance(); }
         public override void Left() { timer.Stop(); }
         public override void Release() { timer.Dispose(); }
     }

@@ -225,7 +225,8 @@ namespace Vivid
     public sealed class FpsMeter : IDisposable
     {
         const string Name = "BatwareFps", GroupSid = "S-1-5-32-559";
-        static readonly Guid Dxgi = new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
+        /// <summary>DirectX 10 to 12 says itself when a frame is shown. For DirectX 9, OpenGL and Vulkan only Windows' graphics kernel knows.</summary>
+        static readonly Guid Dxgi = new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9"), Kernel = new Guid("802EC45A-1E99-4B83-9920-87C98277BA9D"); const int DxgiMark = unchecked((int)0xCA11C036), KernelMark = unchecked((int)0x802EC45A);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint StartTrace(out ulong handle, string name, IntPtr props);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint ControlTrace(ulong handle, string name, IntPtr props, uint code);
@@ -236,13 +237,16 @@ namespace Vivid
         delegate void OnRecord(IntPtr record);
 
         ulong session, trace = ulong.MaxValue; OnRecord cb; Thread thread; IntPtr logfile, namePtr;
-        int pid, frames; long newest, last;
+        int pid, frames, silent; long newest, last; volatile bool direct, kernel;
         public bool Running { get; private set; }
-        /// <summary>Windows said no.</summary>
-        public bool Blocked { get; private set; }
+        DateTime no;
+        /// <summary>Windows said no a moment ago. It's asked again after a while.</summary>
+        public bool Blocked { get => (DateTime.UtcNow - no).TotalSeconds < 60; private set => no = value ? DateTime.UtcNow : DateTime.MinValue; }
 
-        /// <summary>This user may listen, as of when they signed in.</summary>
-        public static bool Allowed
+        static bool? allowed;
+        /// <summary>This user may listen, as of when they signed in (so it can't change while the app runs).</summary>
+        public static bool Allowed => allowed ?? (allowed = MayListen).Value;
+        static bool MayListen
         {
             get
             {
@@ -290,9 +294,10 @@ namespace Vivid
         {
             if (processId <= 0 || !Native.IsWindows || IntPtr.Size != 8 || Blocked) return;
             if (Running && processId == pid) return;
+            if (kernel) Ask(Kernel, false, 0, 0); kernel = direct = false; silent = 0;
             pid = processId; frames = 0; last = newest = 0; recentN = recentAt = 0; recentLast = 0;
             if (!Running && !Open()) return;
-            Filter();
+            Ask(Dxgi, true, 0, pid, 42, 55);
         }
 
         bool Open()
@@ -327,22 +332,20 @@ namespace Vivid
             return Running = true;
         }
 
-        /// <summary>Asks Windows for only this game's "frame shown" events, so there's next to nothing to process.</summary>
-        void Filter()
+        /// <summary>Asks Windows for only these events, and only this program's if it's given, so there's next to nothing to process.</summary>
+        void Ask(Guid from, bool on, ulong kind, int program, params short[] ids)
         {
+            if (session == 0) return; if (!on) { try { EnableTraceEx2(session, ref from, 0, 0, 0, 0, 0, IntPtr.Zero); } catch { } return; }
             IntPtr mem = Marshal.AllocHGlobal(128);
             try
             {
                 for (int i = 0; i < 128; i += 4) Marshal.WriteInt32(mem, i, 0);
-                IntPtr desc = mem + 48, pidData = mem + 80, idData = mem + 88;
-                Marshal.WriteInt32(mem, 0, 2);                       // ENABLE_TRACE_PARAMETERS version 2
-                Marshal.WriteIntPtr(mem, 32, desc); Marshal.WriteInt32(mem, 40, 2);
-                Marshal.WriteIntPtr(desc, 0, pidData); Marshal.WriteInt32(desc, 8, 4); Marshal.WriteInt32(desc, 12, unchecked((int)0x80000004)); // by program
-                Marshal.WriteInt32(pidData, pid);
-                Marshal.WriteIntPtr(desc, 16, idData); Marshal.WriteInt32(desc, 24, 8); Marshal.WriteInt32(desc, 28, unchecked((int)0x80000200)); // by event
-                Marshal.WriteByte(idData, 0, 1); Marshal.WriteInt16(idData, 2, 2); Marshal.WriteInt16(idData, 4, 42); Marshal.WriteInt16(idData, 6, 55);
-                var g = Dxgi;
-                if (EnableTraceEx2(session, ref g, 1, 5, 0, 0, 0, mem) != 0) EnableTraceEx2(session, ref g, 1, 5, 0, 0, 0, IntPtr.Zero);
+                IntPtr desc = mem + 48, pidData = mem + 80, idData = mem + 88; int n = 0;
+                void By(IntPtr data, int size, uint what) { Marshal.WriteIntPtr(desc, n * 16, data); Marshal.WriteInt32(desc, n * 16 + 8, size); Marshal.WriteInt32(desc, n * 16 + 12, unchecked((int)what)); n++; }
+                if (program > 0) { Marshal.WriteInt32(pidData, program); By(pidData, 4, 0x80000004); }
+                Marshal.WriteByte(idData, 0, 1); Marshal.WriteInt16(idData, 2, (short)ids.Length); for (int i = 0; i < ids.Length; i++) Marshal.WriteInt16(idData, 4 + i * 2, ids[i]); By(idData, 4 + 2 * ids.Length, 0x80000200);
+                Marshal.WriteInt32(mem, 0, 2); Marshal.WriteIntPtr(mem, 32, desc); Marshal.WriteInt32(mem, 40, n); // ENABLE_TRACE_PARAMETERS version 2
+                if (EnableTraceEx2(session, ref from, 1, 5, kind, 0, 0, mem) != 0) EnableTraceEx2(session, ref from, 1, 5, kind, 0, 0, IntPtr.Zero);
             }
             catch { }
             finally { Marshal.FreeHGlobal(mem); }
@@ -350,8 +353,9 @@ namespace Vivid
 
         void Record(IntPtr r)
         {
-            int id = Marshal.ReadInt16(r, 40);
-            if ((id == 42 || id == 55) && Marshal.ReadInt32(r, 12) == pid) { Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); Count?.Add(newest); Recent(newest); }
+            if (Marshal.ReadInt32(r, 12) != pid) return; int id = Marshal.ReadInt16(r, 40), from = Marshal.ReadInt32(r, 24);
+            if (from == DxgiMark && (id == 42 || id == 55)) direct = true; else if (direct || from != KernelMark || id != 184) return; // never both: a frame would count twice
+            Interlocked.Increment(ref frames); newest = Marshal.ReadInt64(r, 16); Count?.Add(newest); Recent(newest);
         }
 
         /// <summary>Also gets every frame's time, for the 1% low.</summary>
@@ -376,6 +380,8 @@ namespace Vivid
             if (!Running) return -1;
             // frames come in batches, so use the frames' own times rather than when they got here
             int n = Interlocked.Exchange(ref frames, 0); long now = newest, was = last;
+            // a few seconds and not one frame: this game doesn't use DirectX 10 or newer, so listen to the kernel for it
+            if (!direct && !kernel && ++silent == 4) { kernel = true; Ask(Kernel, true, 0x8000000, 0, 184); } else if (direct && kernel) { kernel = false; Ask(Kernel, false, 0, 0); }
             if (n == 0) { if (++quiet > 3) smooth = -1; return smooth; }
             quiet = 0; last = now;
             if (was == 0 || now <= was) return smooth;
@@ -388,11 +394,10 @@ namespace Vivid
             if (session != 0) { IntPtr p = Props(); try { ControlTrace(session, null, p, 1); } catch { } Marshal.FreeHGlobal(p); session = 0; }
             if (trace != ulong.MaxValue) { try { CloseTrace(trace); } catch { } trace = ulong.MaxValue; }
             bool done = thread == null || thread.Join(1500);
-            thread = null; Running = false; pid = 0; smooth = -1;
+            thread = null; Running = false; pid = 0; smooth = -1; direct = kernel = false; silent = 0;
             if (done && logfile != IntPtr.Zero) { Marshal.FreeHGlobal(logfile); Marshal.FreeHGlobal(namePtr); }
             logfile = namePtr = IntPtr.Zero;
         }
-        public void Retry() { Blocked = false; }
         public void Dispose() => Stop();
     }
 
@@ -407,7 +412,6 @@ namespace Vivid
         readonly Queue<float> line = new Queue<float>(); NetMeter net = new NetMeter();
         LayeredWindow win; string shown = ""; int busy, ticks; double ping = -1; int pinging;
         bool demo;
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
         public StatsOverlay(AppController c) { ctl = c; timer.Tick += (s, e) => Tick(); }
 
@@ -435,7 +439,7 @@ namespace Vivid
 
         public void Sync()
         {
-            if (!Wanted || S.Show.Count == 0) { HidePanel(); if (!Recording && ctl.Second?.Visible != true) { Stop(); return; } }
+            if (!Wanted || S.Show.Count == 0) { HidePanel(); if (!Recording && ctl.Second?.Visible != true && !Told) { Stop(); return; } }
             if (!timer.Enabled) { meter.Read(); ticks = 0; timer.Start(); }
             shown = "";
             Tick();
@@ -446,13 +450,15 @@ namespace Vivid
         void HidePanel() { if (Visible) win.Hide(); shown = ""; }
         void Stop() { timer.Stop(); Fps.Count = null; if (Fps.Running) Fps.Stop(); }
 
-        bool Also(StatKind k) => ctl.Second?.Wants(k) == true; bool Shows(StatKind k) => S.Shows(k) || Also(k);
+        /// <summary>Your Discord status says how many FPS you have.</summary>
+        bool Told => ctl.GameInFront && ctl.Discord?.WantsFps == true;
+        bool Also(StatKind k) => ctl.Second?.Wants(k) == true || k == StatKind.Fps && Told; bool Shows(StatKind k) => S.Shows(k) || Also(k);
         void Tick()
         {
             bool game = ctl.GameInFront, rec = Recording && game, panel = Wanted && S.Show.Count > 0;
             if (rec || Shows(StatKind.Cpu) || Shows(StatKind.Memory)) meter.Read();
             Fps.Count = rec ? ctl.Recorder.Frames : null;
-            if ((rec || Shows(StatKind.Fps)) && game && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint p); if (FpsMeter.Allowed || Fps.Running) Fps.Watch((int)p); }
+            if ((rec || Shows(StatKind.Fps)) && game && Native.IsWindows && (FpsMeter.Allowed || Fps.Running)) Fps.Watch(ctl.Games.FrontPid);
             if ((rec || Shows(StatKind.Gpu) || Shows(StatKind.GpuTemp)) && Interlocked.CompareExchange(ref busy, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ => { try { gpu.ReadNow(); } finally { busy = 0; } });
             if (panel && S.Shows(StatKind.Net)) net.Read();
@@ -471,8 +477,10 @@ namespace Vivid
             if (v.Fps > 0) { line.Enqueue((float)v.Fps); while (line.Count > 60) line.Dequeue(); } else if (!game) line.Clear();
             v.Line = line.ToArray();
             if (Recording) ctl.RecordTick(game ? v : null, busyName, busyShare);
+            if (panel && game && !hinted && S.Shows(StatKind.Fps) && Native.IsWindows && !FpsMeter.Allowed) { hinted = true; ctl.ShowOsd("FPS needs your OK once", "on the Stats page in " + AppInfo.Name, Theme.Amber, -1, 6000); }
             if (panel) Draw(v);
         }
+        bool hinted;
 
         readonly BusyPrograms programs = new BusyPrograms(); int looking; volatile string busyName = ""; double busyShare; string router; bool routerAnswers, wifi; Session pingFor;
         void Ping(bool note)

@@ -746,6 +746,7 @@ namespace Vivid
 
             var help = new Section("Help", "When something's off", Icons.Info, Theme.Accent);
             help.AddRow(new ControlRow("Check that everything works", () => "Tests clips, sound, FPS, keys, your screens and more, and gives you a report to share.", new Button { Text = "Check", Icon = Icons.Pulse, IconSize = 15, Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new SelfTestDialog()) }, 124, 38));
+            help.AddRow(new ControlRow("Every switch in one list", () => "What's on, what's off, and what something still needs to work.", new Button { Text = "Show", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new SwitchesDialog()) }, 124, 38));
             help.AddRow(new ControlRow("Keys in this window", () => "Go back, scroll, press and search without the mouse.", new Button { Text = "Show", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new ShortcutsDialog()) }, 124, 38));
             help.AddRow(new ControlRow("Set up " + AppInfo.Name, () => "Your games, how they run and how it looks, in a minute.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.OpenDialog(new WelcomeDialog()) }, 124, 38));
             sections.Add(scroll.Add(help));

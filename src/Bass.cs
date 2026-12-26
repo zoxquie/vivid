@@ -28,7 +28,7 @@ namespace Vivid
         /// <summary>dB for each of <see cref="Equalizer.Bands"/>.</summary>
         public double[] Eq { get; set; } = new double[Equalizer.Bands.Length];
 
-        public const double Least = 3, Most = 15; public const int Low = 40, High = 200;
+        public const double Least = 3, Most = 15; public const int Low = 60, High = 250;
         static double Fit(double v, double a, double b, double usual) => double.IsNaN(v) || double.IsInfinity(v) ? usual : Math.Max(a, Math.Min(b, v));
         public void Sanitize()
         {
@@ -164,7 +164,7 @@ namespace Vivid
             try { d.Id(out device); var id = typeof(ClipSound.IClient).GUID; Check(d.Activate(ref id, 23, IntPtr.Zero, out o), "playing"); } finally { Marshal.ReleaseComObject(d); }
             oc = (ClipSound.IClient)o; var f = stackalloc byte[18]; Format(f); Check(oc.Initialize(0, 0x88040000, 0, 0, f, IntPtr.Zero), "playing"); Check(oc.Event(wanted.SafeWaitHandle.DangerousGetHandle()), "playing"); Check(oc.BufferSize(out buffer), "playing"); var r = typeof(IRender).GUID; Check(oc.Service(ref r, out o), "playing"); ren = (IRender)o;
         }
-        void CloseOut() { try { oc?.Stop(); } catch { } Free(ref ren); Free(ref oc); Playing = false; held = 0; level = 0; }
+        void CloseOut() { try { oc?.Stop(); } catch { } Free(ref ren); Free(ref oc); if (Playing) Native.KeepUp(false); Playing = false; held = 0; level = 0; }
         void Close() { CloseOut(); try { ic?.Stop(); } catch { } Free(ref cap); Free(ref ic); Running = false; }
 
         void Take(int n)
@@ -200,7 +200,7 @@ namespace Vivid
                 {
                     if (!Running) { OpenIn(); Running = true; Error = ""; quiet = clock.Elapsed.TotalSeconds; }
                     WaitHandle.WaitAny(on, Pretend != null ? 5 : 100); double t = clock.Elapsed.TotalSeconds;
-                    if (Listen()) { quiet = t; if (oc == null) { OpenOut(); held = Math.Min(held, Rate / 100); Play(); Check(oc.Start(), "playing"); Playing = true; look = t; } }
+                    if (Listen()) { quiet = t; if (oc == null) { OpenOut(); held = Math.Min(held, Rate / 100); Play(); Check(oc.Start(), "playing"); Playing = true; Native.KeepUp(true); look = t; } }
                     else if (oc != null && t - quiet > 4) CloseOut(); // nothing plays: let the sound card and the PC sleep
                     if (oc == null) { held = 0; continue; }
                     Play(); if (t - look > 2) { look = t; var d = ClipSound.Speakers(); string id = ""; d?.Id(out id); if (d != null) Marshal.ReleaseComObject(d); if (id != device) CloseOut(); } // another headset
@@ -222,7 +222,6 @@ namespace Vivid
         [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr p, int what, ref Basic b, int size, out int got);
         /// <summary>We were started by that program, so its sound includes ours.</summary>
         static bool AboveUs(int id) { try { int at = Process.GetCurrentProcess().Id; for (int i = 0; i < 12 && at > 4; i++) { if (at == id) return true; using (var p = Process.GetProcessById(at)) { var b = new Basic(); if (NtQueryInformationProcess(p.Handle, 0, ref b, Marshal.SizeOf(b), out _) != 0) return false; at = (int)b.Parent; } } } catch { } return false; }
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
 
         readonly AppController ctl; public readonly EqualizerApo Apo; BassLayer layer; string layerFor = ""; string wrote; readonly System.Windows.Forms.Timer soon = new System.Windows.Forms.Timer { Interval = 120 }, check = new System.Windows.Forms.Timer { Interval = 3000 }; int game; string gameName = "";
         BassSettings S => ctl.Settings.Bass; bool installed; string trouble = "";
@@ -247,7 +246,7 @@ namespace Vivid
         {
             if (S.For == BassFor.Game)
             {
-                if (ctl.GameInFront && Native.IsWindows) { GetWindowThreadProcessId(ctl.Games.FrontWindow, out uint id); if (id != 0) { game = (int)id; gameName = ctl.Games.Front; } }
+                if (ctl.GameInFront && ctl.Games.FrontPid != 0) { game = ctl.Games.FrontPid; gameName = ctl.Games.Front; }
                 if (game != 0 && !string.Equals(gameName, ctl.Runs.Running, StringComparison.OrdinalIgnoreCase)) game = 0; return game;
             }
             return S.For == BassFor.App ? ClipSound.FirstOf(S.App) : 0;

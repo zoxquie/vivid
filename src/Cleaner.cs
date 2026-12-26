@@ -325,7 +325,7 @@ namespace Vivid
     /// <summary>The same switches as Task Manager's Startup page.</summary>
     public static class StartupApps
     {
-        const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
+        const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Run32 = @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
         /// <summary>Windows keeps 12 bytes per program: an odd first byte means switched off. Nothing there means on.</summary>
         public static bool IsOn(byte[] b) => b == null || b.Length == 0 || (b[0] & 1) == 0;
@@ -342,11 +342,11 @@ namespace Vivid
         public static List<StartupApp> Read()
         {
             var l = new List<StartupApp>(); if (!Native.IsWindows) return l;
-            void From(RegistryKey root, bool shared)
+            void From(RegistryKey root, bool shared, string key = Run, string marks = "Run")
             {
                 try
                 {
-                    using (var k = root.OpenSubKey(Run)) using (var a = root.OpenSubKey(Approved + "Run"))
+                    using (var k = root.OpenSubKey(key)) using (var a = root.OpenSubKey(Approved + marks))
                         foreach (var n in k?.GetValueNames() ?? new string[0])
                         {
                             string c = k.GetValue(n) as string; if (string.IsNullOrWhiteSpace(c) || n == "Vivid" || n.Length == 0) continue; // not this app itself: that's in Settings
@@ -355,14 +355,19 @@ namespace Vivid
                 }
                 catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
             }
-            From(Registry.CurrentUser, false); From(Registry.LocalMachine, true);
-            try
+            From(Registry.CurrentUser, false); From(Registry.LocalMachine, true); From(Registry.LocalMachine, true, Run32, "Run32"); // older programs have a list of their own
+            void Folder(RegistryKey root, Environment.SpecialFolder where, bool shared)
             {
-                using (var a = Registry.CurrentUser.OpenSubKey(Approved + "StartupFolder"))
-                    foreach (var f in Directory.GetFiles(Environment.GetFolderPath(Environment.SpecialFolder.Startup)))
-                    { string n = Path.GetFileName(f); if (n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue; l.Add(new StartupApp { Name = n, Command = f, Program = f, Folder = true, On = IsOn(a?.GetValue(n) as byte[]) }); }
+                try
+                {
+                    string dir = Environment.GetFolderPath(where); if (dir.Length == 0 || !Directory.Exists(dir)) return;
+                    using (var a = root.OpenSubKey(Approved + "StartupFolder"))
+                        foreach (var f in Directory.GetFiles(dir))
+                        { string n = Path.GetFileName(f); if (n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue; l.Add(new StartupApp { Name = n, Command = f, Program = f, Folder = true, Shared = shared, On = IsOn(a?.GetValue(n) as byte[]) }); }
+                }
+                catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
             }
-            catch (Exception ex) { Vivid.Program.Log(ex, quiet: true); }
+            Folder(Registry.CurrentUser, Environment.SpecialFolder.Startup, false); Folder(Registry.LocalMachine, Environment.SpecialFolder.CommonStartup, true);
             return l.OrderByDescending(x => x.On).ThenBy(x => TitleOf(x), StringComparer.OrdinalIgnoreCase).ToList();
         }
 

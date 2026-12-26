@@ -190,8 +190,9 @@ namespace Vivid
             if (sel == null || !list.Contains(sel)) sel = list.FirstOrDefault(); if (cmp == sel || !all.Contains(cmp)) cmp = null;
             if (list.Count == 0)
             {
-                var none = Card(0, "Sessions", "Nothing here yet", Icons.Clock, Theme.Accent);
-                none.AddRow(new ControlRow("Play something", () => "Any game on your Games page that runs for 2 minutes or more shows up here when you close it.", new Button { Text = "Games", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
+                var none = Card(0, "Sessions", Ctl.Settings.Record ? "Nothing here yet" : "Switched off", Icons.Clock, Ctl.Settings.Record ? Theme.Accent : Theme.Amber);
+                if (!Ctl.Settings.Record) none.AddRow(Off("Note my games", "Every game you close is noted with its FPS, playtime and what held it back. Only on this PC."));
+                else none.AddRow(new ControlRow("Play something", () => "Any game on your Games page that runs for 2 minutes or more shows up here when you close it.", new Button { Text = "Games", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Games) }, 96, 36));
                 Prove.Fill(Ctl, Card(1, "Prove it", "Does a setting really help?", Icons.Pulse, Theme.Green), Rebuild, Picker); Options(Card(1, "Options", "Recording", Icons.Gear, Theme.Blue)); return;
             }
 
@@ -227,6 +228,7 @@ namespace Vivid
 
             var week = list.Where(s => (DateTime.Now - s.When).TotalDays < 7).ToList();
             var right = Card(1, "Sessions", History.Time(Math.Max(60, week.Sum(s => s.Seconds))) + " this week", Icons.Clock, Theme.Green);
+            if (!Ctl.Settings.Record) right.AddRow(Off("Switched off", "New games you play aren't noted right now."));
             if (games.Count > 1) right.AddRow(new ChoiceRow(null, Math.Min(4, games.Count + 1), 32, Math.Min(8, games.Count + 1), i => i == 0 ? "All" : GameWatch.Pretty(games[i - 1]), i => i == 0 ? game == "" : game == games[i - 1], i => { game = i == 0 ? "" : games[i - 1]; sel = null; Rebuild(); }));
             foreach (var s in list.Take(show))
             {
@@ -250,11 +252,14 @@ namespace Vivid
         /// <summary>Opens the page on the newest session.</summary>
         public void Newest() { sel = cmp = null; game = ""; Rebuild(); }
 
+        void SetRecord(bool on) { Ctl.SetRecord(on); Ui.Form.Blend(); Rebuild(); }
+        ControlRow Off(string title, string text) => new ControlRow(title, () => text, new Button { Text = "Turn on", Style = BtnStyle.Primary, OnClick = () => SetRecord(true) }, 100, 36);
+
         void Options(Section s)
         {
             s.AddRow(new ControlRow("Your week", () => "Hours, best FPS, aim and clips on one card to share.", new Button { Text = "Show it", Style = BtnStyle.Primary, OnClick = () => Ui.Form.OpenDialog(new RecapDialog()) }, 96, 36));
             s.AddRow(SwitchRow("Tell me how it went", () => "A short message when a game closes: time, FPS and what held it back.", () => Ctl.Settings.Focus.Recap, v => { Ctl.Settings.Focus.Recap = v; Ctl.SaveSoon(); }));
-            s.AddRow(SwitchRow("Note my sessions", () => "Only on this PC, never sent anywhere.", () => Ctl.Settings.Record, v => Ctl.SetRecord(v)));
+            s.AddRow(SwitchRow("Note my sessions", () => "Only on this PC, never sent anywhere.", () => Ctl.Settings.Record, SetRecord));
             if (Native.IsWindows && !FpsMeter.Allowed) s.AddRow(new ControlRow("FPS isn't counted yet", () => "Windows needs your permission once.", new Button { Text = "Allow", Style = BtnStyle.Primary, OnClick = () => Ui.Form.ShowPage(PageId.Stats) }, 90, 36));
             if (Ctl.History.All.Count > 0) s.AddRow(new ControlRow("Delete everything", () => Ctl.History.All.Count == 1 ? "1 session." : Ctl.History.All.Count + " sessions.", new Button { Text = "Delete", Style = BtnStyle.Ghost, OnClick = () => Ui.Form.Confirm("Delete all sessions?", "This can't be undone.", "Delete", () => { Ctl.History.Clear(); sel = cmp = null; Rebuild(); }, true) }, 90, 36));
         }

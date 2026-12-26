@@ -217,7 +217,7 @@ namespace Vivid
 
         void Run()
         {
-            IntPtr timer = IntPtr.Zero; bool fine = false;
+            IntPtr timer = IntPtr.Zero; bool fine = false; Native.KeepUp(true);
             try
             {
                 MediaWriter.Startup(); Open();
@@ -266,7 +266,7 @@ namespace Vivid
             catch (Exception ex) { Error = ex.Message; Program.Log(ex, quiet: true); }
             finally
             {
-                Running = false; try { mic?.Dispose(); } catch { } recordTo = null; EndPart();
+                Native.KeepUp(false); Running = false; try { mic?.Dispose(); } catch { } recordTo = null; EndPart(wait: true); // the app may be on its way out
                 try { StopWriter(); } catch { }
                 if (fine) timeEndPeriod(1); if (timer != IntPtr.Zero) CloseHandle(timer);
                 Gpu.Release(luma); Gpu.Release(chroma); Gpu.Release(plain); Free(ref dup); Free(ref output); try { gpu?.Free(desk); gpu?.Dispose(); } catch { }
@@ -289,10 +289,14 @@ namespace Vivid
             l?.Video(d, n, t, key);
         }
         void NextPart() { if (live != null) EndPart(); }
-        void EndPart()
+        static int ending;
+        /// <summary>A recording is still being completed.</summary>
+        public static bool Ending => Volatile.Read(ref ending) > 0;
+        void EndPart(bool wait = false)
         {
-            var l = live; live = null; if (l == null) return;
-            ThreadPool.QueueUserWorkItem(_ => { bool ok = false; string to = l.Path.Substring(0, l.Path.Length - 5); try { ok = l.Finish(); if (ok) System.IO.File.Move(l.Path, to); else System.IO.File.Delete(l.Path); } catch (Exception ex) { ok = false; Program.Log(ex, quiet: true); } PartDone?.Invoke(to, ok); });
+            var l = live; live = null; if (l == null) return; Interlocked.Increment(ref ending);
+            void End() { bool ok = false; string to = l.Path.Substring(0, l.Path.Length - 5); try { ok = l.Finish(); if (ok) System.IO.File.Move(l.Path, to); else System.IO.File.Delete(l.Path); } catch (Exception ex) { ok = false; Program.Log(ex, quiet: true); } Interlocked.Decrement(ref ending); PartDone?.Invoke(to, ok); }
+            if (wait) End(); else ThreadPool.QueueUserWorkItem(_ => End());
         }
 
         // ---------------- a picture ----------------
@@ -343,7 +347,7 @@ namespace Vivid
             Mp4.Write(path, Width, Height, vd, v, tr, writer?.Header); return (v.Max(p => p.Time) - v[0].Time) / 1e7;
         }
 
-        public void Dispose() { stop = true; if (Thread.CurrentThread != thread) thread.Join(3000); }
+        public void Dispose() { stop = true; if (Thread.CurrentThread != thread) thread.Join(live != null || Ending ? 20000 : 3000); }
     }
 
     /// <summary>

@@ -73,7 +73,7 @@ namespace Vivid
             saveTimer = new Timer { Interval = 600 };
             saveTimer.Tick += (o, e) => { saveTimer.Stop(); Undo.Look(); Storage.Save(Settings); };
             watchdogTimer = new Timer { Interval = 2000 };
-            watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); Cross.KeepOnTop(); Stats.KeepOnTop(); if (!WatchdogNeeded) watchdogTimer.Stop(); };
+            watchdogTimer.Tick += (o, e) => { if (Engine.NeedsWatchdog) Engine.Watchdog(); Cross.KeepOnTop(); Stats.KeepOnTop(); Extras.KeepOnTop(); if (!WatchdogNeeded) watchdogTimer.Stop(); };
             nightTimer = new Timer { Interval = 2000 };
             nightTimer.Tick += (o, e) => ReadScreen();
             Boost = new Booster(s, Native.IsWindows ? new WindowsBoostSystem() : (IBoostSystem)new PretendSystem(), SaveNow);
@@ -101,7 +101,7 @@ namespace Vivid
         bool started;
 
         /// <summary>Something is on screen that a game could cover or undo. Otherwise there's nothing to look after.</summary>
-        bool WatchdogNeeded => Engine.NeedsWatchdog || Cross.OnScreen || Stats.Visible;
+        bool WatchdogNeeded => Engine.NeedsWatchdog || Cross.OnScreen || Stats.Visible || Extras.Visible;
 
         // ---------------- auto ----------------
 
@@ -116,6 +116,11 @@ namespace Vivid
         /// <summary>A filter is on the screen right now.</summary>
         public bool FilterShowing => Runs.Filter == "off" ? false : GameFilter != null || (Settings.FiltersOn && !Waiting);
 
+        /// <summary>What the switches in the window, the tray and the keys say: about the game in front when it brings its own, otherwise about yours.</summary>
+        public bool FilterSwitch => Runs.OwnFilter ? FilterShowing : Settings.FiltersOn;
+        public bool CrosshairSwitch => Runs.OwnCrosshair ? Cross.OnScreen : Settings.Crosshair.On && Settings.Crosshair.Picked;
+        public bool StatsSwitch => Runs.OwnStats ? Runs.Stats == GameChoice.On : Settings.Stats.On;
+
         /// <summary>Auto night mode has the night profile on screen right now.</summary>
         public bool NightOnScreen => Settings.AutoNight && Night.IsNight && GameInFront && FilterShowing && NightProfile.Id != Daytime.Id;
         Profile Daytime => GameFilter ?? Selected;
@@ -124,6 +129,8 @@ namespace Vivid
 
         /// <summary>The profile that's really on screen: yours, or the night one while auto night mode has switched.</summary>
         public Profile OnScreen => NightOnScreen ? NightProfile : Daytime;
+        /// <summary>Its values, with what you changed by key in this game.</summary>
+        public FilterValues ShownValues => Runs.OwnFilter && Runs.Tuned != null && !NightOnScreen ? Runs.Tuned : ValuesOf(OnScreen);
 
         /// <summary>Starts or stops the brightness check. It only ever runs while a game is in front.</summary>
         void SyncNight()
@@ -196,6 +203,7 @@ namespace Vivid
             Runs.FrontChanged();
             if (!string.Equals(Games.Front, OwnName, StringComparison.OrdinalIgnoreCase)) Quick.Close(); // you went somewhere else
             bool nowGame = gameLook = Runs.Filter.Length + Runs.Crosshair.Length > 0;
+            if (Hotkeys != null) Hotkeys.Playing = GameInFront;
             if (Sound.Owes) Sound.PutBack();
             Stats.Sync();
             Pads.Sync();
@@ -293,8 +301,8 @@ namespace Vivid
 
         public void SetStats(bool on)
         {
-            Settings.Stats.On = on;
-            Runs.StatsHeld = Runs.Running.Length > 0;
+            if (Runs.OwnStats) Runs.StatsNow = on ? GameChoice.On : GameChoice.Off; // only for the game in front, until it closes
+            else { Settings.Stats.On = on; Runs.StatsHeld = Runs.Running.Length > 0; }
             if (on && !Settings.Stats.Used) { Settings.Stats.Used = true; RegisterHotkeys(); }
             StatsEdited();
         }
@@ -341,9 +349,10 @@ namespace Vivid
 
         public void AddGame(string program)
         {
-            program = GameWatch.CleanName(program);
+            string place = program ?? ""; program = GameWatch.CleanName(program);
             if (program.Length == 0 || GameWatch.Matches(Settings.Games, program)) return;
-            Settings.Games.Add(program);
+            if (RoutineApp.IsFile(place)) { var s = Runs.SetupFor(program); if (s.Path.Length == 0) { s.Path = place; s.Sanitize(); } } // picked from the drive: Play works right away
+            Settings.Games.Add(program); Settings.NotGames.RemoveAll(g => string.Equals(g, program, StringComparison.OrdinalIgnoreCase));
             AutoChanged();
         }
         /// <summary>One that was found on this PC: its name, place and way to start come along.</summary>
@@ -353,21 +362,23 @@ namespace Vivid
             if (GameWatch.Matches(Settings.Games, g.Program)) SaveSoon(); else AddGame(g.Program);
         }
         /// <summary>Something new is in front: if it's an installed game and you want that, it joins your games.</summary>
-        void Meet()
+        void Meet(bool again = false)
         {
-            if (!Settings.AddGames || !Native.IsWindows || GameInFront || !Library.LooksInstalled(Games.FrontPath)) return; string path = Games.FrontPath;
-            void Take() { var g = Library.At(path); if (g == null || !Settings.AddGames || GameWatch.Matches(Settings.Games, g.Program)) return; AddGame(g); if (string.Equals(Games.Front, g.Program, StringComparison.OrdinalIgnoreCase)) { OnFrontChanged(); ShowOsd(g.Name + " added", "it has its own setup now", Theme.Green, -1, 3000); } }
-            if (Library.At(path) != null) Take(); else Library.Look(Take, now: true);
+            meetTimer.Stop(); if (!Settings.AddGames || !Native.IsWindows || GameInFront || Games.FrontPath.Length == 0) return; string path = Games.FrontPath;
+            void Add(FoundGame g) { if (g == null || !Settings.AddGames || GameWatch.Matches(Settings.Games, g.Program) || GameWatch.Matches(Settings.NotGames, g.Program)) return; AddGame(g); if (string.Equals(Games.Front, g.Program, StringComparison.OrdinalIgnoreCase)) { OnFrontChanged(); ShowOsd(g.Name + " is one of your games now", "", Theme.Green, -1, 3000); } }
+            if (Library.IsTool(path)) return; if (Library.LooksInstalled(path)) { if (Library.At(path) != null) Add(Library.At(path)); else Library.Look(() => Add(Library.At(path) ?? Library.Unlisted(path)), now: true); return; }
+            var other = Library.Unlisted(path); if (other != null) Add(other); else if (!again) meetTimer.Start(); // Windows notes a new game a little after it opens
         }
+        readonly Timer meetTimer = new Timer { Interval = 20000 };
 
         public void RemoveGame(string program)
         {
-            Settings.Games.RemoveAll(g => string.Equals(g, program, StringComparison.OrdinalIgnoreCase));
+            Settings.Games.RemoveAll(g => string.Equals(g, program, StringComparison.OrdinalIgnoreCase)); if (!GameWatch.Matches(Settings.NotGames, program)) Settings.NotGames.Add(program);
             Settings.Setups.RemoveAll(g => string.Equals(g.Program, program, StringComparison.OrdinalIgnoreCase));
             AutoChanged();
         }
 
-        void AutoChanged() { SyncNight(); SyncPower(); Cross.Sync(); ApplyNow(FadeMs); SaveSoon(); }
+        void AutoChanged() { if (Hotkeys != null) Hotkeys.Playing = GameInFront; SyncNight(); SyncPower(); Cross.Sync(); ApplyNow(FadeMs); SaveSoon(); }
 
         public void SetColorVision(ColorVision mode, int strength)
         {
@@ -388,6 +399,7 @@ namespace Vivid
         readonly System.Windows.Forms.Timer weekly = new System.Windows.Forms.Timer { Interval = 90000 };
         public void Start()
         {
+            meetTimer.Tick += (o, e) => Meet(again: true);
             weekly.Tick += (o, e) => { weekly.Interval = 6 * 3600 * 1000; Backup.IfDue(this); }; weekly.Start(); // a while after the start, then every few hours
             ui = System.Threading.SynchronizationContext.Current;
             ImportFjordSight();
@@ -403,9 +415,9 @@ namespace Vivid
             Games.Changed += OnFrontChanged;
             Runs.Changed += OnRunChanged;
             Runs.FrontChanged();
-            Pins.Start(); Stream.Start(); if (Settings.Routines.Owed != null && Runs.Running.Length == 0) Routines.PutBack(); // left over from last time
+            Pins.Start(); Stream.Start(); if (Settings.Routines.Owed != null && Runs.Running.Length == 0) Routines.PutBack(close: false); // left over from last time
             Stats.Sync();
-            Clips.Sync();
+            Clips.Sync(); Clips.TidyUp();
             Focus.Sync(); // also puts back what a crash left behind
             Bass.Sync();
             SyncNight();
@@ -415,8 +427,12 @@ namespace Vivid
             Undo.Start();
             Sound.KeepBalance(); Discord.Sync(); if (Runs.Running.Length == 0) Downloads.Release(); else Downloads.Sync(); daily.Tick += (o, e) => { daily.Interval = 3600 * 1000; DriveHealth.Daily(this); }; daily.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
-            SystemEvents.SessionSwitch += OnSessionSwitch;
+            SystemEvents.SessionSwitch += OnSessionSwitch; SystemEvents.PowerModeChanged += OnPower; wakeTimer.Tick += (o, e) => { wakeTimer.Stop(); OnDisplaysChanged(null, null); };
         }
+
+        readonly Timer wakeTimer = new Timer { Interval = 3000 };
+        /// <summary>Back from sleep: screens and sound come up a moment later, and drivers forget colors.</summary>
+        void OnPower(object sender, PowerModeChangedEventArgs e) { if (e.Mode != PowerModes.Resume || !OnUiThread(() => OnPower(sender, e))) return; wakeTimer.Stop(); wakeTimer.Start(); }
 
         bool OnUiThread(Action a)
         {
@@ -428,8 +444,8 @@ namespace Vivid
         void OnDisplaysChanged(object sender, EventArgs e)
         {
             if (!OnUiThread(() => OnDisplaysChanged(sender, e))) return;
-            Engine.OnDisplaysChanged(ValuesOf(OnScreen), FilterShowing);
-            Stats.Sync();
+            Engine.OnDisplaysChanged(ShownValues, FilterShowing);
+            Stats.Sync(); Extras.Sync(); Second.Sync(); Focus.Sync(); Pins.Again(); // everything that has its place on a screen
             Cross.Sync(); // the middle of the screen may have moved
             Changed?.Invoke();
         }
@@ -455,7 +471,7 @@ namespace Vivid
         {
             if (!OnUiThread(() => OnSessionSwitch(sender, e))) return;
             if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.ConsoleConnect || e.Reason == SessionSwitchReason.RemoteConnect)
-                Engine.OnDisplaysChanged(ValuesOf(OnScreen), FilterShowing);
+                Engine.OnDisplaysChanged(ShownValues, FilterShowing);
         }
 
         // ---------------- profiles ----------------
@@ -505,16 +521,7 @@ namespace Vivid
         public void Select(Profile p, bool fromHotkey = false)
         {
             if (p == null) return;
-            if (fromHotkey)
-            {
-                draft = null;
-                Night.Hold(); Runs.FilterHeld = true;
-                Settings.SelectedProfileId = p.Id;
-                ApplyNow(FadeMs);
-                SaveSoon();
-                Changed?.Invoke();
-                return;
-            }
+            if (fromHotkey) { Put(p.Id, true); return; }
             draft = new Draft { Id = p.Id, V = ValuesOf(p).Clone() };
             OnValuesEdited(immediate: true);
         }
@@ -560,7 +567,7 @@ namespace Vivid
             else if (d.V.SameAs(p.Values)) Settings.SelectedProfileId = p.Id;
             else { Settings.Custom = d.V.Clone(); Settings.SelectedProfileId = Presets.CustomId; }
             if (!quiet) Settings.FiltersOn = true; // pressing Apply means "show me this"
-            Night.Hold(); Runs.FilterHeld = true;
+            Night.Hold(); Runs.FilterHeld = Runs.Running.Length > 0;
             SyncNight();
             if (immediate) ApplyNow(FadeMs); else RequestApply();
             SaveSoon();
@@ -666,17 +673,18 @@ namespace Vivid
         {
             applyPending = false;
             Applied = FilterShowing && !capturing ? OnScreen.Id : "";
-            Engine.ApplySmooth(ValuesOf(OnScreen).Clone(), FilterShowing && !capturing, capturing || !Settings.SmoothChanges ? 0 : fadeMs);
+            Engine.ApplySmooth(ShownValues.Clone(), FilterShowing && !capturing, capturing || !Settings.SmoothChanges ? 0 : fadeMs);
             Changed?.Invoke();
         }
 
         public void SetFiltersOn(bool on, bool fromHotkey = false)
         {
-            Settings.FiltersOn = on; Runs.FilterHeld = Runs.Running.Length > 0;
+            // a game with its own filter: on and off are about that one, and your desktop stays how it is
+            if (Runs.OwnFilter && !Prove.Testing(this, "filters")) { Runs.FilterOff = !on; if (on && Runs.Filter == "off") Runs.FilterPick = Settings.SelectedProfileId; }
+            else { Settings.FiltersOn = on; Runs.FilterOff = !on && Runs.Running.Length > 0; SaveSoon(); }
             SyncNight();
             ApplyNow(FadeMs);
-            SaveSoon();
-            if (fromHotkey) ShowOsd(on ? "Filters on" : "Filters off", on ? Selected.Name : "", on ? Theme.Green : Theme.TextMuted);
+            if (fromHotkey) ShowOsd(on ? "Filters on" : "Filters off", !on ? "" : Waiting && Runs.Filter.Length == 0 ? "once " + GameNames + " is in front" : OnScreen.Name, on ? Theme.Green : Theme.TextMuted);
             Changed?.Invoke();
         }
 
@@ -765,7 +773,7 @@ namespace Vivid
                 case "filters": Settings.ToggleFiltersKey = key; break;
                 case "next": Settings.NextProfileKey = key; break;
                 case "window": Settings.ShowWindowKey = key; break;
-                case "menu": Settings.Quick.Key = key; break;
+                case "menu": Settings.Quick.Key = key; if (!key.IsEmpty) Settings.Quick.On = true; break; // a key that does nothing would only look broken
                 case "stats": Settings.Stats.ToggleKey = key; Settings.Stats.Used = true; break;
                 case "clip": Settings.Clips.Key = key; Settings.Clips.Used = true; break;
                 case "quiet": Settings.Sound.QuietKey = key; Settings.Sound.Used = true; break;
@@ -803,7 +811,7 @@ namespace Vivid
             if (Hotkeys == null) return;
             Hotkeys.Clear();
             if (Hotkeys.Suspended) return;
-            Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!(Runs.Filter.Length > 0 ? FilterShowing : Settings.FiltersOn), true));
+            Hotkeys.Add(Settings.ToggleFiltersKey, "Toggle filters", () => SetFiltersOn(!FilterSwitch, true));
             Hotkeys.Add(Settings.NextProfileKey, "Next profile", NextProfile);
             Hotkeys.Add(Settings.ShowWindowKey, "Show window", () => ShowWindowRequested?.Invoke());
             foreach (var b in Settings.Binds)
@@ -812,13 +820,13 @@ namespace Vivid
                 if (a != null) Hotkeys.Add(b.Key, a.Name, () => KeyActions.Run(this, bind), a.Repeat);
             }
             if (Settings.Quick.On) Hotkeys.Add(Settings.Quick.Key, "Quick menu", () => Quick.Toggle());
-            if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!(Runs.Stats != GameChoice.Keep ? Stats.Visible : Settings.Stats.On)));
+            if (Settings.Stats.Used) Hotkeys.Add(Settings.Stats.ToggleKey, "Stats overlay", () => SetStats(!StatsSwitch));
             if (Settings.Clips.Used) Hotkeys.Add(Settings.Clips.Key, "Save a clip", () => Clips.Save());
             if (Settings.Sound.Used) Hotkeys.Add(Settings.Sound.QuietKey, "Quiet other apps", () => { SetQuiet(!QuietNow); ShowOsd(QuietNow ? "Other apps are quiet" : "Other apps are back", "", QuietNow ? Theme.Green : Theme.TextMuted); });
             if (Settings.Crosshair.Picked)
             {
                 var c = Settings.Crosshair;
-                Hotkeys.Add(c.ToggleKey, "Crosshair", () => { Cross.SetOn(!(Runs.Crosshair.Length > 0 ? Cross.OnScreen : c.On)); ShowOsd(c.On ? "Crosshair on" : "Crosshair off", c.On ? c.Name : "", c.On ? Theme.Green : Theme.TextMuted); });
+                Hotkeys.Add(c.ToggleKey, "Crosshair", () => { bool on = !CrosshairSwitch; Cross.SetOn(on); ShowOsd(on ? "Crosshair on" : "Crosshair off", on ? Cross.ShownName : "", on ? Theme.Green : Theme.TextMuted); });
                 Hotkeys.Add(c.NextKey, "Next crosshair", () => ShowOsd(Cross.Step(1), "crosshair", Theme.Green));
                 Hotkeys.Add(c.PrevKey, "Previous crosshair", () => ShowOsd(Cross.Step(-1), "crosshair", Theme.Green));
             }
@@ -829,6 +837,7 @@ namespace Vivid
                 if (p == null) continue;
                 Hotkeys.Add(pk.Key, p.Name, () => ProfileHotkey(id));
             }
+            Hotkeys.Playing = GameInFront; Hotkeys.Loosen();
             Quick.TakeKeys();
             Changed?.Invoke();
         }
@@ -842,7 +851,7 @@ namespace Vivid
             if (suspend) Hotkeys.Clear(); else RegisterHotkeys();
         }
 
-        void ProfileHotkey(string id)
+        internal void ProfileHotkey(string id)
         {
             var p = Find(id);
             if (p == null) return;
@@ -851,31 +860,36 @@ namespace Vivid
                 SetFiltersOn(false, true); // pressing the same profile key again turns filters off
                 return;
             }
-            draft = null;
-            Night.Hold(); Runs.FilterHeld = true;
-            Settings.SelectedProfileId = id;
-            Settings.FiltersOn = true;
+            Put(id, true);
+            ShowOsd(p.Name, "applied", Theme.Green);
+        }
+
+        /// <summary>A profile straight on screen, from a key or the tray. In a game with its own filter it's for that game, until it closes.</summary>
+        void Put(string id, bool on)
+        {
+            draft = null; Night.Hold(); Runs.Tuned = null;
+            if (Runs.OwnFilter) { Runs.FilterPick = id; Runs.FilterOff = !on; }
+            else { Settings.SelectedProfileId = id; Settings.FiltersOn = on; Runs.FilterHeld = Runs.Running.Length > 0; SaveSoon(); }
             SyncNight();
             ApplyNow(FadeMs);
-            SaveSoon();
-            ShowOsd(p.Name, "applied", Theme.Green);
-            Changed?.Invoke();
+        }
+
+        /// <summary>One value up or down by key, starting from what's on screen.</summary>
+        public void Tune(FilterParam p, double value)
+        {
+            if (Runs.OwnFilter && FilterShowing) { var v = ShownValues.Clone(); v.Set(p, value); Night.Hold(); Runs.Tuned = v; RequestApply(); return; }
+            var from = FilterShowing ? OnScreen : Selected; draft = null;
+            if (from.Id != Settings.SelectedProfileId) { Settings.SelectedProfileId = from.Id; }
+            SetValue(p, value); Commit(quiet: true, immediate: false); if (!Settings.FiltersOn) SetFiltersOn(true);
         }
 
         void NextProfile()
         {
-            var list = AllProfiles().ToList();
-            int i = list.FindIndex(p => p.Id == Settings.SelectedProfileId);
+            var list = AllProfiles().Where(p => p.Id != Presets.CustomId || !Settings.Custom.IsNeutral).ToList(); // a Custom that does nothing would look like the key broke
+            string at = Runs.OwnFilter && FilterShowing ? Daytime.Id : Settings.SelectedProfileId; int i = list.FindIndex(p => p.Id == at);
             var next = list[(i + 1 + list.Count) % list.Count];
-            draft = null;
-            Night.Hold(); Runs.FilterHeld = true;
-            Settings.SelectedProfileId = next.Id;
-            Settings.FiltersOn = true;
-            SyncNight();
-            ApplyNow(FadeMs);
-            SaveSoon();
+            Put(next.Id, true);
             ShowOsd(next.Name, "applied", Theme.Green);
-            Changed?.Invoke();
         }
 
         internal void ShowOsd(string title, string detail, Color dot, double level = -1, int hold = 0)
@@ -969,10 +983,12 @@ namespace Vivid
 
         public void SaveNow() { saveTimer.Stop(); if (started) Undo.Look(); Storage.Save(Settings); }
 
+        bool gone;
         public void Dispose()
         {
+            if (gone) return; gone = true;
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
-            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPower; wakeTimer.Dispose(); meetTimer.Dispose(); weekly.Dispose();
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
             daily.Dispose(); Sound.RestBalance(); Discord.Dispose(); Reading.Dispose(); Downloads.Dispose(); Routines.Dispose(); Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);

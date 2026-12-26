@@ -90,7 +90,7 @@ namespace Vivid
                 if (!first && !TakeOver(mutex))
                 {
                     // Already running: ask the other copy to show its window.
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.RegisterWindowMessage("Vivid.ShowWindow"), IntPtr.Zero, IntPtr.Zero); } catch { }
+                    try { Native.AllowSetForegroundWindow(-1); Native.PostMessage(Native.HWND_BROADCAST, Native.RegisterWindowMessage("Vivid.ShowWindow"), IntPtr.Zero, IntPtr.Zero); } catch { }
                     return 0;
                 }
                 try { Directory.CreateDirectory(Storage.Folder); File.WriteAllText(InstanceFile, Application.ExecutablePath); } catch { }
@@ -104,7 +104,8 @@ namespace Vivid
                     Log(e.ExceptionObject as Exception);
                     try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); ctl?.Screens.Restore(); } catch { }
                 };
-                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.Engine.Shutdown(); ctl?.Boost.RestorePower(); if (ctl?.QuietNow == true) ctl.SetQuiet(false); ctl?.SaveNow(); } catch { } };
+                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => { try { ctl?.SaveNow(); } catch { } }; // may still be called off
+                Microsoft.Win32.SystemEvents.SessionEnded += (s, e) => { try { ctl?.Dispose(); } catch { } };
 
                 float scale = 1f;
                 try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f; } catch { }
@@ -125,6 +126,7 @@ namespace Vivid
                 Mover.Start(ctl);
                 if (args.Contains("--moved")) form.Shown += (o, e) => form.ShowToast("Welcome to " + AppInfo.Name + ". Your settings came along");
                 if (restored) form.Shown += (o, e) => form.ShowToast("Your backup is back in place");
+                else if (Storage.Rescued.Length > 0) { string from = Storage.Rescued; form.Shown += (o, e) => form.ShowToast("Your settings file was damaged, so this is " + from); }
                 try { Application.Run(form); }
                 finally
                 {
@@ -273,15 +275,20 @@ namespace Vivid
             return 0;
         }
 
-        static int lastLogged;
+        static readonly object logging = new object(); static int lastLogged; static string lastText = ""; static DateTime lastTime; static int again;
 
         internal static void Log(Exception ex, bool quiet = false)
         {
             if (ex == null) return;
             try
             {
-                Directory.CreateDirectory(Storage.Folder);
-                File.AppendAllText(Path.Combine(Storage.Folder, "error.log"), DateTime.Now + "  " + ex + Environment.NewLine + Environment.NewLine);
+                // the same thing over and over (something that's drawn every frame, say) is written once a minute, not a thousand times
+                string text = ex.ToString(); lock (logging) { if (text == lastText && (DateTime.UtcNow - lastTime).TotalSeconds < 60) { again++; goto told; } }
+                Directory.CreateDirectory(Storage.Folder); string log = Path.Combine(Storage.Folder, "error.log");
+                if (File.Exists(log) && new FileInfo(log).Length > 1 << 20) { File.Delete(log + ".old"); File.Move(log, log + ".old"); }
+                File.AppendAllText(log, DateTime.Now + "  " + AppInfo.Version + "  " + (again > 0 ? "(the one before " + again + " more times) " : "") + text + Environment.NewLine + Environment.NewLine);
+                lock (logging) { lastText = text; lastTime = DateTime.UtcNow; again = 0; }
+                told:;
             }
             catch { }
             if (quiet) return; // the caller tells the user itself
@@ -301,7 +308,8 @@ namespace Vivid
             Directory.CreateDirectory(dir);
             Anim.Enabled = false; Anim.Off = true; // snapshots show the settled state
             Theme.Dpi = scale;
-            var s = new AppSettings();
+            // BATWARE_SETTINGS=file starts from somebody's own settings, to see the app the way they do
+            var s = new AppSettings(); string mine = Environment.GetEnvironmentVariable("BATWARE_SETTINGS"); if (!string.IsNullOrEmpty(mine)) s = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<AppSettings>(File.ReadAllText(mine));
             s.Sanitize();
             Theme.Apply(s.Look);
             s.SelectedProfileId = "builtin.summer";
@@ -317,13 +325,13 @@ namespace Vivid
             form.ClientSize = size;
             form.DoLayout();
 
-            // SHOTS=home,clips renders only those; TALL=1800 makes the window that tall for them
-            var only = Environment.GetEnvironmentVariable("SHOTS")?.Split(','); int.TryParse(Environment.GetEnvironmentVariable("TALL"), out int tall);
+            // SHOTS=home,clips renders only those; TALL=1800 and WIDE=1100 set the window's size for them
+            var only = Environment.GetEnvironmentVariable("SHOTS")?.Split(','); int.TryParse(Environment.GetEnvironmentVariable("TALL"), out int tall); int.TryParse(Environment.GetEnvironmentVariable("WIDE"), out int wide);
             void Shot(string name, Action setup = null)
             {
                 setup?.Invoke();
                 if (only != null && !only.Contains(name)) return;
-                var normally = size; if (tall > 0) { size = new Size(size.Width, (int)(tall * scale)); form.ClientSize = size; }
+                var normally = size; if (tall > 0 || wide > 0) { size = new Size(wide > 0 ? (int)(wide * scale) : size.Width, tall > 0 ? (int)(tall * scale) : size.Height); form.ClientSize = size; }
                 form.DoLayout();
                 using (var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb))
                 {
@@ -344,7 +352,7 @@ namespace Vivid
                     }
                     bmp.Save(Path.Combine(dir, name + ".png"), ImageFormat.Png);
                 }
-                if (tall > 0) { size = normally; form.ClientSize = size; form.DoLayout(); }
+                if (tall > 0 || wide > 0) { size = normally; form.ClientSize = size; form.DoLayout(); }
             }
 
             PreviewHub.Run(ctl, form, s, (n, a) => Shot(n, a), args.Length > 3 ? args[3] : "");

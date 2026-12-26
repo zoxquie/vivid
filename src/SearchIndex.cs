@@ -229,7 +229,7 @@ Stats|0|Look|Stats overlay size>Size|
 Stats|0|Look|Stats overlay style>Style|
 Stats|0|Look|Warning colors|
 Stats|0|Numbers|1% low|stutter
-Stats|0|Numbers|Allow the FPS counter|permission not working missing dash
+Stats|0|Overlay|Allow the FPS counter|permission missing dash zero fps
 Stats|0|Numbers|CPU|
 Stats|0|Numbers|Clock|
 Stats|0|Numbers|Download|
@@ -261,6 +261,7 @@ Settings|2|Safety|Back up now|backup save settings export file
 Settings|2|Safety|Every week by itself|automatic backup copy
 Settings|2|Safety|Go back to a backup|restore import undo settings
 Settings|2|Help|Check that everything works|self-test diagnose problem broken not working report
+Settings|2|Help|Every switch in one list|overview all features on off status
 Settings|2|Help|Keys in this window|keyboard shortcuts hotkeys tab back forward f1
 Settings|2|Help|Set up Batware|first start welcome tour wizard popup
 Auto|0||Switch when it gets dark|night automatic day

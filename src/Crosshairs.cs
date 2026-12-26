@@ -207,7 +207,9 @@ namespace Vivid
         public Sight ById(string id) => string.IsNullOrEmpty(id) ? null : Find(id)?.Sight ?? SightCatalog.Find(id)?.Sight;
         public string NameById(string id) => Find(id)?.Name ?? SightCatalog.Find(id)?.Name ?? "Removed crosshair";
         /// <summary>What belongs on screen: the game's own crosshair if it has one, otherwise yours.</summary>
-        Sight Showing => live ?? (ctl.Runs?.Crosshair is string g && g.Length > 0 ? (g == "off" ? null : ById(g) ?? Mine) : Mine);
+        Sight Showing => live ?? (ctl.Runs?.Crosshair is string g && g.Length > 0 ? (g == "off" ? null : g == "mine" ? Current : ById(g) ?? Mine) : Mine);
+        /// <summary>The name of the one on screen.</summary>
+        public string ShownName => ctl.Runs?.Crosshair is string g && g.Length > 0 && g != "off" && g != "mine" ? NameById(g) : S.Name;
         Sight Mine => S.On && S.Picked && (!S.OnlyInGame || ctl.GameInFront) ? Current : null;
         /// <summary>The design last put on screen, or empty for none.</summary>
         public string Shown { get; private set; } = "";
@@ -222,19 +224,30 @@ namespace Vivid
             var s = OnScreen ? Showing : null;
             Shown = s?.Pack() ?? "";
             if (s == null) { overlay.Hide(); return; }
-            try { overlay.Show(s, S.Size, MonitorBounds, S.X, S.Y); }
+            try { overlay.Show(s, S.Size, area = Area, S.X, S.Y); }
             catch (Exception ex) { Program.Log(ex, quiet: true); }
         }
 
-        public void KeepOnTop() => overlay.KeepOnTop();
+        /// <summary>Every now and then: back on top, and along with the game's window if it moved.</summary>
+        public void KeepOnTop() { if (overlay.Visible && live == null && Area != area) Sync(); overlay.KeepOnTop(); }
 
-        Rectangle MonitorBounds => (Screen.AllScreens.FirstOrDefault(s => s.DeviceName == S.Monitor) ?? Screen.PrimaryScreen).Bounds;
+        Rectangle area;
+        /// <summary>The screen you picked. Otherwise the game's own picture, also in a window or on another screen, and the main screen without a game.</summary>
+        Rectangle Area
+        {
+            get
+            {
+                var pick = S.Monitor.Length > 0 ? Screen.AllScreens.FirstOrDefault(s => s.DeviceName == S.Monitor) : null; if (pick != null) return pick.Bounds; if (!ctl.GameInFront || !Native.IsWindows) return Screen.PrimaryScreen.Bounds;
+                var w = GameWatch.Inside(ctl.Games.FrontWindow); return w.Width >= 480 && w.Height >= 360 ? w : Screen.FromHandle(ctl.Games.FrontWindow).Bounds;
+            }
+        }
 
         void Changed() { Sync(); ctl.SaveSoon(); ctl.RaiseChanged(); }
 
         /// <summary>Picks a crosshair and turns it on.</summary>
         public void Use(Sight s, string name, string from, bool turnOn = true)
         {
+            if (ctl.Runs.OwnCrosshair && turnOn && ById(from) != null) { ctl.Runs.CrosshairPick = from; ctl.Runs.CrosshairOff = false; Changed(); return; } // the game in front has its own: this one is for it, until it closes
             bool first = !S.Picked;
             S.Data = s.Pack(); S.Name = Sight.CleanName(name); S.From = from ?? ""; S.Picked = true;
             if (turnOn) S.On = true;
@@ -245,9 +258,13 @@ namespace Vivid
 
         public void SetOn(bool on)
         {
+            if (ctl.Runs.OwnCrosshair)
+            {
+                ctl.Runs.CrosshairOff = !on; bool none = on && ctl.Runs.Crosshair == "off"; // this game is set to have none: then it's yours
+                if (!none || S.Picked) { if (none) ctl.Runs.CrosshairPick = "mine"; Changed(); return; }
+            }
             if (on && !S.Picked) { var p = SightCatalog.All.FirstOrDefault(); if (p != null) { Use(p.Sight, p.Name, p.Id); return; } }
-            S.On = on;
-            if (ctl.Runs.Running.Length > 0) ctl.Runs.CrosshairHeld = true;
+            S.On = on; ctl.Runs.CrosshairOff = !on && ctl.Runs.Running.Length > 0;
             Changed();
         }
 
@@ -302,8 +319,8 @@ namespace Vivid
         {
             var l = Lineup();
             if (l.Count == 0) return "";
-            int i = l.FindIndex(x => x.id == S.From);
-            if (i < 0 && S.From.Length > 0) i = l.FindIndex(x => Find(x.id)?.PresetId == S.From);
+            string at = ctl.Runs.OwnCrosshair && ById(ctl.Runs.Crosshair) != null ? ctl.Runs.Crosshair : S.From; int i = l.FindIndex(x => x.id == at);
+            if (i < 0 && at.Length > 0) i = l.FindIndex(x => Find(x.id)?.PresetId == at);
             var n = l[i < 0 ? 0 : ((i + by) % l.Count + l.Count) % l.Count];
             Use(n.sight, n.name, n.id);
             return n.name;

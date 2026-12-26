@@ -27,6 +27,7 @@ namespace Vivid
 
         // How things were before they were changed, so they can be put back even after a crash. Empty: nothing to put back.
         public string ToastsBefore { get; set; } = "";
+        public string QuietBefore { get; set; } = "";
         public string SpeakerBefore { get; set; } = "";
         public string SpeakerSet { get; set; } = "";
         public string MicBefore { get; set; } = "";
@@ -37,7 +38,7 @@ namespace Vivid
         public void Sanitize()
         {
             Dim = Math.Max(0, Math.Min(95, Dim)); Break = Breaks.Contains(Break) ? Break : 0;
-            ToastsBefore = ToastsBefore ?? ""; SpeakerBefore = SpeakerBefore ?? ""; SpeakerSet = SpeakerSet ?? ""; MicBefore = MicBefore ?? ""; MicSet = MicSet ?? ""; HdrBefore = HdrBefore ?? "";
+            ToastsBefore = ToastsBefore ?? ""; QuietBefore = QuietBefore ?? ""; SpeakerBefore = SpeakerBefore ?? ""; SpeakerSet = SpeakerSet ?? ""; MicBefore = MicBefore ?? ""; MicSet = MicSet ?? ""; HdrBefore = HdrBefore ?? "";
         }
     }
 
@@ -48,6 +49,8 @@ namespace Vivid
         void QuietKeys(bool on);
         /// <summary>Whether Windows shows notifications. Null: never set, which means yes.</summary>
         int? Toasts { get; set; }
+        /// <summary>Windows' own "do not disturb": which of its profiles is on. "" when this Windows doesn't tell.</summary>
+        string Quiet { get; set; }
         /// <summary>Pointer speed 1–20 and whether acceleration is on. Not saved in Windows, so a restart always brings yours back.</summary>
         int PointerSpeed { get; set; }
         int[] PointerCurve { get; set; }
@@ -121,6 +124,17 @@ namespace Vivid
             set { using (var k = Registry.CurrentUser.CreateSubKey(Push)) if (value.HasValue) k.SetValue("ToastEnabled", value.Value, RegistryValueKind.DWord); else k.DeleteValue("ToastEnabled", false); }
         }
 
+        // the switch in Windows' notification panel; there's no official way to flip it, so it's checked afterwards
+        [ComImport, Guid("6bff4732-81ec-4ffb-ae67-b6c1bc29631f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IQuietHours { [PreserveSig] int Get([MarshalAs(UnmanagedType.LPWStr)] out string id); [PreserveSig] int Set([MarshalAs(UnmanagedType.LPWStr)] string id); }
+        static T Hours<T>(Func<IQuietHours, T> f, T none)
+        {
+            object o = null; try { o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"))); return o is IQuietHours q ? f(q) : none; }
+            catch (Exception ex) when (ex is COMException || ex is InvalidCastException || ex is TypeLoadException || ex is UnauthorizedAccessException) { return none; }
+            finally { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); }
+        }
+        public string Quiet { get => Hours(q => q.Get(out string id) == 0 ? id ?? "" : "", ""); set => Hours(q => q.Set(value), 0); }
+
         public int PointerSpeed { get => SystemParametersInfo(0x70, 0, out int v, 0) && v >= 1 && v <= 20 ? v : 10; set => SystemParametersInfo(0x71, 0, new IntPtr(Math.Max(1, Math.Min(20, value))), 0); }
         [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint a, [In, Out] int[] value, uint how);
         public int[] PointerCurve { get { var v = new int[3]; SystemParametersInfo(3, 0, v, 0); return v; } set => SystemParametersInfo(4, 0, value, 0); }
@@ -150,7 +164,7 @@ namespace Vivid
 
     public sealed class PretendFocus : IFocusSystem
     {
-        public bool Win, Keys; public int Dark; public int? Toasts { get; set; } public int PointerSpeed { get; set; } = 10; public int[] PointerCurve { get; set; } = { 6, 10, 1 };
+        public bool Win, Keys; public int Dark; public int? Toasts { get; set; } public string Quiet { get; set; } = ""; public int PointerSpeed { get; set; } = 10; public int[] PointerCurve { get; set; } = { 6, 10, 1 };
         public void BlockWinKey(bool on) => Win = on; public void QuietKeys(bool on) => Keys = on; public void Dim(Rectangle keep, int percent) => Dark = percent; public void Dispose() { Win = Keys = false; Dark = 0; }
     }
 
@@ -179,9 +193,17 @@ namespace Vivid
             if (!runs) told = 0; minute.Enabled = runs && S.Break > 0;
         }
 
+        internal const string AllOn = "Microsoft.QuietHoursProfile.Unrestricted", NoneOn = "Microsoft.QuietHoursProfile.AlarmsOnly";
         void Toasts(bool quiet)
         {
-            if (quiet == S.ToastsBefore.Length > 0) return;
+            // do not disturb first: what you miss waits in Windows' list. Where that can't be switched, notifications are off until the game closes
+            if (!quiet && S.QuietBefore.Length > 0) { string back = S.QuietBefore; S.QuietBefore = ""; ctl.SaveNow(); if (Sys.Quiet == NoneOn) Sys.Quiet = back; }
+            if (quiet && S.QuietBefore.Length == 0 && S.ToastsBefore.Length == 0)
+            {
+                string now = Sys.Quiet; if (now.Length > 0 && now != AllOn) return; // it's already quiet
+                if (now == AllOn) { S.QuietBefore = now; ctl.SaveNow(); Sys.Quiet = NoneOn; if (Sys.Quiet == NoneOn) return; S.QuietBefore = ""; ctl.SaveNow(); }
+            }
+            if (quiet && S.QuietBefore.Length > 0 || quiet == S.ToastsBefore.Length > 0) return;
             if (quiet) { int? now = Sys.Toasts; if (now == 0) return; S.ToastsBefore = now?.ToString() ?? "-"; ctl.SaveNow(); Sys.Toasts = 0; }
             else { if (Sys.Toasts == 0) Sys.Toasts = int.TryParse(S.ToastsBefore, out int v) ? v : (int?)null; S.ToastsBefore = ""; ctl.SaveNow(); }
         }
@@ -262,7 +284,7 @@ namespace Vivid
             var f = new ReadyFacts(); if (!Native.IsWindows) return f; void Try(Action a) { try { a(); } catch (Exception ex) { Program.Log(ex, quiet: true); } }
             var net = new NetMeter(); net.Read(); var clock = Stopwatch.StartNew(); double ping = NetCheck.Internet(1200); if (ping < 0) ping = NetCheck.Internet(1200); f.Ping = ping;
             Try(() => { var m = new SystemMeter(); m.Read(); m.ReadDisk(); f.Memory = m.MemoryTotal > 0 ? m.MemoryUsed / (double)m.MemoryTotal : -1; f.Free = m.DiskTotal > 0 ? m.DiskFree : -1; f.Drive = m.Drive; });
-            Try(() => { var a = BoostPage.Closable(c.Boost.Sys.OpenApps(), c.Settings.Games.ToList(), "Vivid").FirstOrDefault(); if (a != null) { f.BusyApp = BoostPage.Pretty(a.Name); f.BusyBytes = a.Bytes; } });
+            Try(() => { var a = BoostPage.Closable(c.Boost.Sys.OpenApps(), c.Settings.Games.ToList(), AppInfo.Exe).FirstOrDefault(); if (a != null) { f.BusyApp = BoostPage.Pretty(a.Name); f.BusyBytes = a.Bytes; } });
             Try(() =>
             {
                 var s = c.Sound.Sys; f.SoundMuted = s.MasterMute; f.HasMic = s.Mic >= 0; f.MicMuted = f.HasMic && s.MicMute; string id = s.DefaultDevice(false); var all = s.Devices(false); f.Speaker = all.FirstOrDefault(d => d.Id == id)?.Name ?? "";
@@ -348,7 +370,7 @@ namespace Vivid
             var hold = Card(0, "While you play", "What stays away", Icons.Shield, Theme.Accent);
             hold.AddRow(SwitchRow("Windows key", () => "No more Start menu when you miss Ctrl. Alt+Tab still works.", () => T.WinKey, v => { T.WinKey = v; Edited(); }, on));
             hold.AddRow(SwitchRow("Sticky Keys questions", () => "Pressing Shift five times does nothing. If you use Sticky Keys, they stay on.", () => T.Popups, v => { T.Popups = v; Edited(); }, on));
-            hold.AddRow(SwitchRow("Notifications", () => "Mail, chats and Windows' own messages don't pop up until the game closes. You won't see the missed ones afterwards.", () => T.Toasts, v => { T.Toasts = v; Edited(); }, on));
+            hold.AddRow(SwitchRow("Notifications", () => "Mail, chats and Windows' own messages don't pop up until the game closes.", () => T.Toasts, v => { T.Toasts = v; Edited(); }, on));
 
             var dim = Card(0, "Other screens", "Dim them", Icons.Monitor, Theme.Blue);
             dim.AddRow(new SliderRow("How dark", 0, 95, 0, 5, () => T.Dim, v => { T.Dim = (int)v; Edited(); }, v => v < 1 ? "Off" : Math.Round(v) + "%", SliderLook.Accent));
@@ -367,7 +389,7 @@ namespace Vivid
         public static string Extras(GameSetup g)
         {
             var l = new List<string>(); if (g.Speaker.Length > 0) l.Add(g.SpeakerName); if (g.Mic.Length > 0) l.Add("mic: " + g.MicName); if (g.Pointer > 0) l.Add("pointer speed " + g.Pointer); if (g.NoAccel) l.Add("no mouse acceleration"); if (g.Hdr != GameChoice.Keep) l.Add(g.Hdr == GameChoice.On ? "HDR on" : "HDR off");
-            return l.Count == 0 ? "Uses what your PC uses." : string.Join(", ", l) + ".";
+            if (l.Count == 0) return "Uses what your PC uses."; string t = string.Join(", ", l); return char.ToUpperInvariant(t[0]) + t.Substring(1) + ".";
         }
     }
 }

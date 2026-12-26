@@ -74,6 +74,7 @@ namespace Vivid
             float S = Theme.Scale;
             FitMinimum();
             Size = new Size((int)Math.Min(1340 * S, wa.Width * 0.92), (int)Math.Min(850 * S, wa.Height * 0.92));
+            PlaceBack();
             if (Enum.TryParse(ctl.Settings.Look.StartPage, out PageId first)) Current = first;
 
             edit = new TextBox { Visible = false, BorderStyle = BorderStyle.None, BackColor = Theme.Surface3, ForeColor = Theme.Text };
@@ -118,10 +119,39 @@ namespace Vivid
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if (wasMax) { wasMax = false; ToggleMaximize(); }
+            placed = true; if (toastText != null) toastAt = DateTime.UtcNow; // said before the window was there
             DoLayout();
             Invalidate();
             Offer();
         }
+
+        // ---------------- where the window was ----------------
+
+        bool wasMax, placed;
+        /// <summary>Its size and place from last time, if that's still on one of your screens.</summary>
+        void PlaceBack()
+        {
+            if (!Native.IsWindows) return; var n = ReadPlace(Ctl.Settings.Window); if (n == null) return;
+            var r = new Rectangle(n[0], n[1], n[2], n[3]); var scr = Screen.AllScreens.FirstOrDefault(s => { var v = Rectangle.Intersect(s.WorkingArea, new Rectangle(r.X, r.Y, r.Width, 60)); return v.Width >= 240 && v.Height >= 30; }); if (scr == null) return;
+            var a = scr.WorkingArea; r.Width = Math.Max(MinimumSize.Width, Math.Min(r.Width, a.Width)); r.Height = Math.Max(MinimumSize.Height, Math.Min(r.Height, a.Height));
+            StartPosition = FormStartPosition.Manual; Bounds = r; wasMax = n[4] == 1;
+        }
+        /// <summary>"x,y,width,height,maximized", or null when it isn't that.</summary>
+        public static int[] ReadPlace(string s)
+        {
+            var p = (s ?? "").Split(','); if (p.Length != 5) return null; var n = new int[5];
+            for (int i = 0; i < 5; i++) if (!int.TryParse(p[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out n[i]) || Math.Abs((long)n[i]) > 100000) return null;
+            return n[2] < 200 || n[3] < 200 ? null : n;
+        }
+        void NotePlace()
+        {
+            if (!Native.IsWindows || !placed || IsDisposed) return; bool normal = WindowState == FormWindowState.Normal;
+            var r = !normal ? RestoreBounds : Ctl.Screens.Changed && !before.IsEmpty ? before : Bounds; if (r.Width < 200 || r.Height < 200) return;
+            string s = string.Join(",", new[] { r.X, r.Y, r.Width, r.Height, WindowState == FormWindowState.Maximized ? 1 : 0 }.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (s != Ctl.Settings.Window) { Ctl.Settings.Window = s; Ctl.SaveSoon(); }
+        }
+        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); NotePlace(); }
 
         /// <summary>The setup popup, once, for someone who's new. A click next to it closes it.</summary>
         void Offer()
@@ -135,7 +165,19 @@ namespace Vivid
         protected override void OnMove(EventArgs e)
         {
             base.OnMove(e);
-            UpdateMaximizedBounds();
+            UpdateMaximizedBounds(); FitMaximized();
+        }
+
+        bool fitting;
+        /// <summary>
+        /// Windows works out a maximized window's size from the main screen, so on another one (a bigger one, or after
+        /// Win+Shift+arrow) it can come out wrong: put it exactly on the screen it's on, next to the taskbar.
+        /// </summary>
+        void FitMaximized()
+        {
+            if (fitting || !Native.IsWindows || !IsHandleCreated || WindowState != FormWindowState.Maximized) return;
+            var scr = Screen.FromHandle(Handle); var a = scr.WorkingArea; if (a == scr.Bounds) a.Height -= 1; // a taskbar that hides itself still has to come up
+            if (Bounds == a) return; fitting = true; try { Native.SetWindowPos(Handle, IntPtr.Zero, a.X, a.Y, a.Width, a.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); } finally { fitting = false; }
         }
 
         void UpdateMaximizedBounds()
@@ -197,7 +239,7 @@ namespace Vivid
 
         public void ShowFromTray()
         {
-            allowShow = true;
+            allowShow = true; unloadLater = false;
             Ctl.Quietly(false);
             EnsureGpu();
             comp?.Open();
@@ -211,9 +253,9 @@ namespace Vivid
 
         void HideToTray()
         {
-            Hide();
-            // nobody is looking: give the memory back while you play
-            Unload();
+            NotePlace(); Hide();
+            // nobody is looking: give the memory back while you play. Something that's being saved goes on first
+            if (dialog != null && dialog.Busy) unloadLater = true; else Unload();
             if (!Ctl.Settings.TrayHintShown && Native.IsWindows)
             {
                 Ctl.Settings.TrayHintShown = true;
@@ -222,10 +264,11 @@ namespace Vivid
             }
         }
 
+        bool unloadLater;
         /// <summary>Lets go of every page, picture and list. They come back when you open the window.</summary>
         void Unload()
         {
-            CloseDialog();
+            unloadLater = false; CloseDialog();
             DropGpu();
             Ui.Hover = Ui.Pressed = null;
             foreach (var p in pages.Values) p.Release();
@@ -335,6 +378,13 @@ namespace Vivid
             Ctl.LookChanged();
         }
 
+        DateTime asked;
+        /// <summary>A video that's being saved would be lost: the second time within a few seconds it really quits.</summary>
+        bool MayQuit()
+        {
+            if (dialog == null || !dialog.Busy || (DateTime.UtcNow - asked).TotalSeconds < 15) return true; asked = DateTime.UtcNow; ShowFromTray(); ShowToast("A video is still being saved. Quit once more to stop it"); return false;
+        }
+
         public void ExitApp()
         {
             exiting = true;
@@ -349,7 +399,8 @@ namespace Vivid
                 HideToTray();
                 return;
             }
-            EndTextEdit(true);
+            if (!exiting && e.CloseReason == CloseReason.UserClosing && !MayQuit()) { e.Cancel = true; return; }
+            EndTextEdit(true); NotePlace();
             base.OnFormClosing(e);
         }
 
@@ -496,7 +547,7 @@ namespace Vivid
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            UpdateMaximizedBounds();
+            UpdateMaximizedBounds(); FitMaximized();
             if (pages.Count > 0) { topBar.Sync(); DoLayout(); }
         }
 
@@ -565,7 +616,7 @@ namespace Vivid
             {
                 if (toastText == null) return false;
                 double ms = (DateTime.UtcNow - toastAt).TotalMilliseconds;
-                return ms < 160 || ms > 2260; // fading in, fading out or about to clear
+                return ms < 160 || ms > toastMs - 340; // fading in, fading out or about to clear
             }
         }
 
@@ -729,20 +780,22 @@ namespace Vivid
         {
             if (toastText == null) return;
             double ms = (DateTime.UtcNow - toastAt).TotalMilliseconds;
-            if (ms > 2600) { toastText = null; return; }
+            if (ms > toastMs) { toastText = null; return; }
             float S = Theme.Scale;
-            float alpha = (float)Math.Min(1, Math.Min(ms / 120, (2600 - ms) / 300));
+            float alpha = (float)Math.Min(1, Math.Min(ms / 120, (toastMs - ms) / 300));
             var f = Theme.F(13, semibold: true);
-            var ts = Theme.Measure(toastText, f);
-            float w = ts.Width + 40 * S, h = 40 * S;
+            // long ones go on two lines instead of off the window
+            float most = Math.Min(size.Width - 60 * S, 720 * S); var ts = Theme.Measure(toastText, f); bool wrap = ts.Width + 40 * S > most; if (wrap) ts = Theme.Measure(toastText, f, most - 44 * S);
+            float w = Math.Min(most, ts.Width + 44 * S), h = Math.Max(40 * S, ts.Height + 22 * S);
             var r = new RectangleF((size.Width - w) / 2, size.Height - h - 30 * S, w, h);
             lastToastRect = r;
             alpha = Anim.EaseOut(Math.Max(0, alpha));
             r.Y += (1 - alpha) * 10 * S;
-            Theme.Glow(g, r, h / 2, Theme.AccentMid, 12 * S, (int)(60 * alpha));
-            Theme.FillRound(g, r, h / 2, Theme.WithAlpha(Theme.Solid, (int)(250 * alpha)));
-            using (var b = Theme.AccentBrush(r, (int)(220 * alpha))) Theme.StrokeRound(g, r, h / 2, b, Math.Max(1, S));
-            Theme.Txt(g, toastText, f, Theme.WithAlpha(Theme.Text, (int)(255 * alpha)), r, Theme.H.Center);
+            float round = Math.Min(20 * S, h / 2);
+            Theme.Glow(g, r, round, Theme.AccentMid, 12 * S, (int)(60 * alpha));
+            Theme.FillRound(g, r, round, Theme.WithAlpha(Theme.Solid, (int)(250 * alpha)));
+            using (var b = Theme.AccentBrush(r, (int)(220 * alpha))) Theme.StrokeRound(g, r, round, b, Math.Max(1, S));
+            Theme.Txt(g, toastText, f, Theme.WithAlpha(Theme.Text, (int)(255 * alpha)), wrap ? RectangleF.Inflate(r, -20 * S, 0) : r, Theme.H.Center, true, wrap);
         }
 
         void PaintTooltip(Graphics g, Size size)
@@ -775,14 +828,14 @@ namespace Vivid
                 if (WantsFrames()) { KickFrames(); return; }
             }
             else if (AnimateNow()) return;
-            if (toastText != null && (DateTime.UtcNow - toastAt).TotalMilliseconds > 2600) { toastText = null; Invalidate(Rectangle.Ceiling(RectangleF.Inflate(lastToastRect, 24 * Theme.Scale, 24 * Theme.Scale))); }
+            if (toastText != null && (DateTime.UtcNow - toastAt).TotalMilliseconds > toastMs) { toastText = null; Invalidate(Rectangle.Ceiling(RectangleF.Inflate(lastToastRect, 24 * Theme.Scale, 24 * Theme.Scale))); }
             if (Ui.Hover != null && !string.IsNullOrEmpty(Ui.Hover.Tooltip))
             {
                 double ms = (DateTime.UtcNow - hoverSince).TotalMilliseconds;
                 if (ms > 550 && ms < 700) { Invalidate(); return; }
             }
             // gentle pulse on the status pill (~16 fps, top bar only)
-            if (active && !idle && Anim.Enabled && Ctl.Settings.FiltersOn && !Ctl.Waiting && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 62)
+            if (active && !idle && Anim.Enabled && Ctl.FilterShowing && (DateTime.UtcNow - lastPulse).TotalMilliseconds > 62)
             {
                 lastPulse = DateTime.UtcNow;
                 var pr = topBar.PillRect;
@@ -790,12 +843,19 @@ namespace Vivid
             }
         }
 
+        double toastMs = 2600;
         public void ShowToast(string text)
         {
-            toastText = text;
+            if (string.IsNullOrEmpty(text) || IsDisposed) return;
+            if (Native.IsWindows && IsHandleCreated && InvokeRequired) { try { BeginInvoke(new Action(() => ShowToast(text))); } catch { } return; }
+            // this window can't be seen right now: say it on the screen instead of to nobody
+            if (Native.IsWindows && (placed || !allowShow) && (!Visible || WindowState == FormWindowState.Minimized || Ctl.GameInFront)) { Ctl.ShowOsd(text, "", Theme.Accent, -1, ToastTime(text)); return; }
+            toastText = text; toastMs = ToastTime(text);
             toastAt = DateTime.UtcNow;
             Invalidate();
         }
+        /// <summary>Long enough to read it.</summary>
+        public static int ToastTime(string text) => Math.Max(2600, Math.Min(9000, 1100 + 55 * text.Length));
 
         // ---------------- mouse ----------------
 
@@ -906,7 +966,7 @@ namespace Vivid
             if (topBar.Find.Key(keyData)) return true;
             if ((keyData == (Keys.Control | Keys.K) || keyData == (Keys.Control | Keys.F)) && dialog == null && topBar.Find.Visible) { if (!topBar.Find.Showing) { EndTextEdit(true); topBar.Find.Begin(); } return true; }
             if (Steer(keyData)) return true;
-            if (!edit.Visible && keyData == Keys.Escape && dialog != null) { CloseDialog(); return true; }
+            if (!edit.Visible && keyData == Keys.Escape && dialog != null) { if (dialog.Busy) ShowToast("Still saving. Press Stop to cancel it"); else CloseDialog(); return true; }
             if (!edit.Visible && keyData == Keys.Enter && dialog != null) { dialog.Accept(); return true; }
             return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -992,6 +1052,7 @@ namespace Vivid
 
         public void OpenDialog(Dialog d)
         {
+            if (dialog != null && dialog.Busy) { ShowToast("One moment. A video is still being saved"); return; }
             EndTextEdit(true);
             CancelKeyCapture();
             Blend();
@@ -1016,6 +1077,7 @@ namespace Vivid
             dialog = null;
             d.Closed();
             Invalidate();
+            if (unloadLater) BeginInvoke(new Action(() => { if (!Visible && dialog == null && unloadLater) Unload(); unloadLater = false; }));
         }
 
         public void Prompt(string title, string message, string initial, string okText, Action<string> ok) =>
@@ -1029,7 +1091,10 @@ namespace Vivid
 
         // ---------------- menus ----------------
 
-        public ContextMenuStrip NewMenu()
+        /// <summary>The last few, let go of once they can't be open anymore.</summary>
+        readonly Queue<ContextMenuStrip> menus = new Queue<ContextMenuStrip>();
+        public ContextMenuStrip NewMenu() { var m = MakeMenu(); menus.Enqueue(m); while (menus.Count > 4) menus.Dequeue().Dispose(); return m; }
+        static ContextMenuStrip MakeMenu()
         {
             var m = new ContextMenuStrip
             {
@@ -1268,21 +1333,22 @@ namespace Vivid
 
         ContextMenuStrip BuildTrayMenu()
         {
-            var m = NewMenu();
+            var m = MakeMenu();
             m.Opening += (s, e) =>
             {
                 m.Items.Clear();
                 var open = m.Items.Add("Open " + AppInfo.Name, null, (a, b) => ShowFromTray());
                 open.Font = new Font(m.Font, FontStyle.Bold);
                 m.Items.Add(new ToolStripSeparator());
-                var f = new ToolStripMenuItem("Filters on", null, (a, b) => Ctl.SetFiltersOn(!Ctl.Settings.FiltersOn)) { Checked = Ctl.Settings.FiltersOn };
+                var f = new ToolStripMenuItem("Filters on", null, (a, b) => Ctl.SetFiltersOn(!Ctl.FilterSwitch)) { Checked = Ctl.FilterSwitch };
                 m.Items.Add(f);
-                m.Items.Add(new ToolStripMenuItem("Crosshair", null, (a, b) => Ctl.Cross.SetOn(!Ctl.Settings.Crosshair.On)) { Checked = Ctl.Settings.Crosshair.On });
-                m.Items.Add(new ToolStripMenuItem("Stats overlay", null, (a, b) => Ctl.SetStats(!Ctl.Settings.Stats.On)) { Checked = Ctl.Settings.Stats.On });
+                m.Items.Add(new ToolStripMenuItem("Crosshair", null, (a, b) => Ctl.Cross.SetOn(!Ctl.CrosshairSwitch)) { Checked = Ctl.CrosshairSwitch });
+                m.Items.Add(new ToolStripMenuItem("Stats overlay", null, (a, b) => Ctl.SetStats(!Ctl.StatsSwitch)) { Checked = Ctl.StatsSwitch });
                 if (Ctl.Settings.Screen.Picked || Ctl.Screens.Wanted != null) m.Items.Add(new ToolStripMenuItem(Ctl.Screens.Wanted != null ? "Normal resolution" : new ScreenMode(Ctl.Settings.Screen.W, Ctl.Settings.Screen.H, 0).Name, null, (a, b) => Ctl.ToggleStretch()) { Checked = Ctl.Screens.Wanted != null });
                 m.Items.Add(new ToolStripMenuItem("Quiet other apps", null, (a, b) => Ctl.SetQuiet(!Ctl.QuietNow)) { Checked = Ctl.QuietNow });
                 m.Items.Add(new ToolStripMenuItem("Auto night mode", null, (a, b) => Ctl.SetAutoNight(!Ctl.Settings.AutoNight)) { Checked = Ctl.Settings.AutoNight });
                 m.Items.Add(new ToolStripMenuItem("Filters only in game", null, (a, b) => Ctl.SetOnlyInGame(!Ctl.Settings.OnlyInGame)) { Checked = Ctl.Settings.OnlyInGame });
+                m.Items.Add(new ToolStripMenuItem("All switches…", null, (a, b) => { ShowFromTray(); if (!DialogOpen) OpenDialog(new SwitchesDialog()); }));
                 var prof = new ToolStripMenuItem("Profile");
                 foreach (var p in Ctl.AllProfiles())
                 {
@@ -1297,7 +1363,7 @@ namespace Vivid
                 foreach (var r0 in Ctl.Settings.Routines.List.Where(x => x.Plays || x.Apps.Count > 0)) { var r = r0; m.Items.Add(new ToolStripMenuItem("Start " + r.Name, null, (a, b) => Ctl.Routines.Run(r)) { Enabled = !Ctl.Routines.Busy }); }
                 m.Items.Add(new ToolStripSeparator());
                 m.Items.Add("What's new", null, (a, b) => Program.OpenSite());
-                m.Items.Add("Quit", null, (a, b) => ExitApp());
+                m.Items.Add("Quit", null, (a, b) => { if (MayQuit()) ExitApp(); });
                 e.Cancel = false;
             };
             m.Items.Add("…");

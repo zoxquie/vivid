@@ -269,7 +269,7 @@ namespace Vivid
             Work(() =>
             {
                 List<OpenApp> l = null;
-                try { string me; using (var p = Process.GetCurrentProcess()) me = p.ProcessName; l = Closable(sys.OpenApps(), games, me); }
+                try { l = Closable(sys.OpenApps(), games, AppInfo.Exe); }
                 finally { reading = 0; }
                 return () =>
                 {
@@ -373,6 +373,7 @@ namespace Vivid
                     new Toggle { Get = () => a.On, EnabledWhen = () => !a.Shared, Set = v => { if (!StartupApps.Set(a, v)) Ui.Form.ShowToast("Windows didn't allow that change"); Rebuild(); } }, 44, 24));
             }
             if (Startup.Count > 6) secStart.AddRow(new ControlRow(showStartup ? "That's all of them" : Startup.Count - 6 + " more", null, new Button { Text = showStartup ? "Show less" : "Show all", Style = BtnStyle.Ghost, OnClick = () => { showStartup = !showStartup; Rebuild(); } }, 100, 34));
+            if (Startup.Any(x => x.Shared && x.On)) secStart.AddRow(new ControlRow("The ones you can't switch here", () => "They were set for everyone on this PC. Task Manager has their switch.", new Button { Text = "Open", Style = BtnStyle.Ghost, OnClick = () => { try { using (Process.Start(new ProcessStartInfo("taskmgr.exe", "/0 /startup") { UseShellExecute = true })) { } } catch { Ui.Form.ShowToast("Press Ctrl+Shift+Esc, then Startup apps"); } } }, 76, 34));
             secStart.FooterNote = () => Startup.Count == 0 ? "Nothing that can be switched here starts with Windows." : "Each one uses memory from the moment you sign in. Switching it off doesn't remove it. Leave on what your mouse, keyboard or headset came with.";
 
             secScreen = scroll.Add(new Section("Screen", "Refresh rate", Icons.Monitor, Theme.Blue));

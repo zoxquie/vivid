@@ -108,7 +108,7 @@ namespace Vivid
         {
             w = Math.Max(1, w); h = Math.Max(1, h);
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            string sk = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(src) + ":" + src.Width + "x" + src.Height + "|" + w + "x" + h + "|" + radius.ToString("F1", inv) + "|" + focusX.ToString("F2", inv);
+            string sk = IdOf(src) + ":" + src.Width + "x" + src.Height + "|" + w + "x" + h + "|" + radius.ToString("F1", inv) + "|" + focusX.ToString("F2", inv);
             string k = sk + "|" + (v == null ? "raw" : v.Key() + ColorMath.AssistKey);
             if (fitted.TryGetValue(k, out var hit))
             {

@@ -94,7 +94,7 @@ public static class NewTests
         QuickMenu.StepFilter(c, -1); QuickMenu.StepFilter(c, -1); Check(!c.FilterShowing, "left past the first is off");
         QuickMenu.StepFilter(c, -1); Check(c.FilterShowing && c.OnScreen.Id == Presets.All.Last().Id, "and further left is the last one");
         var c2 = New(); c2.Runs.SetupFor("RustClient").Filter = "builtin.desert"; Front(c2, "RustClient"); QuickMenu.StepFilter(c2, 1);
-        Check(c2.OnScreen.Id == "builtin.night" && c2.Runs.FilterHeld, "in a game with its own filter it steps from that one, and your pick wins");
+        Check(c2.OnScreen.Id == "builtin.night" && c2.Runs.FilterPick == "builtin.night" && c2.Runs.Setup.Filter == "builtin.desert", "in a game with its own filter it steps from that one, and your pick wins until it closes");
         QuickMenu.StepCrosshair(c, 1); Check(c.Cross.OnScreen && c.Settings.Crosshair.From == c.Cross.Lineup()[0].id, "crosshair: first one"); QuickMenu.StepCrosshair(c, -1); Check(!c.Cross.OnScreen, "crosshair: off");
         Check(Near(QuickMenu.Snap(.62, 1), .65, 1e-9) && Near(QuickMenu.Snap(.62, -1), .6, 1e-9) && Near(QuickMenu.Snap(.65, 1), .7, 1e-9) && QuickMenu.Snap(1, 1) == 1 && QuickMenu.Snap(0, -1) == 0, "volume steps land on round numbers");
         var apps = new List<SoundApp> { new SoundApp { Program = "Spotify", Title = "Spotify", Volume = .5 }, new SoundApp { Program = "RustClient", Title = "Rust", Volume = 1 }, new SoundApp { System = true, Title = "Windows" } };

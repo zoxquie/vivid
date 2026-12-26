@@ -169,6 +169,12 @@ namespace Vivid
         public bool IsEmpty => Key == 0;
         public Hotkey Clone() => new Hotkey { Key = Key, Mods = Mods };
         public bool SameAs(Hotkey o) => o != null && o.Key == Key && o.Mods == Mods && !IsEmpty;
+        /// <summary>A key you type or move with. As a hotkey it stops doing that in every program.</summary>
+        public bool TypesWith()
+        {
+            if (IsEmpty || (Mods & ~(int)Native.MOD_SHIFT) != 0) return false; var k = (Keys)Key;
+            return k >= Keys.A && k <= Keys.Z || k >= Keys.D0 && k <= Keys.D9 || k >= Keys.Left && k <= Keys.Down || k == Keys.Space || k == Keys.Enter || k == Keys.Tab || k >= Keys.OemSemicolon && k <= Keys.OemQuestion || k >= Keys.OemOpenBrackets && k <= Keys.OemQuotes;
+        }
 
         public override string ToString()
         {
@@ -252,8 +258,8 @@ namespace Vivid
 
     public class AppSettings
     {
-        /// <summary>Which version of the app these are for: 1 is anything before 4.0.</summary>
-        public int Version { get; set; } = 4;
+        /// <summary>Which version of the app these are for: 1 is anything before 4.0, 4 before 7.3.</summary>
+        public int Version { get; set; } = 5;
         public EngineMode Engine { get; set; } = EngineMode.ScreenMatrix;
         public bool UseNvVibrance { get; set; } = true;
         public bool FiltersOn { get; set; } = true;
@@ -284,7 +290,9 @@ namespace Vivid
         /// <summary>Program names without ".exe".</summary>
         public List<string> Games { get; set; } = new List<string> { "RustClient" };
         /// <summary>A game you open for the first time joins the list by itself.</summary>
-        public bool AddGames { get; set; }
+        public bool AddGames { get; set; } = true;
+        /// <summary>Programs you took off the list. They don't come back by themselves.</summary>
+        public List<string> NotGames { get; set; } = new List<string>();
         /// <summary>Switch to the night profile when the game gets dark, and back when it's light again.</summary>
         public bool AutoNight { get; set; } = false;
         public string NightProfileId { get; set; } = "builtin.night";
@@ -314,7 +322,9 @@ namespace Vivid
         public ClipSettings Clips { get; set; } = new ClipSettings();
         public ShelfSettings Shelf { get; set; } = new ShelfSettings();
         public SecondSettings Second { get; set; } = new SecondSettings();
-        /// <summary>The version whose news you've read, "7.2". Empty after an update from before there was any.</summary>
+        /// <summary>Where the window was: "x,y,width,height,maximized".</summary>
+        public string Window { get; set; } = "";
+        /// <summary>The version whose news you've read, "7.3". Empty after an update from before there was any.</summary>
         public string News { get; set; } = "";
         public TodoSettings Todo { get; set; } = new TodoSettings();
         public CrashSettings Crash { get; set; } = new CrashSettings();
@@ -357,7 +367,8 @@ namespace Vivid
         /// <summary>Settings from before 4.0: anything never touched moves to the new look, everything chosen stays.</summary>
         public void Upgrade()
         {
-            if (Version >= 4) return; Version = 4;
+            int was = Version; Version = 5; if (was < 5) AddGames = true; // 7.3: everything that works "while you play" works in every game, without adding each one first
+            if (was >= 4) return;
             if (Look.Accent == "mint" && Look.Back == "navy") { Look.Accent = "white"; Look.Back = "black"; }
             if (Stats.Show.Count == 0) Stats.Show = new List<string>(StatsSettings.Usual);
             else if (Stats.Shows(StatKind.Fps) && !Stats.Shows(StatKind.Low)) Stats.Show.Insert(Stats.Show.IndexOf("Fps") + 1, "Low");
@@ -405,12 +416,13 @@ namespace Vivid
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Layout = Spot.Clean(Layout);
             Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
-            Crash = Crash ?? new CrashSettings(); Prove = Prove ?? new ProveSettings(); Prove.Sanitize(); Routines = Routines ?? new RoutineSettings(); Routines.Sanitize(); Discord = Discord ?? new DiscordSettings(); Discord.Sanitize(); Translate = Translate ?? new TranslateSettings(); Translate.Sanitize(); Programs = Programs ?? new ProgramSettings(); Programs.Sanitize(); Drives = Drives ?? new DriveSettings(); Drives.Sanitize(); Downloads = Downloads ?? new DownloadSettings(); Downloads.Sanitize(); Notes = Notes ?? new NewsSettings(); News = News ?? ""; Todo = Todo ?? new TodoSettings(); Todo.Sanitize(); Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Second = Second ?? new SecondSettings(); Second.Sanitize(); Safety = Safety ?? new SafetySettings(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
+            Crash = Crash ?? new CrashSettings(); Prove = Prove ?? new ProveSettings(); Prove.Sanitize(); Routines = Routines ?? new RoutineSettings(); Routines.Sanitize(); Discord = Discord ?? new DiscordSettings(); Discord.Sanitize(); Translate = Translate ?? new TranslateSettings(); Translate.Sanitize(); Programs = Programs ?? new ProgramSettings(); Programs.Sanitize(); Drives = Drives ?? new DriveSettings(); Drives.Sanitize(); Downloads = Downloads ?? new DownloadSettings(); Downloads.Sanitize(); Notes = Notes ?? new NewsSettings(); News = News ?? ""; Window = Window ?? ""; Todo = Todo ?? new TodoSettings(); Todo.Sanitize(); Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Second = Second ?? new SecondSettings(); Second.Sanitize(); Safety = Safety ?? new SafetySettings(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
             Clean = Clean ?? new CleanSettings(); Clean.Sanitize(); Gear = Gear ?? new GearSettings(); Gear.Sanitize(); Pins = Pins ?? new PinSettings(); Pins.Sanitize(); Stream = Stream ?? new StreamSettings();
             Extras = Extras ?? new ExtraSettings(); Extras.Sanitize();
             Focus = Focus ?? new FocusSettings(); Focus.Sanitize();
             if (!Clips.Used && (UsesKey(Clips.Key) || new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(Clips.Key)))) Clips.Key = new Hotkey(); // same for clips
             Games = (Games ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            NotGames = (NotGames ?? new List<string>()).Select(GameWatch.CleanName).Where(g => g.Length > 0 && !GameWatch.Matches(Games, g)).Distinct(StringComparer.OrdinalIgnoreCase).Take(300).ToList();
             NightSensitivity = Math.Max(0, Math.Min(100, NightSensitivity));
             ColorVisionStrength = Math.Max(0, Math.Min(100, ColorVisionStrength));
             if (!Enum.IsDefined(typeof(ColorVision), ColorVision)) ColorVision = ColorVision.Off;
