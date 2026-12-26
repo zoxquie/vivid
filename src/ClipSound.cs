@@ -75,7 +75,7 @@ namespace Vivid
             public volatile bool Open; }
 
         enum What { Pc, Mic, Game, Others, Voice }
-        static readonly string[] VoiceApps = { "Discord", "DiscordPTB", "DiscordCanary", "ts3client_win64", "TeamSpeak", "Guilded" };
+        internal static readonly string[] VoiceApps = { "Discord", "DiscordPTB", "DiscordCanary", "ts3client_win64", "TeamSpeak", "Guilded" };
 
         sealed class Source
         {

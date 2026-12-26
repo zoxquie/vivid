@@ -41,7 +41,8 @@ namespace Vivid
         public static string About(ShelfGame x)
         {
             if (Running(x)) return "Playing now"; string p = ShelfGame.Played(x.Minutes), s = ShelfGame.Since(x.Last, HomePage.Now);
-            return p.Length > 0 && s.Length > 0 ? p + "  ·  " + s : p.Length > 0 ? p : s.Length > 0 ? "Played " + s : x.Game.Store;
+            int m = T.MarkOf(x.Key); string mark = m > 0 ? ShelfSettings.MarkNames[m] + (p.Length > 0 ? "  ·  " : "") : "";
+            return m > 0 ? mark + p : p.Length > 0 && s.Length > 0 ? p + "  ·  " + s : p.Length > 0 ? p : s.Length > 0 ? "Played " + s : x.Game.Store;
         }
 
         static void Play(ShelfGame x) { if (Start(x.Game)) { x.Last = DateTime.UtcNow; Ui.Invalidate(); } }
@@ -54,12 +55,17 @@ namespace Vivid
             bool ok = GameLauncher.Start(g.Launch.Length > 0 ? g.Launch : g.Path); Ui.Form.ShowToast(ok ? "Starting " + g.Name : "Couldn't start " + g.Name); return ok;
         }
 
+        /// <summary>From anywhere: the games may still have to be looked up.</summary>
+        public static void Suggest() { Ui.Form.ShowPage(PageId.Library); void Go() => Ui.Form.OpenDialog(new PickGameDialog()); if (Games != null) Go(); else Read(() => { if (Ui.Form.Current == PageId.Library && Games != null) { (Ui.Form.CurrentPage as LibraryPage)?.Rebuild(); if (!Ui.Form.DialogOpen) Go(); } }); }
+        public static void Mark(ShelfGame x, int m) { if (m == 0) T.Marks.Remove(x.Key); else T.Marks[x.Key] = m; Ctl.SaveSoon(); }
+
         void Menu(ShelfGame x, PointF at) => Menu(x, at, () => { Gather(); if (T.Hidden.Count == 0) hidden = false; Rebuild(); });
         public static void Menu(ShelfGame x, PointF at, Action again)
         {
             var m = Ui.Form.NewMenu(); m.Items.Add("Play", null, (a, b) => Play(x));
             if (x.Game.Program.Length > 0) m.Items.Add("Filter, crosshair and more…", null, (a, b) => { Ctl.AddGame(x.Game); GamesPage.Open(x.Game.Program); Ui.Form.ShowPage(PageId.Games); });
             m.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            { var sub = new System.Windows.Forms.ToolStripMenuItem("Mark as") { ForeColor = m.ForeColor }; for (int i = 1; i < 5; i++) { int n = i; sub.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem(ShelfSettings.MarkNames[n], null, (a, b) => { Mark(x, T.MarkOf(x.Key) == n ? 0 : n); again(); }) { Checked = T.MarkOf(x.Key) == n, ForeColor = m.ForeColor }); } m.Items.Add(sub); }
             m.Items.Add("Choose a cover…", null, (a, b) => { string f = Ui.Form.PickPicture("Pick a cover for " + x.Game.Name); if (f == null) return; try { Covers.SetOwn(x.Key, f); x.Cover = Covers.OwnFile(x.Key); Covers.Unload(); again(); } catch { Ui.Form.ShowToast("Could not read that picture"); } });
             if (File.Exists(Covers.OwnFile(x.Key))) m.Items.Add("Back to the usual cover", null, (a, b) => { try { File.Delete(Covers.OwnFile(x.Key)); } catch { } x.Cover = null; Covers.Unload(); again(); });
             string dir = x.Game.Path.Length > 0 ? Path.GetDirectoryName(x.Game.Path) : x.Game.Folder; if (dir.Length > 0) m.Items.Add("Open its folder", null, (a, b) => { try { Process.Start("explorer.exe", "\"" + dir + "\""); } catch { } });
@@ -111,12 +117,14 @@ namespace Vivid
         /// <summary>The whole page: the last game, the search and sort line, and the covers.</summary>
         sealed class All : Widget
         {
-            readonly Again again; readonly List<Tile> tiles = new List<Tile>(); readonly SearchBox box; readonly Segmented sort; readonly Button size, hide; readonly string note; readonly bool empty;
+            readonly Again again; readonly List<Tile> tiles = new List<Tile>(); readonly SearchBox box; readonly Segmented sort; readonly Button size, hide, pick, only; readonly string note; readonly bool empty;
             public All(LibraryPage p, List<ShelfGame> l, ShelfGame last, int gone, string note, bool empty)
             {
                 this.note = note; this.empty = empty; if (last != null) again = Add(new Again(p, last)); box = Add(p.box); sort = Add(new Segmented { Options = new[] { "Last played", "Most played", "Name" }, Get = () => T.Sort, Set = i => { T.Sort = i; Ctl.SaveSoon(); p.Rebuild(); } });
                 size = Add(new Button { Icon = Icons.Layout, IconSize = 16, Style = BtnStyle.Secondary, Radius = 10, Hint = "Cover size", OnClick = () => { T.Size = (T.Size + 1) % 3; Covers.Unload(); Ctl.SaveSoon(); p.Rebuild(); } });
-                hide = Add(new Button { Text = p.hidden ? "Done" : gone + " hidden", Style = BtnStyle.Link, OnClick = () => { p.hidden = !p.hidden; p.Rebuild(); } }); hide.Visible = gone > 0; foreach (var x in l) { var y = x; tiles.Add(Add(new Tile(y, at => p.Menu(y, at)))); };
+                hide = Add(new Button { Text = p.hidden ? "Done" : gone + " hidden", Style = BtnStyle.Link, OnClick = () => { p.hidden = !p.hidden; p.Rebuild(); } }); hide.Visible = gone > 0;
+                pick = Add(new Button { Text = "What should I play?", Icon = Icons.Dice, IconSize = 16, Style = BtnStyle.Secondary, Radius = 10, EnabledWhen = () => LibraryPage.Games?.Count > 0, OnClick = () => Ui.Form.OpenDialog(new PickGameDialog()) });
+                only = Add(Picker(() => T.Only == 0 ? "All games" : ShelfSettings.MarkNames[T.Only], () => new[] { ("All games", T.Only == 0, (Action)(() => { T.Only = 0; Ctl.SaveSoon(); p.Rebuild(); })), ("-", false, null) }.Concat(Enumerable.Range(1, 4).Select(i => (ShelfSettings.MarkNames[i], T.Only == i, (Action)(() => { T.Only = i; Ctl.SaveSoon(); p.Rebuild(); })))))); only.Style = BtnStyle.Link; foreach (var x in l) { var y = x; tiles.Add(Add(new Tile(y, at => p.Menu(y, at)))); };
             }
             float Top => again == null ? 0 : 236 * S; static float Want => new[] { 126, 158, 204 }[T.Size] * S; const float Gap = 18;
             static int Cols(float w) => Math.Max(2, (int)Math.Round((w + Gap * S) / (Want + Gap * S))); static float Wide(float w) => (w - Gap * S * (Cols(w) - 1)) / Cols(w); static float Tall(float w) => Wide(w) * 1.5f + 46 * S;
@@ -124,20 +132,21 @@ namespace Vivid
             public void Layout(RectangleF r)
             {
                 Bounds = r; again?.Layout(new RectangleF(r.X, r.Y, r.Width, 218 * S)); float y = r.Y + Top, x = r.Right; size.Bounds = new RectangleF(x - 40 * S, y, 40 * S, 40 * S); x -= 50 * S; sort.Bounds = new RectangleF(x - 300 * S, y + 1 * S, 300 * S, 38 * S); x -= 310 * S;
-                box.Bounds = new RectangleF(r.X, y, Math.Min(300 * S, x - r.X), 40 * S); hide.Bounds = new RectangleF(r.Right - 100 * S, y + 46 * S, 100 * S, 22 * S); float w = Wide(r.Width), h = Tall(r.Width); int c = Cols(r.Width); y += 78 * S; for (int i = 0; i < tiles.Count; i++) tiles[i].Bounds = new RectangleF(r.X + i % c * (w + Gap * S), y + i / c * (h + Gap * S), w, h);
+                float left = x - r.X, pw = left > 420 * S ? 196 * S : 44 * S; pick.Text = pw > 60 * S ? "What should I play?" : ""; pick.Hint = pw > 60 * S ? null : "What should I play?"; pick.Bounds = new RectangleF(r.X + Math.Min(300 * S, left - pw - 10 * S) + 10 * S, y, pw, 40 * S);
+                box.Bounds = new RectangleF(r.X, y, Math.Min(300 * S, left - pw - 10 * S), 40 * S); only.Bounds = new RectangleF(r.Right - 140 * S, y + 44 * S, 140 * S, 26 * S); hide.Bounds = new RectangleF(only.Bounds.X - 96 * S, y + 46 * S, 92 * S, 22 * S); float w = Wide(r.Width), h = Tall(r.Width); int c = Cols(r.Width); y += 78 * S; for (int i = 0; i < tiles.Count; i++) tiles[i].Bounds = new RectangleF(r.X + i % c * (w + Gap * S), y + i / c * (h + Gap * S), w, h);
             }
             protected override void PaintSelf(Graphics g)
             {
-                float y = Bounds.Y + Top; Theme.Txt(g, note, Theme.F(12.5f), Theme.TextMuted, new RectangleF(Bounds.X + 2 * S, y + 48 * S, Bounds.Width - 120 * S, 20 * S)); if (!empty) return;
-                var r = new RectangleF(Bounds.X, y + 78 * S, Bounds.Width, 140 * S); Theme.Card(g, r, 18); bool looking = games == null; Theme.Txt(g, looking ? "Looking for your games…" : box.Text.Length > 0 ? "Nothing called \"" + box.Text + "\"" : "No games found", Theme.F(17, semibold: true), Theme.Text, new RectangleF(r.X, r.Y + 42 * S, r.Width, 26 * S), Theme.H.Center);
-                Theme.Txt(g, looking ? "Steam, Epic, GOG, Ubisoft, Riot and Roblox." : box.Text.Length > 0 ? "Only installed games are here." : "Install one from Steam, Epic, GOG, Ubisoft, Riot or Roblox and it shows up.", Theme.F(13), Theme.TextMuted, new RectangleF(r.X, r.Y + 70 * S, r.Width, 22 * S), Theme.H.Center);
+                float y = Bounds.Y + Top; Theme.Txt(g, note, Theme.F(12.5f), Theme.TextMuted, new RectangleF(Bounds.X + 2 * S, y + 48 * S, Bounds.Width - 250 * S, 20 * S)); if (!empty) return;
+                var r = new RectangleF(Bounds.X, y + 78 * S, Bounds.Width, 140 * S); Theme.Card(g, r, 18); bool looking = games == null; Theme.Txt(g, looking ? "Looking for your games…" : box.Text.Length > 0 ? "Nothing called \"" + box.Text + "\"" : T.Only > 0 ? "No games marked \"" + ShelfSettings.MarkNames[T.Only] + "\"" : "No games found", Theme.F(17, semibold: true), Theme.Text, new RectangleF(r.X, r.Y + 42 * S, r.Width, 26 * S), Theme.H.Center);
+                Theme.Txt(g, looking ? "Steam, Epic, GOG, Ubisoft, Riot and Roblox." : box.Text.Length > 0 ? "Only installed games are here." : T.Only > 0 ? "Right-click a game to mark it." : "Install one from Steam, Epic, GOG, Ubisoft, Riot or Roblox and it shows up.", Theme.F(13), Theme.TextMuted, new RectangleF(r.X, r.Y + 70 * S, r.Width, 22 * S), Theme.H.Center);
             }
         }
 
         protected override void BuildCards()
         {
             building = true; Read(); building = false; running = Ctl.Runs.Running; var all = games ?? new List<ShelfGame>(); int gone = all.Count(x => T.Hidden.Contains(x.Key)); if (gone == 0) hidden = false; string find = box.Text.Trim();
-            var seen = all.Where(x => T.Hidden.Contains(x.Key) == hidden && x.Game.Name.IndexOf(find, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList(); var l = ShelfGame.Sorted(seen, T.Sort);
+            var seen = all.Where(x => T.Hidden.Contains(x.Key) == hidden && (hidden || T.Only == 0 || T.MarkOf(x.Key) == T.Only) && x.Game.Name.IndexOf(find, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList(); var l = ShelfGame.Sorted(seen, T.Sort);
             var last = find.Length > 0 || hidden ? null : all.FirstOrDefault(Running) ?? all.Where(x => x.Last != default && !T.Hidden.Contains(x.Key)).OrderByDescending(x => x.Last).FirstOrDefault(); int hours = all.Sum(x => x.Minutes) / 60;
             string note = all.Count == 0 ? "" : hidden ? "Games you hid. Right-click one to bring it back." : (l.Count == 1 ? "1 game" : l.Count + " games") + (find.Length == 0 && hours > 0 ? "  ·  " + hours.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " hours played" : "");
             var w = SetTop(new All(this, l, last, gone, note, l.Count == 0), x => 0, null); TopHeight = w.Measure; TopLayout = w.Layout;

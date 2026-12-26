@@ -40,6 +40,23 @@ Clips|0|Video|Clip length>Length|seconds minutes
 Clips|0|Video|Clip quality>Quality|bitrate size file
 Clips|0|Video|Clip resolution>Size|resolution 1080p 1440p 720p
 Crosshair|0|When and where|Only while you play|
+Discord|0|On your profile|FPS in my Discord status>FPS|rich presence playing profile
+Discord|0|On your profile|Filter in my Discord status>The filter you use|rich presence
+Discord|0|On your profile|Time in my Discord status>How long you've been playing|rich presence elapsed
+Discord|0|Privacy|Games that stay hidden>None|private hide discord status
+Downloads|0|Afterwards|Turn the PC off after downloads>When everything is finished|shutdown shut down sleep overnight steam
+Downloads|0|While you play|Hold downloads during a game|pause steam epic launcher bandwidth lag
+Downloads|0|While you play|Tell me when one waits|download message
+Drives|0|Options|Tell me when one gets worse|drive ssd failing warning
+Programs|0|Fresh PC|Install what's ticked|new pc setup discord steam obs winget
+Sound|0|Balance|Game and chat|chatmix chat mix discord volume balance dial friends louder
+Sound|0|Balance|On the chat side|discord teamspeak balance
+Translate|0|Languages|Translation stays on screen>Answer stays|translator seconds
+Translate|0|Languages|Translate into|language translator
+Translate|0|Languages|Written in|language translator from
+Translate|0|Reading|Another alphabet|russian chinese japanese korean ocr language
+Translate|0|Start|Translator key>Key|translate hotkey
+Translate|0|Start|Same spot again|translate chat box key
 Extras|0|Look|Notes and timers background>How solid|
 Extras|0|Look|Music size>Music|
 Extras|0|Look|Notes size>Notes|
@@ -253,6 +270,11 @@ Auto|0||Filters only in game|desktop normal colors";
         /// <summary>The pages themselves, with what people might call them.</summary>
         public const string Pages = @"
 Crash|crash crashed why closed error freeze froze blue screen restart bsod event log fix
+Discord|rich presence profile playing status show friends activity
+Translate|translate translator language ocr text screen chat foreign russian spanish chinese read
+Programs|update updates upgrade install apps winget new pc fresh setup software programs
+Drives|ssd hdd hard disk nvme smart wear life health failing dying temperature drive
+Downloads|download steam epic pause hold bandwidth shutdown turn off sleep when done
 Routine|launch open apps together one click macro start evening discord spotify headset
 News|patch notes updates news changelog steam what changed season
 Home|start overview game ready dashboard

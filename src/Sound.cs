@@ -20,9 +20,17 @@ namespace Vivid
         public List<SoundMix> Mixes { get; set; } = new List<SoundMix>();
         /// <summary>Volumes from before quiet mode, until they've been put back. Kept on disk in case the app is cut off.</summary>
         public Dictionary<string, double> Saved { get; set; } = new Dictionary<string, double>();
+        /// <summary>Between chat (-100) and game (100). 0 leaves both as they are.</summary>
+        public int Balance { get; set; }
+        /// <summary>The apps on the chat side.</summary>
+        public List<string> Chat { get; set; } = new List<string>(ClipSound.VoiceApps);
+        /// <summary>Volumes in the middle position, for everything that's turned down by the balance.</summary>
+        public Dictionary<string, double> Even { get; set; } = new Dictionary<string, double>();
 
         public void Sanitize()
         {
+            Balance = Math.Max(-100, Math.Min(100, Balance)); Chat = (Chat ?? new List<string>(ClipSound.VoiceApps)).Select(GameWatch.CleanName).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(40).ToList();
+            Even = (Even ?? new Dictionary<string, double>()).Where(p => p.Value >= 0 && p.Value <= 1).ToDictionary(p => p.Key, p => p.Value);
             QuietLevel = Math.Max(0, Math.Min(90, QuietLevel));
             Keep = (Keep ?? new List<string>()).Select(GameWatch.CleanName).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             QuietKey = QuietKey ?? new Hotkey();
@@ -310,7 +318,7 @@ namespace Vivid
     }
 
     /// <summary>Volumes per app, and "quiet": everything but the game turned down until you turn it off again.</summary>
-    public sealed class Mixer
+    public sealed partial class Mixer
     {
         readonly AppSettings set; readonly Action saveNow;
         public readonly ISoundSystem Sys;
@@ -321,7 +329,7 @@ namespace Vivid
         /// <summary>The program quiet mode leaves at full volume.</summary>
         public string Loud { get; private set; } = "";
         /// <summary>Some app was closed while it was turned down; its volume is put back when it's open again.</summary>
-        public bool Owes => !Quiet && S.Saved.Count > 0;
+        public bool Owes => !Quiet && S.Saved.Count > 0 || S.Balance == 0 && S.Even.Count > 0;
 
         bool Spared(SoundApp a) => a.System || GameWatch.Matches(set.Games, a.Program) || string.Equals(a.Program, Loud, StringComparison.OrdinalIgnoreCase) || GameWatch.Matches(S.Keep, a.Program);
 
@@ -347,6 +355,7 @@ namespace Vivid
 
         public void PutBack()
         {
+            if (S.Balance == 0 && S.Even.Count > 0) SetBalance(0, true);
             if (Quiet || S.Saved.Count == 0) return;
             var open = new HashSet<string>((Sys.Apps() ?? new List<SoundApp>()).SelectMany(a => a.Keys));
             var done = S.Saved.Where(p => open.Contains(p.Key)).ToList();
@@ -370,7 +379,7 @@ namespace Vivid
         public void SetVolume(SoundApp a, double v)
         {
             a.Volume = v;
-            foreach (var k in a.Keys) { S.Saved.Remove(k); Sys.SetVolume(k, v); if (Quiet && !Spared(a)) S.Saved[k] = v; }
+            foreach (var k in a.Keys) { S.Saved.Remove(k); Sys.SetVolume(k, v); if (Quiet && !Spared(a)) S.Saved[k] = v; Moved(a, k, v); }
         }
         /// <summary>Turns apps down (or up) by a share of what they are now, so their balance stays the same.</summary>
         public int Step(Func<SoundApp, bool> which, double by)
@@ -399,7 +408,7 @@ namespace Vivid
         /// <summary>Apps that aren't open keep whatever they have.</summary>
         public void Load(SoundMix m)
         {
-            if (Quiet) SetQuiet(false, "");
+            if (Quiet) SetQuiet(false, ""); if (S.Balance != 0) SetBalance(0);
             if (m.Main >= 0) Sys.Master = m.Main;
             foreach (var a in Sys.Apps() ?? new List<SoundApp>())
                 foreach (var p in m.Apps) if (string.Equals(p.Key, a.Program, StringComparison.OrdinalIgnoreCase)) SetVolume(a, Math.Max(0, Math.Min(1, p.Value)));

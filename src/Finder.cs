@@ -36,6 +36,7 @@ namespace Vivid
             foreach (var t in GearTweaks.All) { var h = H(t.Title, "Gear", "windows tweak optimize " + t.Desc, "Setting", Icons.Mouse); h.Row = t.Title; h.Page = PageId.Gear; l.Add(h); }
             { var h = H("Copy a look", "Filters", "match colors picture image movie filter from photo screenshot", "Action", Icons.Camera); h.Go = () => { Ui.Form.ShowPage(PageId.Filters); Ui.Form.OpenDialog(new CopyLookDialog()); }; l.Add(h); }
             { var h = H("Mic check", "Sound", "microphone test hear myself voice record quiet loud noise friends", "Action", Icons.Mic); h.Go = () => { Ui.Form.ShowPage(PageId.Sound); Ui.Form.OpenDialog(new MicDialog()); }; l.Add(h); }
+            { var h = H("What should I play?", "Picks a game for you", "random choose pick bored suggestion backlog library roulette", "Action", Icons.Dice); h.Go = () => LibraryPage.Suggest(); l.Add(h); }
             { var h = H("What you changed", "Undo, also from last week", "undo history revert restore changes ctrl z", "Action", Icons.Reset); h.Go = () => Ui.Form.OpenDialog(new ChangesDialog()); l.Add(h); }
             return l;
         }

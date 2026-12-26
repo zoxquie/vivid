@@ -14,7 +14,7 @@ static class Batware70
     static void Bar()
     {
         int Pages(string g) => SideBar.All.Count(i => i.Group == g); var all = SideBar.Groups; int every = SideBar.All.Length;
-        Check(!SideBar.TakeTurns(new LookSettings(), every, 5, 1000) && SideBar.TakeTurns(new LookSettings(), every, 5, 760), "a tall window shows everything, a normal one takes turns");
+        Check(!SideBar.TakeTurns(new LookSettings(), every, 5, 1240) && SideBar.TakeTurns(new LookSettings(), every, 5, 760), "a tall window shows everything, a normal one takes turns");
         Check(SideBar.TakeTurns(new LookSettings { GroupsOpen = 1 }, every, 5, 5000) && !SideBar.TakeTurns(new LookSettings { GroupsOpen = 2 }, every, 5, 100) && !SideBar.TakeTurns(new LookSettings { Grouped = false }, every, 0, 100), "unless you chose otherwise");
         var o = SideBar.Fitting(all, Pages, 16, false); Check(o.Contains("Screen") && o.Contains("Game") && o.Sum(Pages) <= 16 && o.Count > 2, "as many groups as fit: " + string.Join(", ", o));
         Check(SideBar.Fitting(all.Reverse(), Pages, 14, false).First() == "PC", "the one used last comes first"); Check(SideBar.Fitting(all, Pages, 0, false).Count == 1 && SideBar.Fitting(all, Pages, 99, true).Count == 1 && SideBar.Fitting(new string[0], Pages, 9, false).Count == 0, "always one, and only one when you want that");

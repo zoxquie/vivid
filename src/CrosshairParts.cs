@@ -314,7 +314,7 @@ namespace Vivid
         readonly string label; readonly int columns; readonly float chipH;
 
         public ChoiceRow(string label, int columns, float chipHeight, int count, Func<int, string> text, Func<int, bool> on, Action<int> pick, Action<int, Graphics, RectangleF, Color> art = null)
-        { Name = label;
+        { Name = label ?? "";
             this.label = label; this.columns = columns; chipH = chipHeight;
             for (int i = 0; i < count; i++)
             {

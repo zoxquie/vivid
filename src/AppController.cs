@@ -32,6 +32,9 @@ namespace Vivid
         public History History { get; } = new History();
         public UndoLog Undo { get; }
         public Routines Routines { get; }
+        public DiscordStatus Discord { get; }
+        public ScreenTranslator Reading { get; }
+        public Downloads Downloads { get; }
 
         public ClipKeeper Clips { get; }
         public BassBoost Bass { get; }
@@ -84,7 +87,7 @@ namespace Vivid
             Clips = new ClipKeeper(this);
             Bass = new BassBoost(this, new EqualizerApo(Native.IsWindows ? null : ""));
             Sound = new Mixer(s, Native.IsWindows ? new WindowsSound() : (ISoundSystem)new PretendSound(), SaveNow);
-            Extras = new Extras(this);
+            Sound.Playing = () => Runs.Running; Extras = new Extras(this); Discord = new DiscordStatus(this); Reading = new ScreenTranslator(this); Downloads = new Downloads(this, Native.IsWindows ? new WindowsDownloads() : (IDownloadSystem)new PretendDownloads());
             Second = new SecondScreen(this);
             Routines = new Routines(this, Native.IsWindows ? new WindowsRoutine() : (IRoutineSystem)new PretendRoutine()); Pins = new Pins(this); Stream = new Streamer(this);
             Focus = new FocusMode(this, Native.IsWindows ? new WindowsFocus() : (IFocusSystem)new PretendFocus());
@@ -215,7 +218,8 @@ namespace Vivid
             SyncRecorder();
             SyncNight(); SyncPower(); Cross.Sync(); Stats.Sync(); Clips.Sync(); Second.Sync(); Focus.Sync(); Extras.Sync(); Bass.Sync();
             ApplyNow(FadeMs);
-            if (was.Length > 0 && was != ran) { Routines.Ended(was); CrashDoctor.After(this, was, since); }
+            if (was.Length > 0 && was != ran) { Routines.Ended(was); Downloads.Release(); CrashDoctor.After(this, was, since); }
+            if (was != ran) { Discord.Sync(); Downloads.Sync(); Sound.KeepBalance(); }
         }
         string ran = ""; DateTime ranSince;
 
@@ -310,9 +314,9 @@ namespace Vivid
             Changed?.Invoke();
         }
         public void EndAutoQuiet() { if (autoQuiet) SetQuiet(false); }
-        int quietTicks;
+        int quietTicks; readonly Timer daily = new Timer { Interval = 90 * 1000 };
         /// <summary>Every few seconds while a game runs: catch apps that started playing something since.</summary>
-        public void QuietNewApps() { if (Sound.Quiet && ++quietTicks % 4 == 0) Sound.LowerNew(); }
+        public void QuietNewApps() { if ((Sound.Quiet || Settings.Sound.Balance != 0) && ++quietTicks % 4 == 0) { Sound.LowerNew(); Sound.KeepBalance(); } }
 
         /// <summary>The window is hidden (or back): let Windows run us on its low-power cores.</summary>
         public void Quietly(bool on) => Native.SetEco(on);
@@ -409,6 +413,7 @@ namespace Vivid
             ui?.Post(_ => Cross.Sync(), null); // once the app is up and running
             ApplyNow();
             Undo.Start();
+            Sound.KeepBalance(); Discord.Sync(); if (Runs.Running.Length == 0) Downloads.Release(); else Downloads.Sync(); daily.Tick += (o, e) => { daily.Interval = 3600 * 1000; DriveHealth.Daily(this); }; daily.Start();
             SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
             SystemEvents.SessionSwitch += OnSessionSwitch;
         }
@@ -951,7 +956,7 @@ namespace Vivid
         {
             var s = Settings; s.Sanitize(); draft = null; bool Any(string start) => what.Any(w => w.StartsWith(start, StringComparison.Ordinal)); void Try(Action a) { try { a(); } catch (Exception ex) { Program.Log(ex, quiet: true); } }
             if (what.Contains("StartWithWindows")) Try(() => SetStartWithWindows(s.StartWithWindows)); if (Any("ColorVision")) ColorMath.SetAssist(s.ColorVision, s.ColorVisionStrength / 100.0); if (Any("Setups") || Any("Games")) Library.Name(s.Setups);
-            Try(RegisterHotkeys); Try(Runs.FrontChanged); Try(SyncNight); Try(SyncPower); Try(Cross.Sync); Try(Stats.Sync); Try(Pads.Sync); Try(Clips.Sync); Try(Second.Sync); Try(Focus.Sync); Try(Extras.Sync); Try(Bass.Edited); Try(Stream.Sync); if (Sound.Quiet) Try(Sound.Relevel);
+            Try(RegisterHotkeys); Try(Runs.FrontChanged); Try(SyncNight); Try(SyncPower); Try(Cross.Sync); Try(Stats.Sync); Try(Pads.Sync); Try(Clips.Sync); Try(Second.Sync); Try(Focus.Sync); Try(Extras.Sync); Try(Bass.Edited); Try(Stream.Sync); Try(Discord.Sync); Try(Downloads.Sync); if (Any("Sound.Balance") || Any("Sound.Chat")) Try(() => Sound.SetBalance(s.Sound.Balance, true)); if (Sound.Quiet) Try(Sound.Relevel);
             Try(() => ApplyNow(FadeMs)); StructureChanged?.Invoke(); WasRestored?.Invoke(Any("Look.")); Changed?.Invoke();
         }
         /// <summary>For the window. True: colors, sizes or the background are among it.</summary>
@@ -969,7 +974,7 @@ namespace Vivid
             SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             applyTimer.Stop(); watchdogTimer.Stop(); nightTimer.Stop(); powerTimer.Stop();
-            Routines.Dispose(); Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
+            daily.Dispose(); Sound.RestBalance(); Discord.Dispose(); Reading.Dispose(); Downloads.Dispose(); Routines.Dispose(); Pins.Dispose(); Stream.Dispose(); Second.Dispose(); Pads.Dispose(); Quick.Dispose(); Clips.Dispose(); Bass.Dispose(); Focus.Dispose(); Extras.Dispose();
             var unfinished = Recorder.End((int)(DateTime.Now - recordedFrom).TotalSeconds); if (unfinished != null) History.Add(unfinished);
             Runs.Dispose();
             Screens.Restore();

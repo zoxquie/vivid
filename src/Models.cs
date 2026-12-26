@@ -314,12 +314,17 @@ namespace Vivid
         public ClipSettings Clips { get; set; } = new ClipSettings();
         public ShelfSettings Shelf { get; set; } = new ShelfSettings();
         public SecondSettings Second { get; set; } = new SecondSettings();
-        /// <summary>The version whose news you've read, "7.1". Empty after an update from before there was any.</summary>
+        /// <summary>The version whose news you've read, "7.2". Empty after an update from before there was any.</summary>
         public string News { get; set; } = "";
         public TodoSettings Todo { get; set; } = new TodoSettings();
         public CrashSettings Crash { get; set; } = new CrashSettings();
         public ProveSettings Prove { get; set; } = new ProveSettings();
         public RoutineSettings Routines { get; set; } = new RoutineSettings();
+        public DiscordSettings Discord { get; set; } = new DiscordSettings();
+        public TranslateSettings Translate { get; set; } = new TranslateSettings();
+        public ProgramSettings Programs { get; set; } = new ProgramSettings();
+        public DriveSettings Drives { get; set; } = new DriveSettings();
+        public DownloadSettings Downloads { get; set; } = new DownloadSettings();
         /// <summary>How the Patch notes page shows things.</summary>
         public NewsSettings Notes { get; set; } = new NewsSettings();
         public SafetySettings Safety { get; set; } = new SafetySettings();
@@ -400,7 +405,7 @@ namespace Vivid
             if (!UsesKey(qk) && !new[] { Crosshair?.ToggleKey, Crosshair?.NextKey, Crosshair?.PrevKey }.Any(k => k != null && k.SameAs(qk))) Quick.Key = qk;
             Layout = Spot.Clean(Layout);
             Clips = Clips ?? new ClipSettings(); Clips.Sanitize();
-            Crash = Crash ?? new CrashSettings(); Prove = Prove ?? new ProveSettings(); Prove.Sanitize(); Routines = Routines ?? new RoutineSettings(); Routines.Sanitize(); Notes = Notes ?? new NewsSettings(); News = News ?? ""; Todo = Todo ?? new TodoSettings(); Todo.Sanitize(); Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Second = Second ?? new SecondSettings(); Second.Sanitize(); Safety = Safety ?? new SafetySettings(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
+            Crash = Crash ?? new CrashSettings(); Prove = Prove ?? new ProveSettings(); Prove.Sanitize(); Routines = Routines ?? new RoutineSettings(); Routines.Sanitize(); Discord = Discord ?? new DiscordSettings(); Discord.Sanitize(); Translate = Translate ?? new TranslateSettings(); Translate.Sanitize(); Programs = Programs ?? new ProgramSettings(); Programs.Sanitize(); Drives = Drives ?? new DriveSettings(); Drives.Sanitize(); Downloads = Downloads ?? new DownloadSettings(); Downloads.Sanitize(); Notes = Notes ?? new NewsSettings(); News = News ?? ""; Todo = Todo ?? new TodoSettings(); Todo.Sanitize(); Shelf = Shelf ?? new ShelfSettings(); Shelf.Sanitize(); Second = Second ?? new SecondSettings(); Second.Sanitize(); Safety = Safety ?? new SafetySettings(); Pad = Pad ?? new PadSettings(); Pad.Sanitize(); Aim = Aim ?? new AimSettings(); Aim.Sanitize();
             Clean = Clean ?? new CleanSettings(); Clean.Sanitize(); Gear = Gear ?? new GearSettings(); Gear.Sanitize(); Pins = Pins ?? new PinSettings(); Pins.Sanitize(); Stream = Stream ?? new StreamSettings();
             Extras = Extras ?? new ExtraSettings(); Extras.Sanitize();
             Focus = Focus ?? new FocusSettings(); Focus.Sanitize();

@@ -226,10 +226,10 @@ namespace Vivid
             if (Ctl.Settings.Welcomed && Ctl.Settings.News != Seven)
             {
                 var news = Card(1, "New in " + Seven, "Good to know", Icons.Star, Theme.Accent); Button Go(string t, Action a) => new Button { Text = t, Style = BtnStyle.Secondary, OnClick = a };
-                news.AddRow(new ControlRow("Undo anything", () => "Ctrl+Z takes back your last change. The list goes back weeks.", Go("Show", () => Ui.Form.OpenDialog(new ChangesDialog())), 96, 36));
-                news.AddRow(new ControlRow("Crash doctor", () => "Why a game closed on you, and what to try.", Go("Open", () => Ui.Form.ShowPage(PageId.Crash)), 96, 36));
-                news.AddRow(new ControlRow("Routines", () => "Your apps, headset, volumes and game in one click.", Go("Open", () => Ui.Form.ShowPage(PageId.Routine)), 96, 36));
-                news.AddRow(new ControlRow("And more", () => "Patch notes, a mic check on the Sound page, and Prove it on the History page.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
+                news.AddRow(new ControlRow("Game and chat", () => "One slider between your game and Discord, with keys for it.", Go("Open", () => Ui.Form.ShowPage(PageId.Sound)), 96, 36));
+                news.AddRow(new ControlRow("Programs", () => "Update everything you have in one go.", Go("Open", () => Ui.Form.ShowPage(PageId.Programs)), 96, 36));
+                news.AddRow(new ControlRow("What should I play?", () => "Say how much time you have and get a game.", Go("Ask", LibraryPage.Suggest), 96, 36));
+                news.AddRow(new ControlRow("And more", () => "A translator for text in games, Discord status, drive health and downloads that wait while you play.", new Button { Text = "Got it", Style = BtnStyle.Primary, OnClick = () => { Ctl.Settings.News = Seven; Ctl.SaveSoon(); Rebuild(); } }, 96, 36));
             }
             if (newest.Count > 0) { var cl = Card(1, "Clips", "Your newest", Icons.Film, Theme.Red); cl.AddRow(new ClipStrip(newest.Take(2).ToList())); cl.AddRow(new ControlRow("All your clips", () => "Trim them, or put a few together with music.", new Button { Text = "Open", Style = BtnStyle.Secondary, OnClick = () => Ui.Form.ShowPage(PageId.Clips) }, 96, 36)); }
 
@@ -270,7 +270,7 @@ namespace Vivid
             base.Paint(g);
         }
         string shape = ""; bool more, away = true; static List<ClipFile> newest = new List<ClipFile>(); static int clipJob;
-        const string Seven = "7.1"; public static void DemoClips(List<ClipFile> l) => newest = l;
+        const string Seven = "7.2"; public static void DemoClips(List<ClipFile> l) => newest = l;
         /// <summary>The page is in front again: see what's new, away from the window's thread.</summary>
         void Arrive()
         {
@@ -678,7 +678,7 @@ namespace Vivid
         void Tick()
         {
             if (!Showing(PageId.Sound)) { timer.Stop(); return; } if (Ui.Form.Rest()) return;
-            if (rows.Any(r => r.Dragging) || Ui.Pressed != null) return;
+            if (rows.Any(r => r.Dragging) || Ui.Pressed != null) return; if (T.Balance != 0) Ctl.Sound.KeepBalance();
             Ctl.Bass.Look(); if (way != Ctl.Bass.HasApo) Rebuild();
             Read(); Ui.Invalidate();
         }
@@ -713,7 +713,7 @@ namespace Vivid
             }
             mix.FooterNote = () => apps == null ? "Windows' sound couldn't be read." : apps.Count == 0 ? "Apps show up here once they play something." : "These are Windows' own volumes, so they stay how you set them.";
 
-            BassCards();
+            BalanceCard(); BassCards();
 
             var dev = Card(1, "Devices", "Headset and microphone", Icons.Mic, Theme.Amber);
             Button Which(bool m) => Picker(() => { string id = m ? inId : outId; return (m ? ins : outs).FirstOrDefault(d => d.Id == id)?.Name ?? "None"; }, () => (m ? ins : outs).Select(d => (d.Name, d.Id == (m ? inId : outId), (Action)(() => { if (!sys.UseDevice(d.Id)) Ui.Form.ShowToast("Windows didn't switch"); apps = null; Load(); Rebuild(); }))));

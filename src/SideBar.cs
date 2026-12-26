@@ -18,9 +18,9 @@ namespace Vivid
             I(PageId.Home, "Home", Icons.Home),
             I(PageId.Filters, "Filters", Icons.Sliders, 0), I(PageId.Crosshair, "Crosshair", Icons.Crosshair, 0), I(PageId.Auto, "Day & night", Icons.Moon, 0), I(PageId.Screen, "Resolution", Icons.Stretch, 0),
             I(PageId.Library, "Library", Icons.Shelf, 1), I(PageId.Games, "Games", Icons.Pad, 1), I(PageId.Routine, "Routines", Icons.Play, 1), I(PageId.Aim, "Aim", Icons.Target, 1), I(PageId.Rust, "Rust", Icons.Bolt, 1), I(PageId.Clips, "Clips", Icons.Film, 1), I(PageId.History, "History", Icons.Clock, 1), I(PageId.News, "Patch notes", Icons.Bell, 1),
-            I(PageId.Stats, "Stats overlay", Icons.Pulse, 2), I(PageId.Quick, "Quick menu", Icons.List, 2), I(PageId.Extras, "Notes & timers", Icons.Pencil, 2), I(PageId.Second, "Second screen", Icons.Monitor, 2), I(PageId.Pin, "Pinned windows", Icons.Pin, 2), I(PageId.Stream, "Streamer mode", Icons.Live, 2),
+            I(PageId.Stats, "Stats overlay", Icons.Pulse, 2), I(PageId.Quick, "Quick menu", Icons.List, 2), I(PageId.Extras, "Notes & timers", Icons.Pencil, 2), I(PageId.Second, "Second screen", Icons.Monitor, 2), I(PageId.Pin, "Pinned windows", Icons.Pin, 2), I(PageId.Stream, "Streamer mode", Icons.Live, 2), I(PageId.Translate, "Translator", Icons.Search, 2), I(PageId.Discord, "Discord status", Icons.People, 2),
             I(PageId.Sound, "Sound", Icons.Speaker, 3), I(PageId.Gear, "Gear", Icons.Mouse, 3), I(PageId.Pad, "Controller", Icons.Stick, 3), I(PageId.Keys, "Keybinds", Icons.Keyboard, 3),
-            I(PageId.Boost, "Boost", Icons.Gauge, 4), I(PageId.Clean, "Clean up", Icons.Trash, 4), I(PageId.Crash, "Crash doctor", Icons.Kit, 4), I(PageId.Net, "Connection", Icons.Link, 4), I(PageId.Focus, "Focus", Icons.Shield, 4),
+            I(PageId.Boost, "Boost", Icons.Gauge, 4), I(PageId.Clean, "Clean up", Icons.Trash, 4), I(PageId.Programs, "Programs", Icons.Layers, 4), I(PageId.Downloads, "Downloads", Icons.Export, 4), I(PageId.Drives, "Drive health", Icons.Chip, 4), I(PageId.Crash, "Crash doctor", Icons.Kit, 4), I(PageId.Net, "Connection", Icons.Link, 4), I(PageId.Focus, "Focus", Icons.Shield, 4),
             I(PageId.Settings, "Settings", Icons.Gear),
         };
         static readonly Icons.Drawer[] GroupIcons = { Icons.Sun, Icons.Pad, Icons.Layers, Icons.Headset, Icons.Chip };
@@ -80,8 +80,8 @@ namespace Vivid
             switch (id)
             {
                 case PageId.Filters: return c.FilterShowing; case PageId.Crosshair: return s.Crosshair.On && s.Crosshair.Picked; case PageId.Auto: return s.AutoNight; case PageId.Screen: return c.Screens.Wanted != null;
-                case PageId.Clips: return s.Clips.On; case PageId.Stats: return s.Stats.On; case PageId.Extras: return s.Extras.Notes || s.Extras.Music; case PageId.Second: return s.Second.On; case PageId.Pin: return c.Pins.All.Count > 0; case PageId.Stream: return c.Stream.Live;
-                case PageId.Sound: return c.QuietNow || c.Bass.Wanted; case PageId.Focus: return s.Focus.On; default: return false;
+                case PageId.Clips: return s.Clips.On; case PageId.Stats: return s.Stats.On; case PageId.Extras: return s.Extras.Notes || s.Extras.Music; case PageId.Second: return s.Second.On; case PageId.Pin: return c.Pins.All.Count > 0; case PageId.Stream: return c.Stream.Live; case PageId.Discord: return s.Discord.On && c.Discord.State == 2; case PageId.Downloads: return s.Downloads.Then > 0 || s.Downloads.Owed.Count > 0;
+                case PageId.Sound: return c.QuietNow || c.Bass.Wanted || s.Sound.Balance != 0; case PageId.Focus: return s.Focus.On; default: return false;
             }
         }
 

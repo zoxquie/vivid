@@ -441,6 +441,8 @@ namespace Vivid
         public GameSetup Setup { get; private set; }
         public DateTime Since { get; private set; }
         IntPtr window;
+        /// <summary>For tests: as if this game runs.</summary>
+        internal void Pretend(string g) { Running = g; Since = DateTime.Now; }
         /// <summary>You picked something yourself while playing: your pick wins until the game closes.</summary>
         public bool FilterHeld, CrosshairHeld, StatsHeld;
         /// <summary>Raised when a game starts or closes.</summary>

@@ -19,7 +19,13 @@ namespace Vivid
         public int Size { get; set; } = 1;
         /// <summary>Keys of games you don't want to see.</summary>
         public List<string> Hidden { get; set; } = new List<string>();
-        public void Sanitize() { Sort = Math.Max(0, Math.Min(2, Sort)); Size = Math.Max(0, Math.Min(2, Size)); Hidden = (Hidden ?? new List<string>()).Where(h => !string.IsNullOrEmpty(h) && h.Length < 400).Distinct().Take(2000).ToList(); }
+        /// <summary>What you said about a game, by key: 1 want to play, 2 playing, 3 finished, 4 dropped.</summary>
+        public Dictionary<string, int> Marks { get; set; } = new Dictionary<string, int>();
+        /// <summary>Only games with this mark; 0 for all.</summary>
+        public int Only { get; set; }
+        public static readonly string[] MarkNames = { "No mark", "Want to play", "Playing", "Finished", "Dropped" };
+        public int MarkOf(string key) => Marks.TryGetValue(key, out int m) ? m : 0;
+        public void Sanitize() { Only = Math.Max(0, Math.Min(4, Only)); Marks = (Marks ?? new Dictionary<string, int>()).Where(m => m.Key.Length > 0 && m.Key.Length < 400 && m.Value > 0 && m.Value < 5).Take(3000).ToDictionary(m => m.Key, m => m.Value); Sort = Math.Max(0, Math.Min(2, Sort)); Size = Math.Max(0, Math.Min(2, Size)); Hidden = (Hidden ?? new List<string>()).Where(h => !string.IsNullOrEmpty(h) && h.Length < 400).Distinct().Take(2000).ToList(); }
     }
 
     /// <summary>How long you played something and when last, from Steam's own notes on this PC.</summary>

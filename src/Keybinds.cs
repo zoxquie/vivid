@@ -45,6 +45,7 @@ namespace Vivid
             if (n == 0) { c.ShowOsd(name, "nothing is playing", Theme.Amber); return; }
             double v = hit.Average(a => a.Volume); c.ShowOsd(name, n == 1 ? Pct(v) : Pct(v) + " on average", Theme.Accent, v);
         }
+        static void Balance(AppController c, int by) { int b = by == 0 ? 0 : c.Settings.Sound.Balance + by; c.Sound.SetBalance(b); b = c.Settings.Sound.Balance; c.SaveSoon(); c.RaiseChanged(); c.ShowOsd(b == 0 ? "Game and chat" : b > 0 ? "More game" : "More chat", Mixer.BalanceText(b).ToLowerInvariant(), Theme.Accent, (b + 100) / 200.0); }
         static bool Is(SoundApp a, string program) => string.Equals(a.Program, program, StringComparison.OrdinalIgnoreCase);
         static void Tune(AppController c, FilterParam p, double by, string name)
         {
@@ -71,6 +72,9 @@ namespace Vivid
             A("Volume", "others.up", "Everything but the game up", Icons.Speaker, (c, b) => Many(c, "Other apps", a => !c.Sound.IsGame(a), By(b)), true),
             A("Volume", "game.down", "Game down", Icons.Pad, (c, b) => Many(c, "Game", c.Sound.IsGame, -By(b)), true),
             A("Volume", "game.up", "Game up", Icons.Pad, (c, b) => Many(c, "Game", c.Sound.IsGame, By(b)), true),
+            A("Volume", "balance.game", "More game, less chat", Icons.Pad, (c, b) => Balance(c, b.Amount), true, hint: "One balance between your game and Discord."),
+            A("Volume", "balance.chat", "More chat, less game", Icons.People, (c, b) => Balance(c, -b.Amount), true, hint: "One balance between your game and Discord."),
+            A("Volume", "balance.even", "Game and chat even", Icons.Speaker, (c, b) => Balance(c, 0), hint: "Both back to the volume you set."),
             A("One app", "app.down", "Down", Icons.Speaker, (c, b) => Many(c, WindowsSound.TitleOf(b.Target), a => Is(a, b.Target), -By(b)), true, BindTarget.App),
             A("One app", "app.up", "Up", Icons.Speaker, (c, b) => Many(c, WindowsSound.TitleOf(b.Target), a => Is(a, b.Target), By(b)), true, BindTarget.App),
             A("One app", "app.mute", "Mute", Icons.Mute, (c, b) =>
@@ -113,6 +117,8 @@ namespace Vivid
             A("Clips", "clip.minute", "Save the last minute", Icons.Film, (c, b) => c.Clips.Save(60)),
             A("Clips", "clip.short", "Save the last 15 seconds", Icons.Film, (c, b) => c.Clips.Save(15)),
             A("PC", "routine", "Start a routine", Icons.Play, (c, b) => { var r = c.Settings.Routines.List.FirstOrDefault(x => x.Id == b.Target); if (r != null) c.Routines.Run(r); }, false, BindTarget.Routine),
+            A("PC", "translate", "Translate text on the screen", Icons.Search, (c, b) => c.Reading.Pick(), hint: "Drag around it."),
+            A("PC", "translate.again", "Translate the same spot again", Icons.Search, (c, b) => c.Reading.Again(), hint: "Shows the answer over the game."),
             A("PC", "ready", "Game ready", Icons.Bolt, (c, b) => { c.GameReady(); c.ShowOsd("Ready to play", "", Theme.Green); }, hint: "Filter, crosshair and boost."),
             A("PC", "focus", "Focus mode on / off", Icons.Shield, (c, b) => { var f = c.Settings.Focus; f.On = !f.On; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.On ? "Focus mode on" : "Focus mode off", "", f.On ? Theme.Green : Theme.TextMuted); }, hint: "Windows key, pop-ups and notifications."),
             A("PC", "dim", "Dim the other screens", Icons.Monitor, (c, b) => { var f = c.Settings.Focus; f.Dim = f.Dim > 0 ? 0 : 80; c.Focus.Sync(); c.SaveSoon(); c.ShowOsd(f.Dim > 0 ? "Other screens dimmed" : "Other screens back", "", f.Dim > 0 ? Theme.Green : Theme.TextMuted); }, hint: "Only while a game is in front."),

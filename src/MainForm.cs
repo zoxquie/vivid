@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace Vivid
 {
-    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second, Gear, Pin, Stream, Crash, Routine, News }
+    public enum PageId { Home, Filters, Crosshair, Games, Focus, Auto, Boost, Clean, Net, Screen, Clips, Stats, Quick, Keys, Sound, Rust, Extras, History, Settings, Library, Pad, Aim, Second, Gear, Pin, Stream, Crash, Routine, News, Discord, Translate, Programs, Drives, Downloads }
 
     /// <summary>Borderless, fully custom-drawn main window.</summary>
     public sealed partial class MainForm : Form
@@ -459,6 +459,11 @@ namespace Vivid
                 case PageId.Crash: return new CrashPage();
                 case PageId.Routine: return new RoutinePage();
                 case PageId.News: return new NewsPage();
+                case PageId.Discord: return new DiscordPage();
+                case PageId.Translate: return new TranslatePage();
+                case PageId.Programs: return new ProgramsPage();
+                case PageId.Drives: return new DrivesPage();
+                case PageId.Downloads: return new DownloadsPage();
                 case PageId.Stream: return new StreamPage();
                 case PageId.Auto: return new AutoPage();
                 case PageId.Boost: return new BoostPage();

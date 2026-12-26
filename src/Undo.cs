@@ -144,6 +144,8 @@ Stream.On|Streamer mode|Streamer mode
 Sound.QuietKey|Keybinds|Only the game loud|key
 Sound.QuietLevel|Sound|How quiet others get|%
 Sound.Mixes|Sound|Saved mixes|list
+Sound.Balance|Sound|Game and chat
+Sound.Chat|Sound|Apps on the chat side|list
 Sound.Keep|Sound|Apps that stay loud|list
 Bass.On|Sound|Bass boost
 Bass.Gain|Sound|How much bass|dB
@@ -159,11 +161,28 @@ Extras.Timers|Notes & timers|Timers|list
 Extras.Music|Notes & timers|Song that's playing
 Pins.Spots|Pinned windows|Pinned windows|-
 Shelf.Hidden|Library|Hidden games|-
+Shelf.Marks|Library|Marked games|-
+Shelf.Only|Library|Which games show|names:All,Want to play,Playing,Finished,Dropped
+Discord.On|Discord status|Discord status
+Discord.AppId|Discord status|Application ID|-
+Discord.Hide|Discord status|Hidden games|list
+Discord.Fps|Discord status|FPS in your status
+Discord.Filter|Discord status|Filter in your status
+Discord.Time|Discord status|Time in your status
+Discord.Link|Discord status|Download button
+Translate.To|Translator|Translate into|word
+Translate.From|Translator|Written in|word
+Translate.Seconds|Translator|How long it stays|s
+Programs.Skip|Programs|Programs left alone|list
+Drives.Tell|Drive health|Tell me when a drive wears out
+Downloads.Guard|Downloads|Hold downloads while you play
+Downloads.Keep|Downloads|Launchers left alone|list
+Downloads.Tell|Downloads|Tell me what waits
 Routines.List|Routines|Your routines|list
 ";
         /// <summary>What the app notes by itself, or has to know to put something back. Never yours to undo.</summary>
         static readonly HashSet<string> Not = new HashSet<string> { "Version", "Recovery", "ScreenChanged", "PowerBefore", "BoostSaved", "TrayHintShown", "Welcomed", "News", "Todo.Items", "Todo.At", "Todo.Skip", "Safety.Last", "Aim.Scores", "Aim.Used", "Gear.Rates", "Gear.Doubles", "Pins.Owed", "Focus.ToastsBefore", "Focus.SpeakerBefore", "Focus.SpeakerSet", "Focus.MicBefore", "Focus.MicSet", "Focus.HdrBefore",
-            "Look.Shuffled", "Look.MessagesLow", "Look.Picture", "Look.PictureDim", "Look.Folded", "Crosshair.Picked", "Crosshair.Imported", "Crosshair.Draft", "Crosshair.DraftName", "Crosshair.DraftOf", "Crosshair.Monitor", "Sound.Saved", "Sound.Used", "Stats.Used", "Clips.Used", "Extras.TimersUsed", "Second.Known", "Second.Window", "Screen.Good", "Clean.Flipped", "Clean.Freed", "Clean.Last",
+            "Look.Shuffled", "Look.MessagesLow", "Look.Picture", "Look.PictureDim", "Look.Folded", "Crosshair.Picked", "Crosshair.Imported", "Crosshair.Draft", "Crosshair.DraftName", "Crosshair.DraftOf", "Crosshair.Monitor", "Sound.Saved", "Sound.Even", "Downloads.Owed", "Downloads.Then", "Drives.Told", "Drives.Looked", "Translate.Spot", "Translate.Used", "Sound.Used", "Stats.Used", "Clips.Used", "Extras.TimersUsed", "Second.Known", "Second.Window", "Screen.Good", "Clean.Flipped", "Clean.Freed", "Clean.Last",
             "Prove.Now", "Prove.Past", "Routines.Owed", "Crash.Seen", "Notes.Seen" };
         sealed class Entry { public string Page, Name, How; }
         static readonly Dictionary<string, Entry> known = Table.Split('\n').Select(l => l.Trim().Split('|')).Where(p => p.Length >= 3).ToDictionary(p => p[0], p => new Entry { Page = p[1], Name = p[2], How = p.Length > 3 ? p[3] : "" });
